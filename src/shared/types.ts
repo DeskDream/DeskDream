@@ -9,6 +9,15 @@ export interface AppInfo {
   icon: string
 }
 
+/** 「关于」页展示的构建信息：版本号来自 package.json，运行时由主进程读 app.getVersion() */
+export interface BuildInfo {
+  version: string
+  electron: string
+  chrome: string
+  node: string
+  platform: string
+}
+
 export interface FenceFile {
   name: string
   path: string

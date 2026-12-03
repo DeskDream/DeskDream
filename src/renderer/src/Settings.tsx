@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { FenceConfig, PetMode, WidgetConfig } from '../../shared/types'
+import type { BuildInfo, FenceConfig, PetMode, WidgetConfig } from '../../shared/types'
 import {
   IconBell,
   IconCat,
@@ -8,6 +8,7 @@ import {
   IconDock,
   IconGlobe,
   IconGrid,
+  IconInfo,
   IconKeyboard,
   IconLaunchpad,
   IconMonitor,
@@ -58,7 +59,7 @@ import {
 
 /** 按功能域组织的控制中心：总览 / 桌面（Dock·启动台·分区与小部件·壁纸）/ 桌宠 / 灵动岛 / 快捷键 / 通用 / 应用商店 */
 
-type PageId = 'overview' | 'desktop' | 'pet' | 'island' | 'shortcuts' | 'general' | 'store'
+type PageId = 'overview' | 'desktop' | 'pet' | 'island' | 'shortcuts' | 'general' | 'store' | 'about'
 
 /** 「桌面」页内的子标签：把原来四个平级导航项收进一页 */
 type DeskTab = 'dock' | 'launcher' | 'widgets' | 'wallpaper'
@@ -102,6 +103,13 @@ const PAGES: { id: PageId; label: string; title: string; sub: string; icon: Icon
     title: '应用商店',
     sub: '小部件、桌宠模型与壁纸库，装完即用',
     icon: IconStore
+  },
+  {
+    id: 'about',
+    label: '关于',
+    title: '关于',
+    sub: '版本信息、运行时环境与更新记录',
+    icon: IconInfo
   }
 ]
 
@@ -121,7 +129,7 @@ const DESK_TABS: { id: DeskTab; label: string; sub: string }[] = [
 const NAV_GROUPS: { label?: string; ids: PageId[] }[] = [
   { ids: ['overview'] },
   { label: '外观与桌面', ids: ['desktop', 'pet', 'island'] },
-  { label: '系统', ids: ['shortcuts', 'general', 'store'] }
+  { label: '系统', ids: ['shortcuts', 'general', 'store', 'about'] }
 ]
 
 const MODEL_KEY = 'dd-pet-model'
@@ -410,6 +418,8 @@ export default function Settings(): React.JSX.Element {
   const [modelId, setModelId] = useState<string | null>(null)
 
   // 通用
+  /** 关于页：版本 / 运行时由主进程 app.getVersion() 提供，渲染端不写死 */
+  const [build, setBuild] = useState<BuildInfo | null>(null)
   const [shellIntegrated, setShellIntegrated] = useState(false)
   const [shellBusy, setShellBusy] = useState(false)
   const [autoStart, setAutoStart] = useState(false)
@@ -447,6 +457,7 @@ export default function Settings(): React.JSX.Element {
     window.api.getPetVisible().then(setPetVisible).catch(() => {})
     window.api.getPetOnTop().then(setPetOnTop).catch(() => {})
     window.api.getPetMode().then(setPetMode).catch(() => {})
+    window.api.getBuildInfo().then(setBuild).catch(() => {})
     window.api.getShellIntegrated().then(setShellIntegrated).catch(() => {})
     window.api.getAutoStart().then(setAutoStart).catch(() => {})
     window.api.getStartupMode().then(setStartupMode).catch(() => {})
@@ -1352,10 +1363,80 @@ export default function Settings(): React.JSX.Element {
                 </Row>
               </Section>
               <Section title="关于">
-                <div className="settings-guide">
-                  <div className="settings-guide-row">Desk Dream v0.1.0 · 启动台 + Dock + 桌面分区 + 小部件 + 壁纸 + 桌宠 + 灵动岛</div>
-                </div>
+                <Row name="关于 Desk Dream" desc={`版本 ${build?.version ?? '—'} · 更新记录与运行时环境`}>
+                  <button className="settings-btn" onClick={() => setPage('about')}>
+                    查看
+                  </button>
+                </Row>
               </Section>
+            </>
+          )}
+
+          {/* ===================== 关于 ===================== */}
+          {page === 'about' && (
+            <>
+              <div className="about-hero">
+                <div className="about-mark" aria-hidden>
+                  DD
+                </div>
+                <div className="about-hero-text">
+                  <div className="about-name">Desk Dream</div>
+                  <div className="about-sub">
+                    启动台 / Dock / 桌面分区 / 小部件 / 壁纸 / 桌宠 / 灵动岛
+                  </div>
+                </div>
+                <div className="about-ver">v{build?.version ?? '—'}</div>
+              </div>
+
+              <Section title="版本">
+                <Row name="当前版本" desc="唯一事实源在 package.json，升级只改这一处">
+                  <code className="about-val">v{build?.version ?? '—'}</code>
+                </Row>
+                <Row name="Electron" desc="桌面运行时（窗口 / 透明合成 / 系统集成）">
+                  <code className="about-val">{build?.electron ?? '—'}</code>
+                </Row>
+                <Row name="Chromium" desc="渲染内核（界面与动态壁纸都跑在它上面）">
+                  <code className="about-val">{build?.chrome ?? '—'}</code>
+                </Row>
+                <Row name="Node.js" desc="主进程脚本运行时">
+                  <code className="about-val">{build?.node ?? '—'}</code>
+                </Row>
+                <Row name="运行平台" desc="打包目标平台与架构">
+                  <code className="about-val">{build?.platform ?? '—'}</code>
+                </Row>
+              </Section>
+
+              <Section title="近期更新">
+                <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.0</span>
+                    <span className="about-log-text">
+                      小部件改为「一个部件一套设计」：各自材质与强调色，不再跟随通用外观；
+                      控制中心新增关于页；桌面右键穿透加固。
+                    </span>
+                  </li>
+                  <li>
+                    <span className="about-log-ver">1.0.8</span>
+                    <span className="about-log-text">
+                      Dock 冷启动白底修复：首屏改为透明淡入，确认合成表面干净后再显示。
+                    </span>
+                  </li>
+                  <li>
+                    <span className="about-log-ver">1.0.7</span>
+                    <span className="about-log-text">
+                      修复小部件拖不动、动态壁纸冻帧；控制中心导航收成 3 组，桌面页改子标签。
+                    </span>
+                  </li>
+                  <li>
+                    <span className="about-log-ver">1.0.6</span>
+                    <span className="about-log-text">
+                      透明窗口整片发白修复；商店壁纸预览悬停才动；桌宠跟随增加 Alt+P 开关。
+                    </span>
+                  </li>
+                </ul>
+              </Section>
+
+              <div className="about-foot">Desk Dream · 本机运行，数据只保存在你的电脑上</div>
             </>
           )}
 

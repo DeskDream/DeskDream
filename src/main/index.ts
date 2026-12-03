@@ -1097,6 +1097,15 @@ app.whenReady().then(async () => {
     return ddConfig.startupMode
   })
 
+  // 关于页：版本号只有一个事实源（package.json → app.getVersion()），渲染端不再写死
+  ipcMain.handle(IPC.appInfo, () => ({
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+    node: process.versions.node ?? '',
+    platform: `${process.platform} ${process.arch}`
+  }))
+
   // 系统右键菜单集成（文件/文件夹 → 添加到 Desk Dream 分区）
   ipcMain.handle(IPC.shellGetIntegrated, () => getShellIntegrated())
   ipcMain.handle(IPC.shellSetIntegrated, (_e, on: boolean) => setShellIntegrated(!!on))

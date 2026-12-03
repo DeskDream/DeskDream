@@ -12,6 +12,7 @@ import { IPC } from '../shared/ipc'
  * 失焦后由 mountWidget 自动恢复（分区重命名同款套路）。
  */
 import { app, BrowserWindow, dialog, Notification, screen } from 'electron'
+import koffi from 'koffi'
 import type { Rectangle } from 'electron'
 import { join } from 'path'
 import { readFile, writeFile, mkdir, copyFile, unlink } from 'fs/promises'
@@ -362,6 +363,20 @@ let boardDragging = false
 let boardDragStartedAt = 0
 let boardWatchdog: ReturnType<typeof setInterval> | null = null
 
+/** 物理鼠标左键是否仍按着（GetAsyncKeyState）——用来识别「渲染端丢了 pointerup」的假拖动：
+ * 这类残留状态会让整块板一直吃鼠标，用户感受就是「桌面右键/图标点不动」。 */
+const user32Async = koffi.load('user32.dll')
+const GetAsyncKeyState = user32Async.func('__stdcall', 'GetAsyncKeyState', 'int16', ['int32'])
+const VK_LBUTTON = 0x01
+function leftButtonHeld(): boolean {
+  try {
+    return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) !== 0
+  } catch {
+    // 查询失败时保守按「还按着」处理，交给超时兜底
+    return true
+  }
+}
+
 /** 屏幕坐标是否落在板上任一卡片/分区矩形内 */
 function boardContains(x: number, y: number): boolean {
   const hit = (r: { x?: number; y?: number; width?: number; height?: number }): boolean => {
@@ -381,8 +396,12 @@ function boardContains(x: number, y: number): boolean {
 function syncBoardInteractive(): void {
   const win = boardWin
   if (!win || win.isDestroyed()) return
-  if (boardDragging && boardDragStartedAt && Date.now() - boardDragStartedAt > 30000) {
-    boardDragging = false
+  if (boardDragging && boardDragStartedAt) {
+    const lasted = Date.now() - boardDragStartedAt
+    // 左键已经松开（哪怕渲染端没发 pointerup）→ 立刻恢复穿透，别让整块桌面陪着卡 30 秒
+    if (!leftButtonHeld() && lasted > 220) boardDragging = false
+    // 兜底：查询接口异常时可能永远判「按住」，60 秒后强制解除
+    else if (lasted > 60000) boardDragging = false
   }
   let inside = boardDragging
   if (!inside) {
@@ -413,7 +432,7 @@ function startBoardInteractiveWatch(): void {
     /* 忽略 */
   }
   if (boardWatchdog) return
-  boardWatchdog = setInterval(syncBoardInteractive, 30)
+  boardWatchdog = setInterval(syncBoardInteractive, 16)
 }
 
 /** 显式进入/退出拖动保持态（部件与分区的 dragStart / dragEnd 调用） */
@@ -475,8 +494,16 @@ function createBoardWindow(): BrowserWindow {
   win.webContents.on('console-message', (_e, level, message) => {
     if (level === 2 || level === 3) console.log('[widget-board]', message)
   })
+  // 页面重载/渲染端重启会丢掉 pointerup：拖动保持态必须清零，
+  // 否则板会一直吃鼠标（桌面右键、图标点击全部失效）
+  win.webContents.on('did-start-loading', () => {
+    boardDragging = false
+    boardDragStartedAt = 0
+  })
   win.webContents.on('render-process-gone', (_e, details) => {
     console.error('[widgets] board renderer gone:', details.reason)
+    boardDragging = false
+    boardDragStartedAt = 0
     if (boardWin !== win) return
     boardWin = null
     if (!win.isDestroyed()) win.destroy()

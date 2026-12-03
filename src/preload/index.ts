@@ -1,12 +1,14 @@
 import { IPC } from '../shared/ipc'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AppInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
+import type { AppInfo, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
 
-export type { AppInfo, FenceConfig, FenceFile }
+export type { AppInfo, BuildInfo, FenceConfig, FenceFile }
 
 const api = {
+  /** 关于页：版本号与运行时版本（主进程读 app.getVersion()，不在渲染端写死） */
+  getBuildInfo: (): Promise<BuildInfo> => ipcRenderer.invoke(IPC.appInfo),
   onLauncherShown: (callback: () => void): (() => void) => {
     const listener = (): void => callback()
     ipcRenderer.on(IPC.launcherShown, listener)

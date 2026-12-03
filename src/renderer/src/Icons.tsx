@@ -671,3 +671,14 @@ export function IconChevronDown(p: IconProps): React.JSX.Element {
     </Svg>
   )
 }
+
+/** 信息圈（关于页 / 版本信息） */
+export function IconInfo(p: IconProps): React.JSX.Element {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5" />
+      <path d="M12 7.6v.6" />
+    </Svg>
+  )
+}

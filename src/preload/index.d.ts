@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
+  BuildInfo,
   FenceConfig,
   FenceFile,
   NotifItem,
@@ -38,6 +39,7 @@ declare global {
       setPetOnTop: (on: boolean) => void
       getPetMode: () => Promise<PetMode>
       setPetMode: (mode: PetMode) => void
+      getBuildInfo: () => Promise<BuildInfo>
       getShellIntegrated: () => Promise<boolean>
       setShellIntegrated: (on: boolean) => Promise<boolean>
       getAutoStart: () => Promise<boolean>

@@ -1,5 +1,7 @@
 /** 主进程 <-> 渲染端 IPC 通道名：唯一事实源，main / preload 共用，改名有编译期保护 */
 export const IPC = {
+  // app
+  appInfo: 'app:info',
   // apps
   appsAddDropped: 'apps:add-dropped',
   appsFocus: 'apps:focus',
