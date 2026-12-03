@@ -1,7 +1,7 @@
 import { IPC } from '../shared/ipc'
 import { cleanText } from '../shared/text'
 /**
- * 灵动岛 —— 屏幕底部胶囊窗口（借鉴 Qisland 交互范式）
+ * 灵动岛 —— 主屏顶部居中的胶囊窗口（借鉴 Qisland 交互范式）
  *
  * 形态：主屏顶部居中一块固定尺寸透明窗口（420×300），胶囊贴在顶部，展开卡片向下弹出；
  * 平时整窗鼠标穿透（forward 模式），光标悬停胶囊/卡片时由渲染端解除穿透。
@@ -18,6 +18,7 @@ import { cleanText } from '../shared/text'
  */
 import { BrowserWindow, app, ipcMain, screen } from 'electron'
 import koffi from 'koffi'
+import { repairTransparentSurface } from './transparent-surface'
 import http from 'http'
 import { spawn, type ChildProcess } from 'child_process'
 import { writeFile } from 'fs/promises'
@@ -173,6 +174,7 @@ function positionIsland(): void {
   // 顶部居中（iOS 动态岛位置），展开卡片向下弹出
   const y = workArea.y
   islandWindow.setBounds({ x, y, width: ISLAND_WIDTH, height: ISLAND_HEIGHT })
+  repairTransparentSurface(islandWindow)
 }
 
 function showIsland(): void {

@@ -24,6 +24,7 @@ import {
   toggleIslandSummon
 } from './island'
 import { initHotkeys, hotkeyAccel } from './hotkeys'
+import { repairTransparentSurface } from './transparent-surface'
 import {
   listPetModels,
   petModelUrl,
@@ -48,7 +49,7 @@ import {
 import { ensurePetThumbs } from './pet-thumbs'
 import { initWeatherIpc } from './weather'
 import { initSearchIpc } from './search'
-import { refreshDesktopWallpaper } from './desk-layer'
+import { refreshDesktopWallpaper, hwndState } from './desk-layer'
 import {
   registerOverlay,
   setHoverSlots,
@@ -231,6 +232,7 @@ function applyPetMode(mode: PetMode): void {
   const win = petWindow
   if (!win || win.isDestroyed()) return
   win.setBounds(petBounds(mode))
+  repairTransparentSurface(win)
   // 迷你跟随要浮在普通窗口之上才有意义；它整窗穿透，不会挡点击
   if (mode === 'follow') win.setAlwaysOnTop(true, 'floating')
   else win.setAlwaysOnTop(ddConfig.petOnTop, 'screen-saver')
@@ -311,9 +313,20 @@ function dockBounds(): Electron.Rectangle {
   }
 }
 
+/** 隐藏态下算好的 Dock 尺寸：透明窗在隐藏时 setBounds 会留下不透明白底，
+ * 统一推迟到窗口重新显示时再应用（见 repairTransparentSurface） */
+let pendingDockBounds: Electron.Rectangle | null = null
+
 function positionDock(): void {
-  if (!dockWindow) return
-  dockWindow.setBounds(dockBounds())
+  const win = dockWindow
+  if (!win || win.isDestroyed()) return
+  const bounds = dockBounds()
+  if (!win.isVisible()) {
+    pendingDockBounds = bounds
+    return
+  }
+  win.setBounds(bounds)
+  repairTransparentSurface(win)
 }
 
 function createDockWindow(): void {
@@ -352,9 +365,22 @@ function createDockWindow(): void {
     // 初始整窗穿透；渲染端根据光标位置动态切换（胶囊上/下）
     setOverlayIgnore('dock', true)
   })
-  // 重新显示时再声明一次透明底：个别 Windows 合成路径下窗口恢复后会残留白底
+  // 重新显示时再声明一次透明底：个别 Windows 合成路径下窗口恢复后会残留白底。
+  // 隐藏期间攒下的尺寸也在这里补应用（隐藏态 setBounds 正是白底的触发路径）
+  let dockShownOnce = false
   dockWindow.on('show', () => {
-    dockWindow?.setBackgroundColor('#00000000')
+    const win = dockWindow
+    if (!win || win.isDestroyed()) return
+    win.setBackgroundColor('#00000000')
+    const pending = pendingDockBounds
+    const hadPending = !!pending
+    if (pending) {
+      pendingDockBounds = null
+      win.setBounds(pending)
+    }
+    // 首次显示时窗口本来就是按目标尺寸新建的，不需要（也不该）抖动
+    if (hadPending || dockShownOnce) repairTransparentSurface(win)
+    dockShownOnce = true
   })
   loadRenderer(dockWindow, { page: 'dock' })
 }
@@ -823,6 +849,29 @@ app.whenReady().then(async () => {
     if (petMode !== 'follow') applyPetMode(petMode)
   })
 
+  // Dock 透明表面看门狗：Win+D / 切显示器之后系统会重排桌面层，透明窗偶尔会留下
+  // 一整片不透明白底（整条 1920×260 发白、盖住下面的桌面图标，而且不会自愈）。
+  // 只在「不可见 → 可见」的翻转上重建一次表面，稳定态完全不动，避免周期性闪烁。
+  let dockHiddenSeen = false
+  setInterval(() => {
+    const win = dockWindow
+    if (!win || win.isDestroyed()) return
+    try {
+      const hwnd = Number(win.getNativeWindowHandle().readBigUInt64LE(0))
+      const st = hwndState(hwnd)
+      if (st.iconic || !st.visible || st.cloaked > 0) {
+        dockHiddenSeen = true
+        return
+      }
+      if (dockHiddenSeen) {
+        dockHiddenSeen = false
+        repairTransparentSurface(win)
+      }
+    } catch {
+      /* 句柄失效：下一拍再看 */
+    }
+  }, 1200)
+
   ipcMain.on(IPC.launcherHide, () => {
     if (launcherWindow && launcherWindow.isVisible()) launcherWindow.hide()
   })
@@ -1004,8 +1053,18 @@ app.whenReady().then(async () => {
         restore.y + restore.height > wa.y
       )
     })
-    if (onScreen) win.setBounds(restore)
-    else positionDock()
+    if (!onScreen) {
+      positionDock()
+      return
+    }
+    // 隐藏态不直接 setBounds：透明窗在隐藏时改尺寸会留下不透明白底，
+    // 记下目标尺寸，等重新显示时由 'show' 一次性应用
+    if (!win.isVisible()) {
+      pendingDockBounds = restore
+      return
+    }
+    win.setBounds(restore)
+    repairTransparentSurface(win)
   }
   ipcMain.handle(IPC.dockExpandDrag, (_e, expand: boolean) => {
     if (!dockWindow || dockWindow.isDestroyed()) return
@@ -1016,6 +1075,7 @@ app.whenReady().then(async () => {
       const display = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
       const top = Math.max(display.workArea.y, b.y - 380)
       dockWindow.setBounds({ x: b.x, y: top, width: b.width, height: b.y + b.height - top })
+      repairTransparentSurface(dockWindow)
       if (dockDragTimer) clearTimeout(dockDragTimer)
       dockDragTimer = setTimeout(resetDockExpand, 12000)
     } else {

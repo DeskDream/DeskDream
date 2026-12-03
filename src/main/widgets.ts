@@ -16,6 +16,7 @@ import type { Rectangle } from 'electron'
 import { join } from 'path'
 import { readFile, writeFile, mkdir, copyFile, unlink } from 'fs/promises'
 import { randomBytes } from 'crypto'
+import { repairTransparentSurface } from './transparent-surface'
 import {
   ensureMounted,
   ensureVisible,
@@ -621,6 +622,7 @@ export async function initWidgets(): Promise<void> {
     if (!boardWin || boardWin.isDestroyed()) return
     const d = screen.getPrimaryDisplay().bounds
     boardWin.setBounds({ x: d.x, y: d.y, width: d.width, height: d.height })
+    repairTransparentSurface(boardWin)
     pushBoard()
   })
   // 正常态不做任何 SetWindowPos：每轮重设 z 序会让透明窗口被 DWM 反复重绘（周期性闪烁 + GPU 占用）。
