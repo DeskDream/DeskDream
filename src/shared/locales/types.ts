@@ -8,7 +8,7 @@
  * 其它地方不用改（设置页的语言选择器自动出现新选项）。
  */
 
-export type Locale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR'
+export type Locale = 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR'
 
 export interface LocaleMeta {
   id: Locale
@@ -22,6 +22,7 @@ export interface LocaleMeta {
 
 export const LOCALES: LocaleMeta[] = [
   { id: 'zh-CN', native: '简体中文', english: 'Chinese (Simplified)', tag: 'zh-CN' },
+  { id: 'zh-TW', native: '繁體中文', english: 'Chinese (Traditional)', tag: 'zh-TW' },
   { id: 'en-US', native: 'English', english: 'English', tag: 'en-US' },
   { id: 'ja-JP', native: '日本語', english: 'Japanese', tag: 'ja-JP' },
   { id: 'ko-KR', native: '한국어', english: 'Korean', tag: 'ko-KR' }
@@ -39,12 +40,15 @@ export function isLocale(v: unknown): v is Locale {
 
 /**
  * 系统语言 → 支持的语言。
- * 只做前缀匹配（zh-TW / zh-HK 也归到简体，避免第一次启动落英文），
- * 匹配不到一律回英文——比回中文更通用。
+ * 只做前缀匹配：zh 先看是不是繁体区（zh-TW / zh-HK / zh-MO / zh-Hant），
+ * 其余 zh 一律简体；匹配不到一律回英文——比回中文更通用。
  */
 export function detectLocale(tag?: string): Locale {
   const t = (tag || '').toLowerCase()
-  if (t.startsWith('zh')) return 'zh-CN'
+  if (t.startsWith('zh')) {
+    if (/^zh-(tw|hk|mo|hant)/.test(t)) return 'zh-TW'
+    return 'zh-CN'
+  }
   if (t.startsWith('ja')) return 'ja-JP'
   if (t.startsWith('ko')) return 'ko-KR'
   if (t.startsWith('en')) return 'en-US'

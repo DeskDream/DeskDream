@@ -12,7 +12,7 @@ import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } fr
 import type { WidgetData } from './widgets'
 import { isWidgetLayout } from '../shared/widgets'
 import { fetchFavicon } from './webicon'
-import { getShellIntegrated, setShellIntegrated } from './shell-integrate'
+import { getShellIntegrated, refreshShellMenuLabels, setShellIntegrated } from './shell-integrate'
 import { systemStats } from './sysstats'
 import {
   initIsland,
@@ -1141,11 +1141,15 @@ app.whenReady().then(async () => {
   // ===== 界面语言 =====
   ipcMain.handle(IPC.localeGet, () => mainLocale())
   ipcMain.on(IPC.localeSet, (_e, raw: unknown) => {
+    const prev = mainLocale()
     const next = setMainLocale(raw)
+    if (next === prev) return
     // 所有窗口一起换语言：Dock / 灵动岛 / 桌宠 / 启动台都是独立窗口
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send(IPC.localeChanged, next)
     }
+    // 资源管理器右键菜单的文字存在注册表里，得按新语言重写
+    void refreshShellMenuLabels()
   })
 
   // 系统右键菜单集成（文件/文件夹 → 添加到 Desk Dream 分区）

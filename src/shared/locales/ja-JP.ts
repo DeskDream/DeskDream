@@ -119,6 +119,9 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   'general.shell.name': 'エクスプローラーの右クリックメニュー',
   'general.shell.desc': 'エクスプローラーでファイルを右クリック →「ランチャーに追加」「Dock に固定」',
   'general.shell.busy': 'レジストリに書き込み中…',
+  'shell.menu.launcher': 'ランチャーに追加',
+  'shell.menu.dock': 'Dock に固定',
+  'shell.menu.fence': '新しい仕切り',
   'general.autostart.name': 'Windows 起動時に開始',
   'general.autostart.desc': 'サインイン後に Desk Dream を自動起動します',
   'general.startup.name': '起動時の表示',
@@ -290,6 +293,7 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   // ===== ウィジェット内容 =====
   'widget.cal.title': 'カレンダー',
   'widget.cal.dayWeek': '{day} 日目 · 第 {week} 週',
+  'widget.cal.lunar': '旧暦',
   'widget.cal.prev': '前の月',
   'widget.cal.next': '次の月',
   'widget.cal.collapse': '閉じる',

@@ -119,6 +119,9 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'general.shell.name': '탐색기 오른쪽 클릭 메뉴',
   'general.shell.desc': '탐색기에서 파일 오른쪽 클릭 → “런처에 추가”, “Dock에 고정”',
   'general.shell.busy': '레지스트리에 쓰는 중…',
+  'shell.menu.launcher': '런처에 추가',
+  'shell.menu.dock': 'Dock에 고정',
+  'shell.menu.fence': '새 구역',
   'general.autostart.name': 'Windows 시작 시 실행',
   'general.autostart.desc': '로그인하면 Desk Dream을 자동으로 실행합니다',
   'general.startup.name': '시작 시 표시',
@@ -290,6 +293,7 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   // ===== 위젯 콘텐츠 =====
   'widget.cal.title': '캘린더',
   'widget.cal.dayWeek': '{day}일째 · {week}주차',
+  'widget.cal.lunar': '음력',
   'widget.cal.prev': '지난달',
   'widget.cal.next': '다음 달',
   'widget.cal.collapse': '접기',

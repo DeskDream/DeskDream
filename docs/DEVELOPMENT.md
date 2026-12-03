@@ -152,11 +152,12 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 
 ## 7.5 多语言（i18n）
 
-支持简体中文 / English / 日本語 / 한국어，配置键 `dd-locale`（localStorage + `desk-config.json` 双写）。
+支持简体中文 / 繁體中文 / English / 日本語 / 한국어，配置键 `dd-locale`（localStorage + `desk-config.json` 双写）。
 
 **词条表**：`src/shared/locales/` 下扁平 key（`区域.语义`，如 `widget.memo.title`）。
 
-- `zh-CN.ts` 是**基准**，其它三个文件用 `Record<keyof typeof zhCN, string>` 约束 → 漏翻是编译错误，不是运行时空白；
+- `zh-CN.ts` 是**基准**，其它四个文件用 `Record<keyof typeof zhCN, string>` 约束 → 漏翻是编译错误，不是运行时空白；
+- `zh-TW.ts` 由简体表一次性转写（OpenCC `cn→twp`）后人工校正术语，之后独立维护：改简体不会自动同步，术语差异（桌布 / 資料夾 / 記憶體 / 螢幕 / 小工具 / 分區 / 快速鍵）比句式差异多；
 - 回退链：当前语言 → 简体中文 → key 本身（漏翻时界面上直接出现 `widget.xxx`，一眼能发现）；
 - 插值用 `{name}` / `{count}`，`translate()` 正则替换；不要手拼句子（语序差异），宁可拆成两句。
 
@@ -178,7 +179,7 @@ t('widget.notif.count', { count: 3 })
 **新增词条的流程**：
 
 1. 在 `zh-CN.ts` 加 key（放对应 `// ===== 区域 =====` 段里）；
-2. 其余三个文件补同样 key 的翻译（类型检查会提醒你漏了哪个）；
+2. 其余四个文件补同样 key 的翻译（类型检查会提醒你漏了哪个）；
 3. 界面代码用 `t('key')`，不要硬编码任何中文；
 4. `npm run typecheck` 通过即可。
 
@@ -187,8 +188,9 @@ t('widget.notif.count', { count: 3 })
 - 组件内部的翻译函数一律叫 `t`，所以**不要**把 `t` 用作循环变量 / 临时变量（`DESK_TABS.map((t) => ...)` 会遮蔽它），改用 `tab` / `th` / `timer` / `target` 之类；
 - 部件类型名统一走 `src/shared/labels.ts` 的 `WIDGET_LABEL` / `WALL_KIND_LABEL`（主进程创建部件时也用同一份，保证初始名与界面一致）；
 - 日期/星期/月名用 `Intl.DateTimeFormat(locale, …)`，不要手拼「X月Y日」；
-- 农历与节日数据（`lunar.ts`）只有中文，非中文界面直接不渲染农历行；
-- 暂未纳入 i18n 的：`theme.ts` 里的 label/desc（已被 `THEME_TEXT` 取代的旧字段）、`win-notifications.ts` 的原生应用名映射、`shell-integrate.ts` 注册到资源管理器右键菜单的条目（系统级，改语言需重新注册）。
+- 农历与节日数据（`lunar.ts`）只有简体中文，非中文界面不渲染农历行；繁体界面用 `lunar.ts` 的 `toHant()` 逐字转换（不做通用简繁转换，避免「干/里」这类多义字改错）；
+- 资源管理器右键菜单（`shell-integrate.ts`）的文字写在注册表里，切换语言时由主进程调 `refreshShellMenuLabels()` 整份重写（未开启集成时不写）；
+- 暂未纳入 i18n 的：`theme.ts` 里的 label/desc（已被 `THEME_TEXT` 取代的旧字段）、`win-notifications.ts` 的原生应用名映射。
 
 ## 8. 数据持久化
 

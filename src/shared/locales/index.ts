@@ -6,12 +6,13 @@
  */
 import { DEFAULT_LOCALE, isLocale, type Locale } from './types'
 import { zhCN } from './zh-CN'
+import { zhTW } from './zh-TW'
 import { enUS } from './en-US'
 import { jaJP } from './ja-JP'
 import { koKR } from './ko-KR'
 
 export * from './types'
-export { zhCN, enUS, jaJP, koKR }
+export { zhCN, zhTW, enUS, jaJP, koKR }
 
 /** 所有合法的词条 key（由中基准表推断，写错 key 编译期就报错） */
 export type MsgKey = keyof typeof zhCN
@@ -21,6 +22,7 @@ export type MsgVars = Record<string, string | number>
 
 export const DICTS: Record<Locale, Record<string, string>> = {
   'zh-CN': zhCN,
+  'zh-TW': zhTW,
   'en-US': enUS,
   'ja-JP': jaJP,
   'ko-KR': koKR

@@ -119,6 +119,9 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'general.shell.name': 'Explorer context menu',
   'general.shell.desc': 'Right-click a file in Explorer → “Add to Launcher”, “Pin to Dock”',
   'general.shell.busy': 'Writing to the registry…',
+  'shell.menu.launcher': 'Add to Launcher',
+  'shell.menu.dock': 'Pin to Dock',
+  'shell.menu.fence': 'New fence',
   'general.autostart.name': 'Start with Windows',
   'general.autostart.desc': 'Run Desk Dream automatically after signing in',
   'general.startup.name': 'Show on startup',
@@ -290,6 +293,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   // ===== Widget content =====
   'widget.cal.title': 'Calendar',
   'widget.cal.dayWeek': 'Day {day} · Week {week}',
+  'widget.cal.lunar': 'Lunar',
   'widget.cal.prev': 'Previous month',
   'widget.cal.next': 'Next month',
   'widget.cal.collapse': 'Collapse',

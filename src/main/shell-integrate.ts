@@ -14,6 +14,8 @@ import { app } from 'electron'
 import { existsSync } from 'fs'
 import { join } from 'path'
 import koffi from 'koffi'
+import { t } from './i18n'
+import type { MsgKey } from '../shared/locales'
 
 /** 右键菜单图标：优先应用自带 icon.ico（开发模式下 process.execPath 是 electron.exe，
  * 图标是 Electron 默认 logo，不是 DeskDream 的）；打包后 exe 自带正确图标作兜底 */
@@ -28,16 +30,28 @@ const LEGACY_KEYS = [
   'Software\\Classes\\Directory\\shell\\DeskDream'
 ]
 
-const ENTRIES: { key: (scope: string) => string; menu: string; flag: string }[] = [
-  { key: (s) => `Software\\Classes\\${s}\\shell\\DeskDreamLauncher`, menu: '添加到启动台', flag: '--dd-launcher-add' },
-  { key: (s) => `Software\\Classes\\${s}\\shell\\DeskDreamDock`, menu: '固定到 Dock', flag: '--dd-dock-add' }
+/**
+ * 三条菜单项。文案**不在这里写死**：注册表里存的是字面文字，换语言后要重写
+ * （见 refreshShellMenuLabels），所以只存 key，写注册表时才 t() 一次。
+ */
+const ENTRIES: { key: (scope: string) => string; menu: MsgKey; flag: string }[] = [
+  {
+    key: (s) => `Software\\Classes\\${s}\\shell\\DeskDreamLauncher`,
+    menu: 'shell.menu.launcher',
+    flag: '--dd-launcher-add'
+  },
+  {
+    key: (s) => `Software\\Classes\\${s}\\shell\\DeskDreamDock`,
+    menu: 'shell.menu.dock',
+    flag: '--dd-dock-add'
+  }
 ]
 const SCOPES = ['*', 'Directory']
 
 /** 桌面空白处右键 → 「新建分区」。Directory\Background 是「无目标对象」的背景键，
  * command 里没有 %1，所以单独一条 */
 const BG_KEY = 'Software\\Classes\\Directory\\Background\\shell\\DeskDreamFence'
-const BG_MENU = '新建分区'
+const BG_MENU: MsgKey = 'shell.menu.fence'
 const BG_FLAG = '--dd-new-fence'
 
 type KoffiLib = ReturnType<typeof koffi.load>
@@ -138,9 +152,9 @@ export async function setShellIntegrated(on: boolean): Promise<boolean> {
   try {
     if (on) {
       for (const scope of SCOPES) {
-        for (const e of ENTRIES) await writeEntry(e.key(scope), e.menu, e.flag)
+        for (const e of ENTRIES) await writeEntry(e.key(scope), t(e.menu), e.flag)
       }
-      await writeEntry(BG_KEY, BG_MENU, BG_FLAG, false)
+      await writeEntry(BG_KEY, t(BG_MENU), BG_FLAG, false)
     } else {
       for (const scope of SCOPES) {
         for (const e of ENTRIES) removeEntry(e.key(scope))
@@ -160,4 +174,17 @@ export async function setShellIntegrated(on: boolean): Promise<boolean> {
     console.error('[shell-integrate] failed:', err)
     return false
   }
+}
+
+/**
+ * 切换界面语言后重写注册表里的菜单文字。
+ *
+ * 注册表存的是字面字符串，没有「跟着语言变」的机制，只能整份重写一遍；
+ * 没开启集成时不写——否则切个语言就把菜单凭空注册上了。
+ * 资源管理器每次弹出右键菜单都重新读键值，所以重写后立即生效（个别系统需等
+ * explorer 刷一次图标缓存，无需重启）。
+ */
+export async function refreshShellMenuLabels(): Promise<void> {
+  if (!(await getShellIntegrated())) return
+  await setShellIntegrated(true)
 }

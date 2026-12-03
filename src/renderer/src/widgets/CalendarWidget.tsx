@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Chrome, useToday, useWidgetEnv } from './common'
 import { IconClose } from '../Icons'
-import { dayInfo, cellLabel } from '../lunar'
+import { dayInfo, cellLabel, toHant } from '../lunar'
 import { useLocale, useT } from '../i18n'
 import type { WidgetReminder } from '../../../shared/types'
 
@@ -42,6 +42,9 @@ export function CalendarWidget(): React.JSX.Element {
   const [remText, setRemText] = useState('')
   const [remTime, setRemTime] = useState('')
   const today = useToday()
+  /** 繁体界面：农历文字来自简体数据源，展示前逐字转换 */
+  const zhHant = locale === 'zh-TW'
+  const hant = (s: string): string => (zhHant ? toHant(s) : s)
 
   useEffect(() => {
     if (!widgetId) return
@@ -79,9 +82,14 @@ export function CalendarWidget(): React.JSX.Element {
       cells.map((d) => {
         if (d === null) return null
         const info = dayInfo(year, month + 1, d)
-        return { ...cellLabel(info), hasReminder: !!reminders[dateStr(year, month, d)] }
+        const lb = cellLabel(info)
+        return {
+          ...lb,
+          text: locale === 'zh-TW' ? toHant(lb.text) : lb.text,
+          hasReminder: !!reminders[dateStr(year, month, d)]
+        }
       }),
-    [cells, year, month, reminders]
+    [cells, year, month, reminders, locale]
   )
 
   // 选中日期的详情
@@ -112,12 +120,12 @@ export function CalendarWidget(): React.JSX.Element {
   }
 
   /** 农历数据只有中文，其它语言只保留公历信息，避免出现半句中文 */
-  const showLunar = locale === 'zh-CN'
+  const showLunar = locale === 'zh-CN' || zhHant
   const weekShort = new Intl.DateTimeFormat(locale, { weekday: 'short' })
 
   if (widgetSize === 'mini') {
     const info = dayInfo(today.getFullYear(), today.getMonth() + 1, today.getDate())
-    const lunar = showLunar ? info.festival || `${info.monthCn}${info.dayCn}` : ''
+    const lunar = showLunar ? hant(info.festival || `${info.monthCn}${info.dayCn}`) : ''
     return (
       <Chrome id={widgetId} name={t('widget.cal.title')}>
         <div className="mini mini--cal">
@@ -226,14 +234,18 @@ export function CalendarWidget(): React.JSX.Element {
               </b>
               {showLunar && (
                 <span className="cal-detail-lunar">
-                  农历{selInfo.info.monthCn}
-                  {selInfo.info.dayCn} · {selInfo.info.gzYear}年（{selInfo.info.animal}）
+                  {t('widget.cal.lunar')}
+                  {hant(selInfo.info.monthCn)}
+                  {hant(selInfo.info.dayCn)} · {selInfo.info.gzYear}年（
+                  {hant(selInfo.info.animal)}）
                 </span>
               )}
               {selInfo.info.festival && (
-                <span className="cal-detail-tag">{selInfo.info.festival}</span>
+                <span className="cal-detail-tag">{hant(selInfo.info.festival)}</span>
               )}
-              {selInfo.info.term && <span className="cal-detail-tag term">{selInfo.info.term}</span>}
+              {selInfo.info.term && (
+                <span className="cal-detail-tag term">{hant(selInfo.info.term)}</span>
+              )}
             </div>
             {selReminder && (
               <div className="cal-reminder-item">

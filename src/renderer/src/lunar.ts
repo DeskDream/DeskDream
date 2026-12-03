@@ -100,3 +100,45 @@ export function cellLabel(info: DayInfo): { text: string; isFestival: boolean } 
   if (info.lDay === 1) return { text: info.monthCn, isFestival: false }
   return { text: info.dayCn, isFestival: false }
 }
+
+/**
+ * 农历 / 节日 / 节气文字的繁化。
+ *
+ * 这些字符串来自 solarlunar 与上面的表，只有简体写法，也不在词条表里；
+ * 繁体界面若直接显示会出现「農曆初五」旁边挂个「腊八节」这种混排。
+ * 表很小（农历只用到月名、日名、生肖、节气、节日这些字），逐字替换即可，
+ * 不做通用简繁转换——通用转换会把「干」「里」这类多义字改错。
+ */
+const HANT: Record<string, string> = {
+  腊: '臘',
+  闰: '閏',
+  节: '節',
+  阳: '陽',
+  龙: '龍',
+  鸡: '雞',
+  猪: '豬',
+  马: '馬',
+  惊: '驚',
+  蛰: '蟄',
+  谷: '穀',
+  种: '種',
+  处: '處',
+  满: '滿',
+  儿: '兒',
+  妇: '婦',
+  树: '樹',
+  劳: '勞',
+  动: '動',
+  军: '軍',
+  师: '師',
+  国: '國',
+  庆: '慶',
+  圣: '聖',
+  诞: '誕',
+  农: '農',
+  历: '曆'
+}
+
+export function toHant(s: string): string {
+  return s.replace(/[腊闰节阳龙鸡猪马惊蛰谷种处满儿妇树劳动军师国庆圣诞农历]/g, (c) => HANT[c] ?? c)
+}

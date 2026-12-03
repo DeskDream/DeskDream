@@ -131,6 +131,9 @@ export const zhCN = {
   'general.shell.name': '系统右键菜单集成',
   'general.shell.desc': '资源管理器右键文件 →「添加到启动台」「固定到 Dock」',
   'general.shell.busy': '正在写入注册表…',
+  'shell.menu.launcher': '添加到启动台',
+  'shell.menu.dock': '固定到 Dock',
+  'shell.menu.fence': '新建分区',
   'general.autostart.name': '开机自动启动',
   'general.autostart.desc': '登录 Windows 后自动运行 Desk Dream',
   'general.startup.name': '启动时显示',
@@ -307,6 +310,7 @@ export const zhCN = {
   // ===== 小部件内容 =====
   'widget.cal.title': '日历',
   'widget.cal.dayWeek': '第 {day} 天 · 第 {week} 周',
+  'widget.cal.lunar': '农历',
   'widget.cal.prev': '上个月',
   'widget.cal.next': '下个月',
   'widget.cal.collapse': '收起',

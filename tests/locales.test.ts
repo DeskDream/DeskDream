@@ -12,7 +12,7 @@ function placeholders(s: string): string[] {
 }
 
 describe('locales 词条表', () => {
-  it('四种语言的 key 集合与基准完全一致', () => {
+  it('每种语言的 key 集合与基准完全一致', () => {
     for (const l of LOCALES) {
       const keys = Object.keys(DICTS[l.id])
       expect(keys.length, `${l.id} 词条数量`).toBe(BASE_KEYS.length)
@@ -52,7 +52,10 @@ describe('locales 词条表', () => {
   it('detectLocale 按语言前缀匹配，未知语言回英文', () => {
     expect(detectLocale('zh-CN')).toBe('zh-CN')
     expect(detectLocale('zh-Hans-CN')).toBe('zh-CN')
-    expect(detectLocale('zh-TW')).toBe('zh-CN')
+    expect(detectLocale('zh-TW')).toBe('zh-TW')
+    expect(detectLocale('zh-HK')).toBe('zh-TW')
+    expect(detectLocale('zh-Hant')).toBe('zh-TW')
+    expect(detectLocale('zh-MO')).toBe('zh-TW')
     expect(detectLocale('en-GB')).toBe('en-US')
     expect(detectLocale('ja')).toBe('ja-JP')
     expect(detectLocale('ko-KR')).toBe('ko-KR')
@@ -60,8 +63,9 @@ describe('locales 词条表', () => {
     expect(detectLocale('')).toBe('en-US')
   })
 
-  it('isLocale 只认四个受支持的语言', () => {
+  it('isLocale 只认受支持的语言', () => {
     expect(isLocale('zh-CN')).toBe(true)
+    expect(isLocale('zh-TW')).toBe(true)
     expect(isLocale('fr-FR')).toBe(false)
     expect(isLocale(null)).toBe(false)
   })

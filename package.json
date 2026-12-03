@@ -58,7 +58,10 @@
     "productName": "Desk Dream",
     "electronLanguages": [
       "zh-CN",
-      "en-US"
+      "zh-TW",
+      "en-US",
+      "ja-JP",
+      "ko-KR"
     ],
     "directories": {
       "output": "release",

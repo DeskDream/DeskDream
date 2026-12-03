@@ -704,10 +704,13 @@ html.settings-page #root {
 }
 
 
-/* 分段选择（开机启动显示：默认显示 / 仅显示启动台） */
+/* 分段选择（开机启动显示：默认显示 / 仅显示启动台；也用于语言：五种语言一行放不下时折行） */
 .settings-seg {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 1;
+  min-width: 0;
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 10px;
   overflow: hidden;
