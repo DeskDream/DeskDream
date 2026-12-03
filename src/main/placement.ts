@@ -1,12 +1,13 @@
 /**
  * 新建分区 / 小部件的位置安排：在主屏工作区里扫描一个不与现有
- * DeskDream 桌面窗口（分区 / 小部件）重叠的空位。
+ * DeskDream 桌面窗口（分区 / 小部件）和桌面图标重叠的空位。
  *
  * 各窗口模块（fences / widgets）启动时把自己的 bounds 提供者注册进来，
  * 这里统一收集，避免模块互相 import 造成循环依赖。
  */
 import { screen } from 'electron'
 import type { Rectangle } from 'electron'
+import { desktopIconRects } from './desktop-icons'
 
 type BoundsProvider = () => Rectangle[]
 
@@ -37,12 +38,16 @@ export const DOCK_RESERVE = 120
 
 /**
  * 找一个 (w × h) 的空位：从工作区左上开始按 48px 网格扫描，
- * 首个不与任何已注册窗口重叠的位置；扫不到就放右下角（Dock 之上）。
+ * 首个不与任何已注册窗口、桌面图标区重叠的位置；扫不到就放右下角（Dock 之上）。
+ *
+ * 桌面图标区来自 desktop-icons 探测：组件板在图标层之下，压在图标列上
+ * 的分区点不到（见该模块注释）。探测失败自动退回「只避让 DeskDream 窗口」。
  */
 export function findFreeSpot(w: number, h: number): { x: number; y: number } {
-  const wa = screen.getPrimaryDisplay().workArea
+  const display = screen.getPrimaryDisplay()
+  const wa = display.workArea
   const maxY = wa.y + wa.height - DOCK_RESERVE
-  const occupied = occupiedRects()
+  const occupied = [...occupiedRects(), ...desktopIconRects(display.scaleFactor)]
   const hits = (x: number, y: number): boolean =>
     occupied.some((r) => x < r.x + r.width && x + w > r.x && y < r.y + r.height && y + h > r.y)
   for (let y = wa.y + EDGE_MARGIN; y + h <= maxY - EDGE_MARGIN; y += STEP) {
