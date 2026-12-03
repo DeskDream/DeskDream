@@ -24,7 +24,7 @@ import {
   toggleIslandSummon
 } from './island'
 import { initHotkeys, hotkeyAccel } from './hotkeys'
-import { repairTransparentSurface } from './transparent-surface'
+import { repairTransparentSurface, scheduleTransparentRepair } from './transparent-surface'
 import {
   listPetModels,
   petModelUrl,
@@ -50,6 +50,7 @@ import { ensurePetThumbs } from './pet-thumbs'
 import { initWeatherIpc } from './weather'
 import { initSearchIpc } from './search'
 import { refreshDesktopWallpaper, hwndState } from './desk-layer'
+import { dockSurfaceLooksWhite } from './surface-probe'
 import {
   registerOverlay,
   setHoverSlots,
@@ -395,7 +396,9 @@ function createDockWindow(): void {
     }
     // 首次显示同样要修：实测「按最终尺寸新建」并不能保证透明表面正常，
     // 冷启动时整条 Dock 直接白底（hide/show 一次即恢复），所以只要 show 就重建一次表面。
+    // 再按时间梯度补几次：show 早于首帧上屏，首帧绘制本身会把白表面建回来。
     repairTransparentSurface(win)
+    scheduleTransparentRepair(win)
   })
   loadRenderer(dockWindow, { page: 'dock' })
 }
@@ -883,8 +886,15 @@ app.whenReady().then(async () => {
 
   // Dock 透明表面看门狗：Win+D / 切显示器之后系统会重排桌面层，透明窗偶尔会留下
   // 一整片不透明白底（整条 1920×260 发白、盖住下面的桌面图标，而且不会自愈）。
-  // 只在「不可见 → 可见」的翻转上重建一次表面，稳定态完全不动，避免周期性闪烁。
+  //
+  // 三种处理，从轻到重：
+  //   1. 不可见 → 可见的翻转：重建一次表面；
+  //   2. 采样到白底：先做一次尺寸抖动（肉眼不可见），多数情况即可复原；
+  //   3. 抖动无效：隐藏 80ms 再显示，让 DWM 用当前透明帧重建合成表面。
   let dockHiddenSeen = false
+  let whiteStreak = 0
+  let lastHardRebuild = 0
+  let tick = 0
   setInterval(() => {
     const win = dockWindow
     if (!win || win.isDestroyed()) return
@@ -898,6 +908,28 @@ app.whenReady().then(async () => {
       if (dockHiddenSeen) {
         dockHiddenSeen = false
         repairTransparentSurface(win)
+      }
+      // 隔一拍（约 2.4s）采样一次，避免频繁 GetPixel
+      if (++tick % 2 !== 0) return
+      if (!dockSurfaceLooksWhite(win.getBounds(), hwnd)) {
+        whiteStreak = 0
+        return
+      }
+      whiteStreak++
+      if (whiteStreak === 1) {
+        repairTransparentSurface(win)
+        scheduleTransparentRepair(win, [420])
+      } else if (Date.now() - lastHardRebuild > 15000) {
+        lastHardRebuild = Date.now()
+        whiteStreak = 0
+        console.log('[dock] 表面残留白底，重建合成表面')
+        win.hide()
+        setTimeout(() => {
+          if (win.isDestroyed()) return
+          win.showInactive()
+          repairTransparentSurface(win)
+          scheduleTransparentRepair(win, [160, 520])
+        }, 80)
       }
     } catch {
       /* 句柄失效：下一拍再看 */

@@ -36,3 +36,38 @@ export function repairTransparentSurface(win: BrowserWindow | null | undefined):
     /* 忽略 */
   }
 }
+
+/** 每个窗口待执行的修复定时器（重复调度时先清掉旧的，避免堆积） */
+const pendingRepairs = new WeakMap<BrowserWindow, NodeJS.Timeout[]>()
+
+/**
+ * 分几次调度表面修复。
+ *
+ * 冷启动时 `show` 事件远远早于首帧上屏：那一刻做修复，随后内容首次绘制又会
+ * 建出一块不透明白表面，白底就留在屏幕上了（实测 Dock 冷启动必现、且不自愈）。
+ * 所以要在「首帧之后」再补一次：这里按时间梯度排几次，命中首次绘制前后。
+ *
+ * 隐藏态跳过——隐藏时改 bounds 正是白底的成因之一，等下次 show 再修。
+ */
+export function scheduleTransparentRepair(
+  win: BrowserWindow | null | undefined,
+  delays: number[] = [140, 520, 1400]
+): void {
+  if (!win || win.isDestroyed()) return
+  const old = pendingRepairs.get(win)
+  if (old) old.forEach((t) => clearTimeout(t))
+  const timers: NodeJS.Timeout[] = []
+  pendingRepairs.set(win, timers)
+  for (const delay of delays) {
+    timers.push(
+      setTimeout(() => {
+        if (win.isDestroyed()) return
+        if (!win.isVisible()) return
+        repairTransparentSurface(win)
+      }, delay)
+    )
+  }
+  win.once('closed', () => {
+    timers.forEach((t) => clearTimeout(t))
+  })
+}

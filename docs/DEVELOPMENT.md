@@ -55,6 +55,19 @@ Dock / 桌宠 / 灵动岛是「整窗透明 + `setIgnoreMouseEvents(forward)`」
 判定可交互会出现「有时能点、有时拖不动」。拖动/缩放期间用 `setBoardDragging(true)` 锁住可交互，
 指针滑出卡片边缘也不会断链。
 
+**透明窗白底**（Dock 最典型：1920×260 整条发白）是窗口级缺陷——页面 `alpha` 是 0（CDP 截图可证），
+但 DWM 合成的表面是不透明白色，渲染端完全感知不到。处理分三层，都在 `src/main/transparent-surface.ts`
+与 `src/main/surface-probe.ts`：
+
+- `repairTransparentSurface`：重设 `#00000000` + 1px 尺寸抖动 + `invalidate`，让合成层重建表面；
+- `scheduleTransparentRepair`：`show` 之后再按时间梯度补几次——首帧绘制本身会把白表面建回来，
+  只在 `show` 那一瞬间修是不够的；
+- `dockSurfaceLooksWhite`：直接采样屏幕像素（仅在 Dock 那几条「本该透明」的横线没有被应用窗口
+  遮住时采样），命中就抖动修复，抖动无效则隐藏 80ms 再显示（这次才会真正换掉表面）。
+
+排查提示：`taskkill /F` 杀掉进程时，最后那一帧白底会作为「鬼影」留在屏幕上，看起来像 bug 还在，
+其实动一下窗口就没了；比对时先隐藏 Dock 再重启。
+
 ### 2.4 桌面层
 
 分区、小部件、动态壁纸要位于「壁纸之上、普通窗口之下」。相关实现集中在 `src/main/desk-layer.ts`：
