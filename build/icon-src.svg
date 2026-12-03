@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>DeskDream 应用图标</title>
+  <desc>B 方案字型 + A 方案深空背景：暗紫夜空底 + 纯白 D 字母 + 紫色光晕与星光</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A1440"/>
+      <stop offset="1" stop-color="#0C0A1E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7C5CFF" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#7C5CFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="232"/>
+    </clipPath>
+    <path id="letter" fill-rule="evenodd" d="M298 88 H330 C365 88 388 112 388 143 C388 174 365 198 330 198 H298 Z M320 110 H330 C352 110 364 124 364 143 C364 162 352 176 330 176 H320 Z"/>
+    <path id="spark" d="M0 -10 L2.6 -2.6 L10 0 L2.6 2.6 L0 10 L-2.6 2.6 L-10 0 L-2.6 -2.6 Z"/>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#bg)"/>
+    <circle cx="512" cy="512" r="420" fill="url(#glow)"/>
+    <use href="#letter" fill="#000000" opacity="0.3" transform="translate(-1343,-242) scale(5.505)"/>
+    <use href="#letter" fill="#FFFFFF" transform="translate(-1376,-275) scale(5.505)"/>
+    <use href="#spark" fill="#FFFFFF" opacity="0.95" transform="translate(820,238) scale(3)"/>
+  </g>
+</svg>

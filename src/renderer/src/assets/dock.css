@@ -1,0 +1,412 @@
+/* ===== Dock 栏 ===== */
+
+html.dock-page,
+html.dock-page body,
+html.dock-page #root {
+  background: transparent !important;
+  overflow: hidden;
+}
+
+.dock-root {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.dock-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-end;
+  padding: 12px 14px 10px;
+  border-radius: 22px;
+  background: rgba(18, 20, 28, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  max-width: calc(100vw - 32px);
+}
+
+/* 应用图标区域：放大动效只在这里生效 */
+.dock-apps {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--dock-gap, 8px);
+}
+
+/* 空状态引导 */
+.dock-empty-hint {
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 12.5px;
+  padding: 0 14px 14px;
+  white-space: nowrap;
+}
+
+.dock-item {
+  position: relative;
+  width: calc(var(--dock-icon, 44px) + 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dock-item img {
+  width: var(--dock-icon, 44px);
+  height: var(--dock-icon, 44px);
+  border-radius: calc(var(--dock-icon, 44px) * 0.25);
+  transform-origin: bottom center;
+  transition: transform 0.16s ease-out;
+}
+
+.dock-fallback {
+  width: var(--dock-icon, 44px);
+  height: var(--dock-icon, 44px);
+  border-radius: calc(var(--dock-icon, 44px) * 0.25);
+  transform-origin: bottom center;
+  transition: transform 0.16s ease-out;
+  background: linear-gradient(135deg, #475569, #1e293b);
+  color: #fff;
+  font-size: calc(var(--dock-icon, 44px) * 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-label {
+  position: absolute;
+  z-index: 10;
+  /* 固定在最大放大高度（图标×1.5）之上 */
+  bottom: calc(var(--dock-icon, 44px) * 1.55 + 6px);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(18, 20, 28, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.12s, transform 0.12s;
+  pointer-events: none;
+}
+
+.dock-item:hover .dock-label {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dock-sep {
+  width: 1px;
+  height: 40px;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 0 10px;
+  align-self: flex-end;
+  flex-shrink: 0;
+}
+
+.dock-grid-btn {
+  width: calc(var(--dock-icon, 44px) * 0.9);
+  height: calc(var(--dock-icon, 44px) * 0.9);
+  border-radius: calc(var(--dock-icon, 44px) * 0.22);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(var(--dock-icon, 44px) * 0.11);
+  padding: calc(var(--dock-icon, 44px) * 0.22);
+  margin-bottom: 2px;
+  transition: background 0.12s;
+}
+
+.dock-item:hover .dock-grid-btn {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dock-grid-btn i {
+  background: rgba(255, 255, 255, 0.75);
+  border-radius: 3px;
+}
+
+/* 「+」添加按钮：两根短横交错成加号 */
+.dock-add-btn {
+  position: relative;
+  width: calc(var(--dock-icon, 44px) * 0.9);
+  height: calc(var(--dock-icon, 44px) * 0.9);
+  margin-bottom: 2px;
+  border-radius: calc(var(--dock-icon, 44px) * 0.22);
+  transition: background 0.12s;
+}
+
+.dock-item:hover .dock-add-btn {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dock-add-btn i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.8);
+  transform: translate(-50%, -50%);
+}
+
+.dock-add-btn i:last-child {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+/* ===== 运行中指示点 ===== */
+
+.dock-running {
+  position: absolute;
+  bottom: -6px;
+  /* 用 calc 精确居中，translateX 在奇数尺寸上会产生半像素偏移显得歪 */
+  left: calc(50% - 2.5px);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+  transition: background 0.2s, box-shadow 0.2s;
+  pointer-events: none;
+}
+
+.dock-running.on {
+  background: #4ade80;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.9);
+}
+
+/* 拖入应用/文件时的高亮 */
+.dock-pill.drop-over {
+  border: 1px solid rgba(56, 189, 239, 0.75);
+  box-shadow: 0 0 0 2px rgba(56, 189, 239, 0.28), 0 16px 40px rgba(0, 0, 0, 0.5);
+  background: rgba(28, 36, 52, 0.82);
+}
+
+/* ===== 全局主题跟随（系统设置里切换，glass 为默认无需变体） ===== */
+
+/* 奶油晨光 → 奶油暖色胶囊 */
+.dock-pill.dock-theme-fluent {
+  background: rgba(253, 246, 236, 0.9);
+  border-color: rgba(160, 110, 50, 0.28);
+  box-shadow: 0 10px 30px rgba(160, 110, 50, 0.3);
+}
+
+.dock-theme-fluent .dock-empty-hint {
+  color: rgba(74, 52, 33, 0.5);
+}
+
+.dock-theme-fluent .dock-grid-btn i,
+.dock-theme-fluent .dock-add-btn i {
+  background: rgba(74, 52, 33, 0.75);
+}
+
+.dock-theme-fluent .dock-grid-btn:hover,
+.dock-theme-fluent .dock-add-btn:hover {
+  background: rgba(160, 110, 50, 0.15);
+}
+
+.dock-theme-fluent .dock-sep {
+  background: rgba(74, 52, 33, 0.25);
+}
+
+.dock-theme-fluent .dock-running {
+  background: rgba(74, 52, 33, 0.28);
+}
+
+.dock-theme-fluent .dock-label {
+  background: rgba(58, 40, 24, 0.92);
+  color: rgba(255, 248, 238, 0.95);
+}
+
+.dock-theme-fluent .dock-item:hover .dock-label {
+  border-color: rgba(194, 113, 29, 0.55);
+}
+
+/* 极简单色 → 纸感灰白胶囊 */
+.dock-pill.dock-theme-mono {
+  background: rgba(247, 246, 243, 0.9);
+  border-color: rgba(26, 26, 24, 0.22);
+  box-shadow: 0 10px 30px rgba(26, 26, 24, 0.22);
+}
+
+.dock-theme-mono .dock-empty-hint {
+  color: rgba(26, 26, 24, 0.45);
+}
+
+.dock-theme-mono .dock-grid-btn i,
+.dock-theme-mono .dock-add-btn i {
+  background: rgba(26, 26, 24, 0.7);
+}
+
+.dock-theme-mono .dock-grid-btn:hover,
+.dock-theme-mono .dock-add-btn:hover {
+  background: rgba(26, 26, 24, 0.1);
+}
+
+.dock-theme-mono .dock-sep {
+  background: rgba(26, 26, 24, 0.22);
+}
+
+.dock-theme-mono .dock-running {
+  background: rgba(26, 26, 24, 0.25);
+}
+
+/* 彩虹活力 → 彩虹渐变胶囊 */
+.dock-pill.dock-theme-vivid {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 154, 98, 0.45),
+    rgba(255, 95, 158, 0.45) 45%,
+    rgba(56, 189, 248, 0.45)
+  );
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 10px 30px rgba(80, 20, 110, 0.35);
+}
+
+.dock-theme-vivid .dock-empty-hint {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* 赛博霓虹 → 暗夜青光胶囊 */
+.dock-pill.dock-theme-neon {
+  background: rgba(16, 12, 32, 0.85);
+  border-color: rgba(167, 139, 250, 0.35);
+  box-shadow: 0 0 24px rgba(138, 92, 246, 0.16), 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.dock-theme-neon .dock-empty-hint {
+  color: rgba(167, 139, 250, 0.5);
+}
+
+.dock-theme-neon .dock-item:hover .dock-label {
+  border-color: rgba(167, 139, 250, 0.42);
+}
+
+.dock-theme-neon .dock-item:hover .dock-grid-btn,
+.dock-theme-neon .dock-item:hover .dock-add-btn {
+  background: rgba(138, 92, 246, 0.12);
+}
+
+.dock-theme-neon .dock-grid-btn i,
+.dock-theme-neon .dock-add-btn i {
+  background: rgba(167, 139, 250, 0.75);
+}
+
+/* 自定义主题（颜色/透明度由 CSS 变量下发） */
+.dock-pill.dock-theme-custom {
+  background: rgba(var(--sk-rgb, 18, 20, 28), min(1, calc(var(--sk-a, 0.8) + 0.08)));
+  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.18);
+}
+
+.dock-theme-custom .dock-empty-hint {
+  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.45);
+}
+
+.dock-theme-custom .dock-grid-btn i,
+.dock-theme-custom .dock-add-btn i {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.75);
+}
+
+.dock-theme-custom .dock-grid-btn:hover,
+.dock-theme-custom .dock-add-btn:hover {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.14);
+}
+
+.dock-theme-custom .dock-sep {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.25);
+}
+
+.dock-theme-custom .dock-running {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.3);
+}
+
+/* ===== 长按拖拽移除 ===== */
+
+.dock-item.dragging {
+  opacity: 0.3;
+  filter: grayscale(0.6);
+}
+
+.dock-ghost {
+  position: fixed;
+  z-index: 999;
+  pointer-events: none;
+  transform: translate(-50%, -50%) rotate(-4deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--dock-icon, 44px) * 1.3);
+  height: calc(var(--dock-icon, 44px) * 1.3);
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
+}
+
+.dock-ghost img,
+.dock-ghost .dock-fallback {
+  width: calc(var(--dock-icon, 44px) * 1.18);
+  height: calc(var(--dock-icon, 44px) * 1.18);
+  font-size: calc(var(--dock-icon, 44px) * 0.5);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dock-ghost.removing img,
+.dock-ghost.removing .dock-fallback {
+  opacity: 0.45;
+  transform: scale(0.82);
+}
+
+/* 移除目标：磨砂圆钮 + 线性图标，armed 时红色辉光 */
+.dock-trash {
+  position: fixed;
+  z-index: 998;
+  transform: translate(-50%, 0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.dock-trash-ico {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.6);
+  background: rgba(24, 26, 34, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease,
+    box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dock-trash-label {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.55);
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  opacity: 0.85;
+  transition: color 0.18s ease, opacity 0.18s ease;
+}
+
+.dock-trash.arm .dock-trash-ico {
+  color: #fff;
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.85);
+  box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.16), 0 0 22px rgba(239, 68, 68, 0.45);
+  transform: scale(1.1);
+}
+
+.dock-trash.arm .dock-trash-label {
+  color: #fca5a5;
+  opacity: 1;
+}

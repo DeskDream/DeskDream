@@ -1,0 +1,1056 @@
+import { IPC } from '../shared/ipc'
+import { cleanText } from '../shared/text'
+/**
+ * 灵动岛 —— 屏幕底部胶囊窗口（借鉴 Qisland 交互范式）
+ *
+ * 形态：主屏顶部居中一块固定尺寸透明窗口（420×300），胶囊贴在顶部，展开卡片向下弹出；
+ * 平时整窗鼠标穿透（forward 模式），光标悬停胶囊/卡片时由渲染端解除穿透。
+ * 不抢焦点（focusable:false + showInactive），前台全屏应用自动让位（隐藏，退出恢复）。
+ *
+ * 能力：
+ *  - 收起态：时间 + CPU/内存微缩信息
+ *  - 展开态：时钟日期 / 系统监控条 / 快速倒计时 / 推送卡片
+ *  - 本地推送 API：POST http://127.0.0.1:26514/push  { title, body?, seconds? }
+ *    （一行 curl 就能把构建进度/脚本结果推上岛，面向爱折腾的用户；只服务本机脚本，
+ *     带 Origin 的浏览器请求与非常规 Host 一律 403）
+ *  - 剪贴板监听：主进程轮询，变化时通知桌宠做反应（岛上不展示剪贴板）
+ *  - 系统通知：轮询本机 Windows 通知库，其他应用的新 toast 打开即上岛（控制中心可关）
+ */
+import { BrowserWindow, app, ipcMain, screen } from 'electron'
+import koffi from 'koffi'
+import http from 'http'
+import { spawn, type ChildProcess } from 'child_process'
+import { writeFile } from 'fs/promises'
+import { join } from 'path'
+import { loadRenderer } from './load'
+import { configAll, configSet } from './local-config'
+import { addWidget, removeWidget, listWidgets } from './widgets'
+import {
+  initClipboardHistory,
+  onClipboardChange,
+  stopClipboardHistory
+} from './clipboard-history'
+import { recordNotification, deleteNotificationById } from './notification-history'
+import { initSysNotifications, stopSysNotifications } from './win-notifications'
+import { readVolume } from './volume'
+
+// ===== 前台全屏检测（koffi） =====
+
+const user32 = koffi.load('user32.dll')
+const GetForegroundWindow = user32.func('__stdcall', 'GetForegroundWindow', 'uintptr_t', [])
+const GetWindowRectW = user32.func('__stdcall', 'GetWindowRect', 'int32', ['uintptr_t', 'void *'])
+const IsWindowVisibleW = user32.func('__stdcall', 'IsWindowVisible', 'int32', ['uintptr_t'])
+const GetWindowThreadProcessIdW = user32.func('__stdcall', 'GetWindowThreadProcessId', 'uint32', [
+  'uintptr_t',
+  'void *'
+])
+const GetClassNameW = user32.func('__stdcall', 'GetClassNameW', 'int32', ['uintptr_t', 'void *', 'int32'])
+/** 大写锁定用 GetKeyState：低位是「当前锁定状态」；GetAsyncKeyState 描述的是按下沿，轮询会漏 */
+const GetKeyStateW = user32.func('__stdcall', 'GetKeyState', 'int16', ['int32'])
+const keybdEvent = user32.func('__stdcall', 'keybd_event', 'void', ['uint8', 'uint8', 'uint32', 'uintptr_t'])
+
+// 媒体键虚拟按键码（RFB 虚拟键规范）
+const VK_MEDIA_PLAY_PAUSE = 0xb3
+const VK_MEDIA_NEXT_TRACK = 0xb6
+const VK_MEDIA_PREV_TRACK = 0xb5
+const KEYEVENTF_KEYUP = 2
+
+function sendMediaKey(vk: number): void {
+  try {
+    keybdEvent(vk, 0, 0, 0)
+    keybdEvent(vk, 0, KEYEVENTF_KEYUP, 0)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 桌面/任务栏等系统壳窗口：整屏尺寸但不是"全屏应用"，不能触发让位 */
+const SHELL_CLASSES = new Set(['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd'])
+
+function windowClass(hwnd: number): string {
+  const buf = Buffer.alloc(512)
+  const n = GetClassNameW(hwnd, buf, 256)
+  return n > 0 ? buf.toString('utf16le', 0, n * 2) : ''
+}
+
+/** 前台窗口是否全屏覆盖指定区域（边界容差 2px） */
+function isForegroundFullscreen(width: number, height: number): boolean {
+  try {
+    const hwnd = Number(GetForegroundWindow())
+    if (!hwnd || !IsWindowVisibleW(hwnd)) return false
+    // 点桌面/任务栏时前台是壳窗口，尺寸也是整屏，必须排除，否则灵动岛会跟着消失
+    if (SHELL_CLASSES.has(windowClass(hwnd))) return false
+    // 排除自己壳进程的窗口（设置/商店等普通窗口不算全屏）
+    const pidBuf = Buffer.alloc(4)
+    GetWindowThreadProcessIdW(hwnd, pidBuf)
+    if (pidBuf.readUInt32LE(0) === process.pid) return false
+    const rectBuf = Buffer.alloc(16)
+    if (!GetWindowRectW(hwnd, rectBuf)) return false
+    const left = rectBuf.readInt32LE(0)
+    const top = rectBuf.readInt32LE(4)
+    const right = rectBuf.readInt32LE(8)
+    const bottom = rectBuf.readInt32LE(12)
+    return left <= 2 && top <= 2 && right >= width - 2 && bottom >= height - 2
+  } catch {
+    return false
+  }
+}
+
+// ===== 窗口管理 =====
+
+const ISLAND_WIDTH = 420
+const ISLAND_HEIGHT = 380
+
+let islandWindow: BrowserWindow | null = null
+let islandVisible = true
+let hiddenByFullscreen = false
+/** 热键在应用全屏时唤出：临时压过全屏让位，全屏结束后自动清除 */
+let fsOverride = false
+/** 顶部边缘悬停唤出计时（仅手动隐藏时生效） */
+let dwellSince = 0
+/** 多屏跟随：窗口当前所在显示器 id，光标换屏时重新定位 */
+let islandDisplayId = -1
+const FOLLOW_KEY = 'dd-island-follow'
+
+function followCursor(): boolean {
+  return (configAll()[FOLLOW_KEY] ?? '1') !== '0'
+}
+
+/** 跟随模式下取光标所在屏，否则固定主屏 */
+function islandDisplay(): Electron.Display {
+  if (followCursor()) return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  return screen.getPrimaryDisplay()
+}
+let fsTimer: NodeJS.Timeout | null = null
+let cursorTimer: NodeJS.Timeout | null = null
+
+/** 光标停在屏幕顶边中央 400ms 唤出（用户主动关掉灵动岛后的找回入口） */
+function maybeSummonFromEdge(p: { x: number; y: number }): void {
+  if (islandVisible) {
+    dwellSince = 0
+    return
+  }
+  // 悬停区跟随光标所在屏：多屏时每块屏顶边中央都能召回
+  const wa = screen.getDisplayNearestPoint(p).workArea
+  const inZone = p.y <= wa.y + 1 && Math.abs(p.x - (wa.x + wa.width / 2)) <= 120
+  if (!inZone) {
+    dwellSince = 0
+    return
+  }
+  if (!dwellSince) {
+    dwellSince = Date.now()
+    return
+  }
+  if (Date.now() - dwellSince >= 400) {
+    dwellSince = 0
+    setIslandVisible(true)
+  }
+}
+
+/** 光标轮询：把光标相对窗口坐标推给渲染端（穿透转发模式下 mouseenter 不可靠，改用确定性轮询） */
+function pollCursor(): void {
+  try {
+    if (!islandWindow || islandWindow.isDestroyed()) return
+    const p = screen.getCursorScreenPoint()
+    maybeSummonFromEdge(p)
+    // 跟随模式：光标换到另一块屏时把胶囊挪过去（每 80ms 轮询里只在换屏瞬间 setBounds）
+    const disp = screen.getDisplayNearestPoint(p)
+    if (followCursor() && disp.id !== islandDisplayId) positionIsland()
+    if (!islandVisible || !islandWindow.isVisible()) return
+    const b = islandWindow.getBounds()
+    islandWindow.webContents.send(IPC.islandCursor, { x: p.x - b.x, y: p.y - b.y })
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function positionIsland(): void {
+  if (!islandWindow || islandWindow.isDestroyed()) return
+  const display = islandDisplay()
+  islandDisplayId = display.id
+  const { workArea } = display
+  const x = workArea.x + Math.round((workArea.width - ISLAND_WIDTH) / 2)
+  // 顶部居中（iOS 动态岛位置），展开卡片向下弹出
+  const y = workArea.y
+  islandWindow.setBounds({ x, y, width: ISLAND_WIDTH, height: ISLAND_HEIGHT })
+}
+
+function showIsland(): void {
+  if (!islandWindow || islandWindow.isDestroyed()) return
+  islandWindow.showInactive()
+  applyIslandIgnore(true)
+}
+
+export function setIslandVisible(show: boolean): void {
+  islandVisible = show
+  if (show) {
+    if (!islandWindow || islandWindow.isDestroyed()) createIslandWindow()
+    else showIsland()
+  } else {
+    fsOverride = false
+    dwellSince = 0
+    if (islandWindow && !islandWindow.isDestroyed()) islandWindow.hide()
+  }
+}
+
+export function getIslandVisible(): boolean {
+  return islandVisible
+}
+
+function createIslandWindow(): void {
+  if (islandWindow && !islandWindow.isDestroyed()) return
+  islandWindow = new BrowserWindow({
+    icon: join(app.getAppPath(), 'build', 'icon.png'),
+    width: ISLAND_WIDTH,
+    height: ISLAND_HEIGHT,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    autoHideMenuBar: true,
+    skipTaskbar: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      backgroundThrottling: false
+    }
+  })
+  islandWindow.setAlwaysOnTop(true, 'screen-saver')
+  islandWindow.setVisibleOnAllWorkspaces(true)
+  positionIsland()
+  islandWindow.webContents.on('console-message', (details) => {
+    if (details.level === 'warning' || details.level === 'error') {
+      console.log('[island-renderer]', details.message)
+    }
+  })
+  islandWindow.on('ready-to-show', () => {
+    if (islandVisible) showIsland()
+  })
+  // 渲染端就绪/重载后补发桌面前台状态（状态只在变化时推送，重载后会漏掉当前值）
+  islandWindow.webContents.on('did-finish-load', () => {
+    if (islandWindow && !islandWindow.isDestroyed()) {
+      islandWindow.webContents.send(IPC.islandDesktopFg, desktopForeground)
+    }
+  })
+  // 兜底：个别环境下 ready-to-show 不触发（光标轮询靠它尽早解除穿透）
+  setTimeout(() => {
+    if (islandWindow && !islandWindow.isDestroyed() && !islandWindow.isVisible() && islandVisible) {
+      showIsland()
+    }
+  }, 3000)
+  islandWindow.on('closed', () => {
+    islandWindow = null
+  })
+  loadRenderer(islandWindow, { page: 'island' })
+}
+
+// ===== 穿透状态（主进程记账，渲染端重载后对账） =====
+// 灵动岛悬停由主进程光标轮询驱动，不依赖 forward：穿透时永远不带 forward，
+// 否则它会和组件板/Dock 同时改系统光标，箭头和小手来回跳。
+// islandIgnoreApplied 是主进程视角的当前状态，
+// 渲染端通过 islandGetIgnore 在重载后取真实值，避免「以为已解除」的失同步卡死。
+
+let islandIgnoreApplied = true
+
+export function getIslandWindow(): BrowserWindow | null {
+  return islandWindow
+}
+
+function applyIslandIgnore(ignore: boolean): void {
+  if (!islandWindow || islandWindow.isDestroyed()) return
+  try {
+    if (ignore) islandWindow.setIgnoreMouseEvents(true, { forward: false })
+    else islandWindow.setIgnoreMouseEvents(false)
+    if (islandIgnoreApplied !== ignore) {
+      console.log('[island] ignore-mouse ->', ignore)
+    }
+    islandIgnoreApplied = ignore
+  } catch (err) {
+    console.error('[island] apply ignore failed:', err)
+  }
+}
+
+// ===== 锁定模式（Alt+I 全局快捷键切换）=====
+// 锁定后整窗永久穿透（悬停不展开、不挡点击），但推送通知仍然上岛可见
+
+let islandLocked = false
+
+function setIslandLocked(v: boolean): void {
+  islandLocked = v
+  broadcast(IPC.islandLocked, v)
+  if (islandWindow && !islandWindow.isDestroyed()) {
+    applyIslandIgnore(true)
+  }
+}
+
+export function getIslandLocked(): boolean {
+  return islandLocked
+}
+
+export function toggleIslandLocked(): boolean {
+  setIslandLocked(!islandLocked)
+  return islandLocked
+}
+
+// ===== 桌宠联动：推送上岛 / 剪贴板更新时通知桌宠做反应 =====
+
+export type IslandMood = 'push' | 'clipboard'
+let moodListener: ((mood: IslandMood) => void) | null = null
+
+/** 主进程内订阅岛事件（推送上岛、剪贴板更新），用于驱动桌宠反应 */
+export function onIslandMood(fn: ((mood: IslandMood) => void) | null): void {
+  moodListener = fn
+}
+
+function emitMood(mood: IslandMood): void {
+  try {
+    moodListener?.(mood)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// ===== 剪贴板监听（共用剪贴板历史中心，变化时驱动桌宠反应；岛上不再展示） =====
+
+function watchClipboard(): void {
+  onClipboardChange((_items, latest) => {
+    if (latest) emitMood('clipboard')
+  })
+}
+
+// ===== 全屏让位 / 桌面前台轮询 =====
+
+/** 前台是否为桌面（无前台窗口或系统壳窗口）：此时渲染端保持胶囊常显，不做悬停才出现 */
+let desktopForeground = false
+
+function pollFullscreen(): void {
+  try {
+    if (!islandWindow || islandWindow.isDestroyed()) return
+    // 全屏检测跟随胶囊所在屏，多屏时只看那块屏的前台窗口
+    const { width, height } = islandDisplay().bounds
+    const fs = isForegroundFullscreen(width, height)
+    if (!fs) fsOverride = false
+    if (fs && islandWindow.isVisible() && !fsOverride) {
+      hiddenByFullscreen = true
+      islandWindow.hide()
+    } else if (!fs && hiddenByFullscreen) {
+      hiddenByFullscreen = false
+      if (islandVisible) showIsland()
+    }
+    const hwnd = Number(GetForegroundWindow())
+    let desktop = !hwnd || !IsWindowVisibleW(hwnd)
+    if (!desktop) {
+      // 桌面壳窗口 + 本进程自己的桌面类窗口（分区/小部件/胶囊等）都算"在桌面"
+      const pidBuf = Buffer.alloc(4)
+      GetWindowThreadProcessIdW(hwnd, pidBuf)
+      desktop = SHELL_CLASSES.has(windowClass(hwnd)) || pidBuf.readUInt32LE(0) === process.pid
+    }
+    if (desktop !== desktopForeground) {
+      desktopForeground = desktop
+      islandWindow.webContents.send(IPC.islandDesktopFg, desktop)
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+// ===== 本地推送 API（127.0.0.1 HTTP） =====
+
+const PUSH_PORT = 26514
+let pushServer: http.Server | null = null
+
+/** Host 白名单：仅接受通过 127.0.0.1 / localhost 直连（防 DNS rebinding） */
+const PUSH_HOSTS = new Set([`127.0.0.1:${PUSH_PORT}`, `localhost:${PUSH_PORT}`])
+
+export interface IslandPushAction {
+  label: string
+  id: string
+}
+
+export interface IslandPush {
+  id: number
+  title: string
+  body: string
+  ts: number
+  /** 展示秒数，0=常驻需手动关 */
+  seconds: number
+  /** 来源应用 AUMID（系统 toast）：点击通知唤醒对应软件用 */
+  source?: string
+  /** 0-100 进度（构建/下载类推送） */
+  progress?: number
+  /** 点击标题打开的链接（仅 http/https） */
+  openUri?: string
+  /** 审批按钮：点选后回调本地服务并移除该条推送 */
+  actions?: IslandPushAction[]
+}
+
+/** 推送的本地回调与同 key 更新（不发给渲染端） */
+interface TrackedPush {
+  item: IslandPush
+  key?: string
+  callback?: string
+  /** 对应的通知留档 id：用户删掉推送时一并删留档，重载后不会被拉回来 */
+  historyId?: number
+}
+
+const pushRegistry = new Map<number, TrackedPush>()
+const pushKeyIndex = new Map<string, number>()
+/** 审批回调在途标记（`pushId:actionId`）：防止连点重复提交同一决定 */
+const pushActionPending = new Set<string>()
+
+let pushSeq = 0
+
+function broadcast(channel: string, payload: unknown): void {
+  if (!islandWindow || islandWindow.isDestroyed()) return
+  islandWindow.webContents.send(channel, payload)
+}
+
+/** 只放行 http/https 链接，其它协议（file: / javascript: 等）一律丢弃 */
+function sanitizeHttpUri(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  try {
+    const u = new URL(v)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** 审批回调只允许本机回环地址（智能体/脚本在本机监听） */
+function sanitizeCallback(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  try {
+    const u = new URL(v)
+    if (u.protocol !== 'http:') return undefined
+    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return undefined
+    return u.toString()
+  } catch {
+    return undefined
+  }
+}
+
+function sanitizeActions(v: unknown): IslandPushAction[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out: IslandPushAction[] = []
+  for (const raw of v.slice(0, 3)) {
+    const o = raw as { label?: unknown; id?: unknown }
+    const label = typeof o?.label === 'string' ? cleanText(o.label, 20) : ''
+    const id = typeof o?.id === 'string' ? o.id.slice(0, 40) : ''
+    if (label && id) out.push({ label, id })
+  }
+  return out.length ? out : undefined
+}
+
+
+
+export interface IslandPushExtras {
+  /** 客户端 id：重复推送同一 id 时原地更新（进度条/状态刷新） */
+  key?: string
+  progress?: number
+  openUri?: string
+  actions?: IslandPushAction[]
+  callback?: string
+}
+
+function removePush(id: number, purgeHistory = false): void {
+  const t = pushRegistry.get(id)
+  if (!t) return
+  pushRegistry.delete(id)
+  if (t.key && pushKeyIndex.get(t.key) === id) pushKeyIndex.delete(t.key)
+  // 用户主动删的推送连带删除留档；LRU 淘汰（purgeHistory=false）保留留档
+  if (purgeHistory && t.historyId !== undefined) deleteNotificationById(t.historyId)
+  broadcast(IPC.islandPushRemove, id)
+}
+
+/** seconds：0 = 常驻不自动收起；缺省/非法值按 8 秒 */
+function normalizeSeconds(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v)
+  if (!Number.isFinite(n)) return 8
+  return Math.max(0, Math.min(300, Math.round(n)))
+}
+
+/** 供外部调用：推一条通知上岛（seconds 只控制收起态展示时长，通知留在展开卡列表里） */
+export function pushIslandNotification(
+  title: string,
+  body: string,
+  seconds: number,
+  source?: string,
+  extras?: IslandPushExtras
+): IslandPush {
+  const key = extras?.key?.slice(0, 80) || undefined
+  const fields: Partial<IslandPush> = {
+    title: cleanText(title, 80),
+    body: cleanText(body, 400),
+    ...(extras?.progress !== undefined ? { progress: extras.progress } : {}),
+    ...(extras?.openUri ? { openUri: extras.openUri } : {}),
+    ...(extras?.actions ? { actions: extras.actions } : {})
+  }
+  // 同 key 更新：id 不变，渲染端按 id 原地替换（进度推送不重复弹 toast）
+  if (key && pushKeyIndex.has(key)) {
+    const id = pushKeyIndex.get(key)!
+    const t = pushRegistry.get(id)
+    if (t) {
+      t.item = {
+        ...t.item,
+        ...fields,
+        ts: Date.now(),
+        seconds: normalizeSeconds(seconds),
+        ...(source ? { source: cleanText(source, 200) } : {})
+      }
+      if (extras?.callback) t.callback = extras.callback
+      // 更新过的条目移到 Map 末尾，淘汰时优先丢最久未更新的
+      pushRegistry.delete(id)
+      pushRegistry.set(id, t)
+      broadcast(IPC.islandPush, t.item)
+      return t.item
+    }
+  }
+  const item: IslandPush = {
+    id: ++pushSeq,
+    title: fields.title ?? '',
+    body: fields.body ?? '',
+    ts: Date.now(),
+    seconds: normalizeSeconds(seconds),
+    ...(source ? { source: cleanText(source, 200) } : {}),
+    ...(fields.progress !== undefined ? { progress: fields.progress } : {}),
+    ...(fields.openUri ? { openUri: fields.openUri } : {}),
+    ...(fields.actions ? { actions: fields.actions } : {})
+  }
+  const tracked: TrackedPush = {
+    item,
+    key,
+    ...(extras?.callback ? { callback: extras.callback } : {})
+  }
+  pushRegistry.set(item.id, tracked)
+  if (key) pushKeyIndex.set(key, item.id)
+  // 注册表兜底：长期挂着的条目最多保留 40 条
+  if (pushRegistry.size > 40) {
+    const oldest = pushRegistry.keys().next().value
+    if (oldest !== undefined) removePush(oldest)
+  }
+  tracked.historyId = recordNotification(item.title, item.body, item.source).id
+  broadcast(IPC.islandPush, item)
+  emitMood('push')
+  return item
+}
+
+/** 审批按钮点击：把结果 POST 回本地回调服务，返回是否送达（2xx） */
+function postCallback(url: string, payload: unknown): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const u = new URL(url)
+      const body = JSON.stringify(payload)
+      const req = http.request(
+        {
+          hostname: u.hostname,
+          port: u.port || 80,
+          path: `${u.pathname}${u.search}`,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(body)
+          },
+          timeout: 5000
+        },
+        (res) => {
+          res.resume()
+          const code = res.statusCode ?? 0
+          resolve(code >= 200 && code < 300)
+        }
+      )
+      req.on('timeout', () => {
+        req.destroy()
+        resolve(false)
+      })
+      req.on('error', () => resolve(false))
+      req.end(body)
+    } catch {
+      resolve(false)
+    }
+  })
+}
+
+function startPushServer(): void {
+  const server = http.createServer((req, res) => {
+    // 只服务本机脚本：浏览器发出的请求必带 Origin（含 file:// 的 null），一律拒绝，
+    // 任何网页都无法借用户浏览器跨域调用 /push 或 /widget；同时校验 Host 防 DNS rebinding。
+    if (req.headers.origin !== undefined || !PUSH_HOSTS.has(String(req.headers.host ?? ''))) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, error: 'forbidden' }))
+      return
+    }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(403).end()
+      return
+    }
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(
+        JSON.stringify({
+          ok: true,
+          service: 'DeskDream Island',
+          usage:
+            'POST /push {"id":"build-1","title":"...","body":"...","seconds":8,"progress":42,"open_uri":"https://...","actions":[{"label":"同意","id":"yes"}],"callback":"http://127.0.0.1:9000/cb"} | DELETE /push/{id} | POST /widget {"type":"calendar|memo|weather|monitor|countdown|spectrum|todo|clipboard|notifications"}'
+        })
+      )
+      return
+    }
+    if (req.method === 'POST' && req.url?.startsWith('/widget')) {
+      let wdata = ''
+      req.on('data', (c) => {
+        wdata += c
+        if (wdata.length > 4096) req.destroy()
+      })
+      req.on('end', () => {
+        try {
+          const j = JSON.parse(wdata || '{}') as { type?: unknown; remove?: unknown }
+          if (j.remove) {
+            // 移除指定类型的第一个小部件（本地 API 的卸载动作）
+            const type = String(j.type ?? '')
+            const cfg = listWidgets().find((c) => c.type === type)
+            if (!cfg) {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: true, removed: null }))
+              return
+            }
+            // 脚本 API 触发：不带桌面模态确认，否则请求会挂起等用户点掉对话框
+            void removeWidget(cfg.id, { confirm: false })
+              .then(() => {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+                res.end(JSON.stringify({ ok: true, removed: cfg.id }))
+              })
+              .catch((err) => {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+                res.end(JSON.stringify({ ok: false, error: String(err) }))
+              })
+            return
+          }
+          void addWidget(String(j.type ?? '') as never)
+            .then((cfg) => {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: !!cfg, widget: cfg }))
+            })
+            .catch((err) => {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+              res.end(JSON.stringify({ ok: false, error: String(err) }))
+            })
+        } catch (err) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, error: String(err) }))
+        }
+      })
+      return
+    }
+    if (req.method === 'DELETE' && req.url?.startsWith('/push/')) {
+      let raw: string
+      try {
+        raw = decodeURIComponent(req.url.slice('/push/'.length))
+      } catch {
+        // 畸形百分号编码（如 /push/%ZZ）不能让异常冒到 HTTP 回调外崩掉主进程
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: false, error: 'bad encoding' }))
+        return
+      }
+      const id = pushKeyIndex.get(raw) ?? Number(raw)
+      const ok = !!id && pushRegistry.has(id)
+      if (ok) removePush(id, true)
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok, removed: ok ? id : null }))
+      return
+    }
+    if (req.method !== 'POST' || !req.url?.startsWith('/push')) {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, error: 'not found' }))
+      return
+    }
+    let data = ''
+    req.on('data', (c) => {
+      data += c
+      if (data.length > 65536) req.destroy()
+    })
+    req.on('end', () => {
+      try {
+        const j = JSON.parse(data || '{}') as {
+          id?: unknown
+          title?: unknown
+          body?: unknown
+          seconds?: unknown
+          progress?: unknown
+          open_uri?: unknown
+          actions?: unknown
+          callback?: unknown
+        }
+        if (!j.title || typeof j.title !== 'string') {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ ok: false, error: 'title required' }))
+          return
+        }
+        const progress =
+          typeof j.progress === 'number' && Number.isFinite(j.progress)
+            ? Math.max(0, Math.min(100, Math.round(j.progress)))
+            : undefined
+        // 不能用 `|| 8`：0 表示常驻，不能被缺省值吞掉
+        const item = pushIslandNotification(j.title, String(j.body ?? ''), Number(j.seconds), undefined, {
+          key:
+            typeof j.id === 'string' || typeof j.id === 'number'
+              ? String(j.id).slice(0, 80)
+              : undefined,
+          progress,
+          openUri: sanitizeHttpUri(j.open_uri),
+          actions: sanitizeActions(j.actions),
+          callback: sanitizeCallback(j.callback)
+        })
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: true, id: item.id }))
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: false, error: String(err) }))
+      }
+    })
+  })
+  server.on('error', (err) => {
+    console.error('[island] push server error:', err.message)
+  })
+  try {
+    server.listen(PUSH_PORT, '127.0.0.1', () => {})
+    pushServer = server
+  } catch (err) {
+    console.error('[island] push server listen failed:', err)
+  }
+}
+
+export function stopPushServer(): void {
+  if (pushServer) {
+    try {
+      pushServer.close()
+    } catch {
+      /* 忽略 */
+    }
+    pushServer = null
+  }
+}
+
+// ===== 系统媒体监控（SMTC，经隐藏 PowerShell 桥接；脚本在运行时写入 userData，路径纯 ASCII） =====
+
+export interface IslandMedia {
+  title: string
+  artist: string
+  app: string
+  status: 'Playing' | 'Paused' | 'None'
+  /** 封面 data URL（无封面为空串） */
+  art: string
+  /** 播放位置 / 总时长（秒） */
+  pos: number
+  dur: number
+}
+
+let mediaProc: ChildProcess | null = null
+let mediaStopped = false
+let mediaState: IslandMedia = {
+  title: '',
+  artist: '',
+  app: '',
+  status: 'None',
+  art: '',
+  pos: 0,
+  dur: 0
+}
+let mediaSig = ''
+
+/** SMTC 轮询脚本：Windows.Media.Control WinRT 投影，每 2s 输出一行 JSON（封面只在换曲时抓取） */
+const MEDIA_PS = `
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ErrorActionPreference = 'SilentlyContinue'
+function Await($WinRtTask, $ResultType) {
+  $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+  $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+  $netTask = $asTask.Invoke($null, @($WinRtTask))
+  $netTask.Wait(-1) | Out-Null
+  $netTask.Result
+}
+function Get-Thumb($ref) {
+  try {
+    $stream = Await ($ref.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+    if (-not $stream) { return '' }
+    $size = [int]$stream.Size
+    if ($size -le 0 -or $size -gt 1048576) { return '' }
+    $reader = New-Object Windows.Storage.Streams.DataReader($stream)
+    Await ($reader.LoadAsync([uint32]$size)) ([uint32]) | Out-Null
+    $bytes = [byte[]]::new($size)
+    $reader.ReadBytes($bytes)
+    $reader.Dispose()
+    $stream.Dispose()
+    $mime = 'image/png'
+    if ($bytes.Length -gt 1 -and $bytes[0] -eq 255 -and $bytes[1] -eq 216) { $mime = 'image/jpeg' }
+    return 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
+  } catch { return '' }
+}
+[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
+$manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+$Playing = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing
+$lastSig = ''
+$lastThumb = ''
+while ($true) {
+  $out = '{"title":"","artist":"","app":"","status":"None","art":"","pos":0,"dur":0}'
+  try {
+    $sessions = @($manager.GetSessions())
+    $best = $null
+    foreach ($s in $sessions) { if (-not $best -or $s.GetPlaybackInfo().PlaybackStatus -eq $Playing) { $best = $s } }
+    if ($best) {
+      $props = Await ($best.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+      $st = "$($best.GetPlaybackInfo().PlaybackStatus)"
+      $sigNow = "$($props.Title)|$($props.Artist)"
+      if ($sigNow -ne $lastSig) {
+        $lastSig = $sigNow
+        $lastThumb = ''
+        try { if ($props.Thumbnail) { $lastThumb = Get-Thumb $props.Thumbnail } } catch { }
+      }
+      $pos = 0
+      $dur = 0
+      try {
+        $tl = $best.GetTimelineProperties()
+        $pos = [int][Math]::Max(0, $tl.Position.TotalSeconds)
+        $dur = [int][Math]::Max(0, $tl.EndTime.TotalSeconds)
+      } catch { }
+      $out = @{ title = "$($props.Title)"; artist = "$($props.Artist)"; app = "$($best.SourceAppUserModelId)"; status = $st; art = $lastThumb; pos = $pos; dur = $dur } | ConvertTo-Json -Compress
+    }
+  } catch { }
+  [Console]::Out.WriteLine($out)
+  [Console]::Out.Flush()
+  Start-Sleep -Milliseconds 2000
+}
+`
+
+async function startMediaMonitor(): Promise<void> {
+  try {
+    mediaStopped = false
+    const scriptPath = join(app.getPath('userData'), 'media-monitor.ps1')
+    await writeFile(scriptPath, MEDIA_PS, 'utf-8')
+    mediaProc = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
+    )
+    let buf = ''
+    mediaProc.stdout?.on('data', (chunk: Buffer) => {
+      buf += chunk.toString('utf-8')
+      let nl: number
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        if (!line) continue
+        try {
+          const j = JSON.parse(line) as Partial<IslandMedia>
+          const art = typeof j.art === 'string' && j.art.length < 1_500_000 ? j.art : ''
+          const state: IslandMedia = {
+            title: String(j.title ?? '').slice(0, 80),
+            artist: String(j.artist ?? '').slice(0, 60),
+            app: String(j.app ?? '').slice(0, 40),
+            status: j.status === 'Playing' ? 'Playing' : j.status === 'None' ? 'None' : 'Paused',
+            art,
+            pos: Math.max(0, Number(j.pos) || 0),
+            dur: Math.max(0, Number(j.dur) || 0)
+          }
+          const sig = `${state.title}|${state.artist}|${state.status}|${state.app}`
+          const changed = sig !== mediaSig
+          // 进度每 2s 同步一次；封面只在换曲/变化时随包发送，渲染端沿用上一张
+          if (changed || state.status !== 'None') {
+            mediaSig = sig
+            mediaState = state
+            broadcast(IPC.islandMedia, changed ? state : { ...state, art: '' })
+          }
+        } catch {
+          /* 非 JSON 行忽略 */
+        }
+      }
+    })
+    mediaProc.on('exit', () => {
+      mediaProc = null
+      // PowerShell 偶发被安全软件/系统杀掉：5s 后自动拉起，媒体卡片不长期失联
+      if (!mediaStopped) {
+        setTimeout(() => {
+          if (!mediaProc && !mediaStopped) void startMediaMonitor()
+        }, 5000)
+      }
+    })
+  } catch (err) {
+    console.error('[island] media monitor failed:', err)
+  }
+}
+
+function stopMediaMonitor(): void {
+  mediaStopped = true
+  if (mediaProc) {
+    try {
+      mediaProc.kill()
+    } catch {
+      /* 忽略 */
+    }
+    mediaProc = null
+  }
+}
+
+export function getIslandMedia(): IslandMedia {
+  return { ...mediaState }
+}
+
+// ===== 音量 / CapsLock 轻提示（只读轮询，不注入按键、不改系统状态） =====
+
+const VK_CAPITAL = 0x14
+let capsInitialized = false
+let capsOn = false
+let volInitialized = false
+let volLevel = -1
+let volMute = false
+let osdTimer: NodeJS.Timeout | null = null
+
+function pollOsd(): void {
+  try {
+    const on = (Number(GetKeyStateW(VK_CAPITAL)) & 0x1) !== 0
+    if (!capsInitialized) {
+      capsInitialized = true
+      capsOn = on
+    } else if (on !== capsOn) {
+      capsOn = on
+      broadcast(IPC.islandOsd, { kind: 'caps', on, ts: Date.now() })
+    }
+  } catch {
+    /* 忽略 */
+  }
+  const v = readVolume()
+  if (!v) return
+  const level = Math.round(v.level * 100)
+  if (!volInitialized) {
+    volInitialized = true
+    volLevel = level
+    volMute = v.mute
+    return
+  }
+  if (level !== volLevel || v.mute !== volMute) {
+    volLevel = level
+    volMute = v.mute
+    broadcast(IPC.islandOsd, { kind: 'volume', level, mute: v.mute, ts: Date.now() })
+  }
+}
+
+// ===== 初始化与 IPC =====
+
+/** 热键显示/隐藏灵动岛；全屏被挡住时唤出会临时压过让位逻辑（热键在 hotkeys.ts 统一注册） */
+export function toggleIslandSummon(): void {
+  const onScreen = !!islandWindow && !islandWindow.isDestroyed() && islandWindow.isVisible()
+  // 全屏自动让位时 islandVisible 仍为 true，但窗口不在屏上：此时按键应唤出而非隐藏
+  if (islandVisible && onScreen) {
+    setIslandVisible(false)
+    return
+  }
+  if (hiddenByFullscreen) {
+    fsOverride = true
+    hiddenByFullscreen = false
+  }
+  setIslandVisible(true)
+}
+
+export function initIsland(): void {
+  createIslandWindow()
+
+  initClipboardHistory()
+  watchClipboard()
+  // 显示器增删 / 分辨率变化：多屏布局变了要重新贴到对应屏幕顶部
+  screen.on('display-metrics-changed', positionIsland)
+  screen.on('display-added', positionIsland)
+  screen.on('display-removed', positionIsland)
+  fsTimer = setInterval(pollFullscreen, 2000)
+  // 悬停→解除穿透的延迟直接决定第一次点击会不会被吞：100ms 以内体感即时
+  cursorTimer = setInterval(pollCursor, 80)
+  osdTimer = setInterval(pollOsd, 400)
+  startPushServer()
+  void startMediaMonitor()
+  // 系统通知上岛：其他应用的新 toast（Qoder / QQ / 浏览器等）转成岛推送
+  initSysNotifications((app, title, body, source) => {
+    // 同一条系统通知会重复出现在通知库里（编辑器每个操作都发「查看项目文件」之类），
+    // 用内容指纹做 key：重复到达只更新原条目，不在岛上堆一片相同的消息
+    const key = `sys:${source}:${title}:${body}`.slice(0, 80)
+    pushIslandNotification(`${app} · ${title}`, body, 8, source, { key })
+  })
+
+  // 渲染端根据光标命中切换穿透（锁定时强制保持穿透）
+  ipcMain.on(IPC.islandIgnoreMouse, (_e, ignore: boolean) => {
+    if (process.env.DD_CURSOR_DEBUG) console.log('[cursor] island want', !!ignore, Date.now())
+    if (islandLocked) return
+    if (islandIgnoreApplied !== !!ignore) applyIslandIgnore(!!ignore)
+  })
+  // 渲染端重载后对账：拿主进程实际应用的穿透状态初始化本地镜像
+  ipcMain.handle(IPC.islandGetIgnore, () => islandIgnoreApplied)
+  // 推送审批按钮：回调本地服务；送达才移除，失败保留卡片让用户重试
+  ipcMain.on(IPC.islandPushAction, (_e, id: number, actionId: string) => {
+    const t = pushRegistry.get(Number(id))
+    if (!t) return
+    const action = t.item.actions?.find((a) => a.id === String(actionId))
+    if (!action) return
+    if (!t.callback) {
+      removePush(t.item.id)
+      return
+    }
+    const flight = `${t.item.id}:${action.id}`
+    if (pushActionPending.has(flight)) return
+    pushActionPending.add(flight)
+    void postCallback(t.callback, {
+      id: t.key ?? String(t.item.id),
+      action: action.id,
+      title: t.item.title,
+      ts: Date.now()
+    })
+      .then((ok) => {
+        if (ok) removePush(t.item.id, true)
+      })
+      .finally(() => pushActionPending.delete(flight))
+  })
+  // 手动关闭：同步移除注册表（回调地址不再保留）
+  ipcMain.on(IPC.islandPushDismiss, (_e, id: number) => {
+    removePush(Number(id), true)
+  })
+  // 设置/托盘开关
+  ipcMain.handle(IPC.islandGetVisible, () => getIslandVisible())
+  // 桌面前台状态查询：重载后补一次当前值（事件只在变化时推送）
+  ipcMain.handle(IPC.islandGetDesktopFg, () => desktopForeground)
+  ipcMain.handle(IPC.islandSetVisible, (_e, show: boolean) => {
+    setIslandVisible(!!show)
+    return getIslandVisible()
+  })
+  // 锁定状态查询（切换入口在控制中心灵动岛页 / Alt+I 快捷键）
+  ipcMain.handle(IPC.islandGetLocked, () => getIslandLocked())
+  ipcMain.handle(IPC.islandSetLocked, (_e, v: boolean) => {
+    setIslandLocked(!!v)
+    return islandLocked
+  })
+  // 多屏跟随：默认跟随光标所在屏，关闭后固定在主屏
+  ipcMain.handle(IPC.islandGetFollow, () => followCursor())
+  ipcMain.handle(IPC.islandSetFollow, (_e, on: boolean) => {
+    configSet(FOLLOW_KEY, on ? '1' : '0')
+    positionIsland()
+    return followCursor()
+  })
+  // 媒体：查询当前状态 + 播控（prev/toggle/next → 虚拟媒体键）
+  ipcMain.handle(IPC.islandGetMedia, () => getIslandMedia())
+  ipcMain.on(IPC.islandMediaAction, (_e, action: string) => {
+    if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)
+    else if (action === 'next') sendMediaKey(VK_MEDIA_NEXT_TRACK)
+    else sendMediaKey(VK_MEDIA_PLAY_PAUSE)
+  })
+
+  app.on('will-quit', () => {
+    if (fsTimer) clearInterval(fsTimer)
+    if (cursorTimer) clearInterval(cursorTimer)
+    if (osdTimer) clearInterval(osdTimer)
+    stopMediaMonitor()
+    stopSysNotifications()
+    stopClipboardHistory()
+    stopPushServer()
+  })
+}

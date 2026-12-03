@@ -1,0 +1,43 @@
+{
+	"Type": "Live2D Expression",
+	"IsModelCustomizationExpression": false,
+	"Parameters": [
+		{
+			"Id": "AJYGGYC",
+			"Value": 1,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJAX",
+			"Value": 0,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJXX",
+			"Value": 0,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJYYY",
+			"Value": 1,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJZBYC",
+			"Value": 1,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJZ1",
+			"Value": 1,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJZ2",
+			"Value": 0,
+			"Blend": "Add"
+		}
+	],
+	"FadeInTime": 0.25,
+	"FadeOutTime": 0.35
+}

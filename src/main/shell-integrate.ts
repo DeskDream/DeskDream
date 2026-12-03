@@ -1,0 +1,163 @@
+/**
+ * 系统右键菜单集成：资源管理器里右键文件 / 文件夹 →
+ * 「添加到启动台」+「固定到 Dock」；桌面空白处右键 → 「新建分区」。
+ *
+ * 原理：写 HKCU 注册表（无需管理员权限）注册 shell 菜单，点击菜单项时以
+ * `--dd-launcher-add=路径` / `--dd-dock-add=路径` / `--dd-new-fence` 参数拉起
+ * Desk Dream；已运行实例通过单实例锁的 second-instance 收到参数，主进程转成
+ * 条目推给启动台 / Dock 窗口（新建分区则直接 addFence）。
+ *
+ * 实现：直接调 advapi32（koffi）写注册表——不走 reg.exe 子进程，
+ * 避免被系统安全策略拦掉子进程外部命令。
+ */
+import { app } from 'electron'
+import { existsSync } from 'fs'
+import { join } from 'path'
+import koffi from 'koffi'
+
+/** 右键菜单图标：优先应用自带 icon.ico（开发模式下 process.execPath 是 electron.exe，
+ * 图标是 Electron 默认 logo，不是 DeskDream 的）；打包后 exe 自带正确图标作兜底 */
+function menuIconPath(): string {
+  const ico = join(app.getAppPath(), 'build', 'icon.ico')
+  return existsSync(ico) ? ico : process.execPath
+}
+
+// `*` 键匹配所有文件，Directory 键匹配文件夹；旧版单一「添加到分区」键也要清理
+const LEGACY_KEYS = [
+  'Software\\Classes\\*\\shell\\DeskDream',
+  'Software\\Classes\\Directory\\shell\\DeskDream'
+]
+
+const ENTRIES: { key: (scope: string) => string; menu: string; flag: string }[] = [
+  { key: (s) => `Software\\Classes\\${s}\\shell\\DeskDreamLauncher`, menu: '添加到启动台', flag: '--dd-launcher-add' },
+  { key: (s) => `Software\\Classes\\${s}\\shell\\DeskDreamDock`, menu: '固定到 Dock', flag: '--dd-dock-add' }
+]
+const SCOPES = ['*', 'Directory']
+
+/** 桌面空白处右键 → 「新建分区」。Directory\Background 是「无目标对象」的背景键，
+ * command 里没有 %1，所以单独一条 */
+const BG_KEY = 'Software\\Classes\\Directory\\Background\\shell\\DeskDreamFence'
+const BG_MENU = '新建分区'
+const BG_FLAG = '--dd-new-fence'
+
+type KoffiLib = ReturnType<typeof koffi.load>
+type KoffiFn = ReturnType<KoffiLib['func']>
+
+let adv: KoffiLib | null = null
+let fCreate: KoffiFn
+let fSet: KoffiFn
+let fDelete: KoffiFn
+let fClose: KoffiFn
+let fOpen: KoffiFn
+
+const HKEY_CURRENT_USER = 0x80000001
+const KEY_ALL_ACCESS = 0xf003f
+const KEY_READ = 0x20019
+const REG_SZ = 1
+
+function ensureApi(): void {
+  if (adv) return
+  adv = koffi.load('advapi32.dll')
+  fCreate = adv.func('__stdcall', 'RegCreateKeyExW', 'int32', [
+    'uintptr_t', 'str16', 'uint32', 'void *', 'uint32', 'uint32', 'void *', 'void *', 'void *'
+  ])
+  fSet = adv.func('__stdcall', 'RegSetValueExW', 'int32', [
+    'uintptr_t', 'str16', 'uint32', 'uint32', 'str16', 'uint32'
+  ])
+  fDelete = adv.func('__stdcall', 'RegDeleteTreeW', 'int32', ['uintptr_t', 'str16'])
+  fClose = adv.func('__stdcall', 'RegCloseKey', 'int32', ['uintptr_t'])
+  fOpen = adv.func('__stdcall', 'RegOpenKeyExW', 'int32', [
+    'uintptr_t', 'str16', 'uint32', 'uint32', 'void *'
+  ])
+}
+
+function openOrCreate(path: string, write: boolean): number {
+  const out = new Uint32Array(1)
+  const rc = fCreate(HKEY_CURRENT_USER, path, 0, null, 0, write ? KEY_ALL_ACCESS : KEY_READ, null, out.buffer, null)
+  return rc === 0 ? out[0] : 0
+}
+
+function setValue(hkey: number, name: string, data: string): boolean {
+  const bytes = Buffer.byteLength(data, 'utf16le') + 2
+  return fSet(hkey, name, 0, REG_SZ, data, bytes) === 0
+}
+
+function keyExists(path: string): boolean {
+  ensureApi()
+  const out = new Uint32Array(1)
+  const rc = fOpen(HKEY_CURRENT_USER, path, 0, KEY_READ, out.buffer)
+  if (rc === 0) fClose(out[0])
+  return rc === 0
+}
+
+async function writeEntry(path: string, menu: string, flag: string, withTarget = true): Promise<void> {
+  ensureApi()
+  const hkey = openOrCreate(path, true)
+  if (!hkey) throw new Error(`RegCreateKeyExW failed: ${path}`)
+  try {
+    if (!setValue(hkey, null as unknown as string, menu)) {
+      throw new Error(`RegSetValueExW(default) failed: ${path}`)
+    }
+    // Icon 用应用 logo（icon.ico 优先，打包 exe 兜底）
+    if (!setValue(hkey, 'Icon', menuIconPath())) {
+      throw new Error(`RegSetValueExW(Icon) failed: ${path}`)
+    }
+    // 存入注册表的命令行（RegSetValueExW 写的是原样字符串，不能带 .reg 文件的转义）
+    const appDir = app.getAppPath()
+    const command = `"${process.execPath}" "${appDir}" ${flag}${withTarget ? '="%1"' : ''}`
+    const sub = openOrCreate(path + '\\command', true)
+    if (!sub) throw new Error(`RegCreateKeyExW failed: ${path}\\command`)
+    try {
+      if (!setValue(sub, null as unknown as string, command)) {
+        throw new Error(`RegSetValueExW(command) failed: ${path}\\command`)
+      }
+    } finally {
+      fClose(sub)
+    }
+  } finally {
+    fClose(hkey)
+  }
+}
+
+function removeEntry(path: string): void {
+  ensureApi()
+  fDelete(HKEY_CURRENT_USER, path)
+}
+
+/** 是否已注册系统右键菜单（任一新键存在即视为已开启） */
+export async function getShellIntegrated(): Promise<boolean> {
+  try {
+    return ENTRIES.some((e) => keyExists(e.key('*'))) || keyExists(BG_KEY)
+  } catch {
+    return false
+  }
+}
+
+/** 开 / 关系统右键菜单集成；返回是否成功。关闭时顺带清理旧版单一菜单键 */
+export async function setShellIntegrated(on: boolean): Promise<boolean> {
+  try {
+    if (on) {
+      for (const scope of SCOPES) {
+        for (const e of ENTRIES) await writeEntry(e.key(scope), e.menu, e.flag)
+      }
+      await writeEntry(BG_KEY, BG_MENU, BG_FLAG, false)
+    } else {
+      for (const scope of SCOPES) {
+        for (const e of ENTRIES) removeEntry(e.key(scope))
+      }
+      removeEntry(BG_KEY)
+    }
+    // 旧版「添加到 Desk Dream 分区」单一菜单键：无论开关都清掉
+    for (const k of LEGACY_KEYS) {
+      try {
+        removeEntry(k)
+      } catch {
+        /* 本来就没有 */
+      }
+    }
+    return true
+  } catch (err) {
+    console.error('[shell-integrate] failed:', err)
+    return false
+  }
+}

@@ -1,0 +1,787 @@
+/* 灵动岛 —— 情境状态机：收起是一个状态胶囊，悬停形变成卡片（iOS 动态岛风格） */
+
+.island-root {
+  position: relative;
+  width: 420px;
+  height: 380px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family:
+    'Segoe UI',
+    'Microsoft YaHei UI',
+    sans-serif;
+  user-select: none;
+  cursor: default;
+}
+
+/* 顶部中央的极简入口提示，隐藏态才显示 */
+.iso-notch {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 56px;
+  height: 5px;
+  border-radius: 0 0 5px 5px;
+  background: rgba(255, 255, 255, 0.35);
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.island-root.hidden .iso-notch {
+  opacity: 0.85;
+}
+
+/* 收起态未读提示：顶部中央的小红点（胶囊已完全隐藏） */
+.iso-unread {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+  pointer-events: none;
+}
+
+/* ===== 形变外壳：胶囊 → 卡片 ===== */
+
+.iso-shell {
+  margin-top: 8px;
+  width: 172px;
+  position: relative;
+  background: rgba(12, 12, 16, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 19px;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  transition:
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.25s ease,
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+
+.island-root.mode-timer .iso-shell {
+  width: 178px;
+}
+
+.island-root.mode-media .iso-shell {
+  width: 298px;
+}
+
+.island-root.mode-push .iso-shell {
+  width: 318px;
+}
+
+.island-root.idle .iso-shell {
+  opacity: 0.6;
+}
+
+.island-root.hidden .iso-shell {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+}
+
+.island-root.expanded .iso-shell {
+  width: 384px;
+  border-radius: 26px;
+  background: rgba(11, 11, 14, 0.92);
+}
+
+/* ===== 收起态头部 ===== */
+
+.iso-head {
+  height: 36px;
+  max-height: 36px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 14px;
+  color: #fff;
+  transition:
+    max-height 0.25s ease,
+    opacity 0.2s ease;
+}
+
+/* 展开后胶囊头部让位给内容卡片，避免标题重复 */
+.island-root.expanded .iso-head {
+  max-height: 0;
+  opacity: 0;
+}
+
+.iso-head-ic {
+  color: rgba(255, 255, 255, 0.6);
+  flex-shrink: 0;
+}
+
+.iso-head-ic.timer {
+  color: #fbbf24;
+}
+
+.iso-head-title {
+  max-width: 220px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iso-head-mono {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #fbbf24;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-time {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: 0.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-head-wx {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.55);
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+  flex-shrink: 0;
+}
+
+.iso-lock {
+  color: rgba(255, 255, 255, 0.45);
+  flex-shrink: 0;
+}
+
+/* 播放中的迷你音量柱 */
+.iso-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.iso-eq i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: #38bdf8;
+  transform: scaleY(0.35);
+  transform-origin: bottom;
+}
+
+.iso-eq.live i {
+  animation: iso-eq 1s ease-in-out infinite;
+}
+
+.iso-eq.live i:nth-child(1) {
+  animation-delay: 0.05s;
+}
+
+.iso-eq.live i:nth-child(2) {
+  animation-delay: 0.35s;
+}
+
+.iso-eq.live i:nth-child(3) {
+  animation-delay: 0.18s;
+}
+
+.iso-eq.live i:nth-child(4) {
+  animation-delay: 0.45s;
+}
+
+@keyframes iso-eq {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* ===== 展开态卡片主体 ===== */
+
+.iso-body {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding: 0 14px;
+  transition:
+    max-height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    padding 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.island-root.expanded .iso-body {
+  max-height: 320px;
+  opacity: 1;
+  padding: 10px 14px 12px;
+}
+
+/* 情境大卡片 */
+
+.iso-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-top: 2px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.iso-hero-art {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  box-shadow: 0 6px 16px rgba(14, 165, 233, 0.35);
+}
+
+.iso-hero-art.push {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.3);
+}
+
+/* 媒体封面：方形图直接铺满，图缺失时退回音符图标 */
+.iso-hero-art.media {
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.iso-hero-cover {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
+/* 推送进度 / 媒体进度条 */
+.iso-progress {
+  margin-top: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.iso-progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transition: width 0.5s linear;
+}
+
+.iso-hero-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: 9.5px;
+  color: rgba(255, 255, 255, 0.38);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 审批按钮行（推送 actions） */
+.iso-hero.has-actions {
+  align-items: flex-start;
+}
+
+.iso-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.iso-action {
+  height: 24px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.iso-action:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* 第一个按钮按「主操作」高亮（审批同意等） */
+.iso-action:first-child {
+  background: #fff;
+  border-color: #fff;
+  color: #0b0b0f;
+}
+
+.iso-action:first-child:hover {
+  background: #dbeafe;
+}
+
+/* 胶囊底边细进度线 */
+.iso-shell-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.iso-shell-line > span {
+  display: block;
+  height: 100%;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transition: width 0.5s linear;
+}
+
+/* 音量 / CapsLock 轻提示：独立于状态胶囊，短暂浮现后自动消失 */
+.iso-osd {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 15px;
+  background: rgba(12, 12, 16, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  color: #fff;
+  font-size: 11.5px;
+  z-index: 9;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: iso-osd-in 0.16s ease;
+}
+
+.iso-osd.caps svg {
+  color: #fbbf24;
+}
+
+.iso-osd-track {
+  width: 92px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.iso-osd-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: #fff;
+  transition: width 0.15s ease;
+}
+
+.iso-osd-val {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes iso-osd-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.iso-hero-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.iso-hero-title {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iso-hero-sub {
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iso-hero-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.iso-icon-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.iso-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.iso-icon-btn.primary {
+  background: #fff;
+  color: #0b0b0f;
+}
+
+.iso-icon-btn.primary:hover {
+  background: #dbeafe;
+}
+
+/* 倒计时环 */
+
+.iso-ring {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: conic-gradient(#38bdf8 calc(var(--p) * 1%), rgba(255, 255, 255, 0.09) 0);
+}
+
+.iso-ring::after {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: #15161c;
+}
+
+.iso-ring-text {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空闲：大时钟 + 快捷倒计时 */
+
+.iso-clock-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 6px 4px 2px;
+}
+
+.iso-clock-big {
+  color: #fff;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-date {
+  margin-top: 6px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+}
+
+.iso-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.iso-chips-label {
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 11.5px;
+  margin-right: 2px;
+}
+
+.iso-chip {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.iso-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* 监控降级为一行细条 */
+
+.iso-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.iso-meter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.iso-meter-label {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.42);
+  letter-spacing: 0.5px;
+}
+
+.iso-meter-track {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.iso-meter-fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.6s ease;
+}
+
+.iso-meter-fill.cpu {
+  background: linear-gradient(90deg, #38bdf8, #0ea5e9);
+}
+
+.iso-meter-fill.mem {
+  background: linear-gradient(90deg, #a78bfa, #8b5cf6);
+}
+
+.iso-meter-val {
+  flex-shrink: 0;
+  width: 28px;
+  text-align: right;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.62);
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  color: rgba(56, 189, 248, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-weather {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.iso-wx {
+  opacity: 0.85;
+}
+
+/* 其余推送（紧凑行，逐条向下累积） */
+
+.iso-pushes {
+  max-height: 168px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.iso-pushes::-webkit-scrollbar {
+  display: none;
+}
+
+.iso-pushes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 0 2px;
+}
+
+.iso-pushes-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.iso-push-clear {
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.iso-push-clear:hover {
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.iso-push {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.iso-push-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iso-push-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.iso-push-action {
+  height: 20px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 10.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.iso-push-action:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.iso-push-action:first-child {
+  background: #fff;
+  border-color: #fff;
+  color: #0b0b0f;
+}
+
+.iso-push-time {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+
+.iso-push-x {
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.iso-push-x:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+/* 有来源应用的通知：整条可点，点击唤醒对应软件 */
+.iso-clickable {
+  cursor: pointer;
+}
+
+.iso-hero.iso-clickable:hover {
+  background: rgba(255, 255, 255, 0.085);
+}
+
+.iso-push.iso-clickable:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.14);
+}

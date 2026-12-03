@@ -1,0 +1,158 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "xiaoyue.moc3",
+		"Textures": [
+			"textures/texture_00.png",
+			"textures/texture_01.png",
+			"textures/texture_02.png"
+		],
+		"Physics": "xiaoyue.physics3.json",
+		"DisplayInfo": "xiaoyue.cdi3.json",
+		"Motions": {
+			"Idle": [
+				{
+					"File": "idle.motion3.json",
+					"FadeInTime": 1,
+					"FadeOutTime": 1
+				}
+			],
+			"TapHead": [
+				{
+					"File": "nod.motion3.json",
+					"FadeInTime": 0.3,
+					"FadeOutTime": 0.5
+				}
+			],
+			"TapBody": [
+				{
+					"File": "heart.motion3.json",
+					"FadeInTime": 0.6,
+					"FadeOutTime": 0.6
+				},
+				{
+					"File": "sway.motion3.json",
+					"FadeInTime": 0.4,
+					"FadeOutTime": 0.6
+				},
+				{
+					"File": "surprise.motion3.json",
+					"FadeInTime": 0.15,
+					"FadeOutTime": 0.4
+				}
+			]
+		},
+		"Expressions": [
+			{
+				"Name": "爱心眼",
+				"File": "按键 爱心眼.exp3.json"
+			},
+			{
+				"Name": "星星眼",
+				"File": "按键 星星眼.exp3.json"
+			},
+			{
+				"Name": "脸红",
+				"File": "按键 脸红.exp3.json"
+			},
+			{
+				"Name": "流汗",
+				"File": "按键 流汗.exp3.json"
+			},
+			{
+				"Name": "晕晕眼",
+				"File": "按键 晕晕眼.exp3.json"
+			},
+			{
+				"Name": "馋嘴",
+				"File": "按键 馋嘴.exp3.json"
+			},
+			{
+				"Name": "黑脸",
+				"File": "按键 黑脸.exp3.json"
+			},
+			{
+				"Name": "右手势1",
+				"File": "按键 右手势1.exp3.json"
+			},
+			{
+				"Name": "右手势2",
+				"File": "按键 右手势2.exp3.json"
+			},
+			{
+				"Name": "右手势3",
+				"File": "按键 右手势3.exp3.json"
+			},
+			{
+				"Name": "左手势1",
+				"File": "按键 左手势1.exp3.json"
+			},
+			{
+				"Name": "左手势2",
+				"File": "按键 左手势2.exp3.json"
+			},
+			{
+				"Name": "左手势3",
+				"File": "按键 左手势3.exp3.json"
+			}
+		]
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "EyeBlink",
+			"Ids": [
+				"ParamEyeLOpen",
+				"ParamEyeROpen"
+			]
+		},
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": []
+		}
+	],
+	"DefaultParams": {
+		"AJMR": 1,
+		"YF1": 0,
+		"YF2": 1
+	},
+	"ExpressionGroups": {
+		"emotion": [
+			0,
+			1,
+			2,
+			3,
+			4,
+			5,
+			6
+		],
+		"gesture": [
+			7,
+			8,
+			9,
+			10,
+			11,
+			12
+		],
+		"happy": [
+			0,
+			1
+		],
+		"shy": [
+			2
+		],
+		"sweat": [
+			3
+		],
+		"dizzy": [
+			4
+		],
+		"greedy": [
+			5
+		],
+		"gloomy": [
+			6
+		]
+	}
+}

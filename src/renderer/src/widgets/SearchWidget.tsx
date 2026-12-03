@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react'
+import { Chrome, useWidgetEnv } from './common'
+import { IconChevronDown, IconSearch } from '../Icons'
+
+// ===== 智能搜索小部件：iTab 同款搜索框（浅色磨砂胶囊 + chevron 引擎切换 + 放大镜提交） =====
+
+interface Engine {
+  id: string
+  name: string
+  /** 徽标单字 + 品牌色：菜单和左侧按钮里标识当前引擎 */
+  badge: string
+  color: string
+  url: (q: string) => string
+}
+
+const ENGINES: Engine[] = [
+  { id: 'bing', name: 'Bing', badge: 'B', color: '#0f6cbd', url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}` },
+  { id: 'google', name: 'Google', badge: 'G', color: '#4285f4', url: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}` },
+  { id: 'baidu', name: '百度', badge: '百', color: '#2932e1', url: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}` }
+]
+
+const ENGINE_KEY = 'dd-search-engine'
+
+function loadEngineId(): string {
+  const saved = localStorage.getItem(ENGINE_KEY)
+  return ENGINES.some((e) => e.id === saved) ? (saved as string) : ENGINES[0].id
+}
+
+export function SearchWidget(): React.JSX.Element {
+  const { id: widgetId } = useWidgetEnv()
+  const [engineId, setEngineId] = useState<string>(loadEngineId)
+  const engine = ENGINES.find((e) => e.id === engineId) ?? ENGINES[0]
+  const [q, setQ] = useState('')
+  const [sugs, setSugs] = useState<string[]>([])
+  const [active, setActive] = useState(-1)
+  /** 引擎选择菜单（iTab 同款：点左侧徽标弹出引擎列表） */
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const timerRef = useRef(0)
+  /** 请求序号：联想请求可能乱序返回，只认最后一次 */
+  const seqRef = useRef(0)
+
+  useEffect(() => {
+    setActive(-1)
+    setPickerOpen(false)
+    window.clearTimeout(timerRef.current)
+    const query = q.trim()
+    if (!query) {
+      setSugs([])
+      return
+    }
+    const seq = ++seqRef.current
+    timerRef.current = window.setTimeout(() => {
+      void window.api
+        .searchSuggest(query)
+        .then((list) => {
+          if (seq === seqRef.current) setSugs(list.slice(0, 7))
+        })
+        .catch(() => {
+          if (seq === seqRef.current) setSugs([])
+        })
+    }, 180)
+    return () => window.clearTimeout(timerRef.current)
+  }, [q])
+
+  const pickEngine = (id: string): void => {
+    setEngineId(id)
+    localStorage.setItem(ENGINE_KEY, id)
+    setPickerOpen(false)
+    inputRef.current?.focus()
+  }
+
+  const go = (text?: string): void => {
+    const query = (text ?? q).trim()
+    if (!query) return
+    window.api.openExternal(engine.url(query))
+    setSugs([])
+    setActive(-1)
+    setPickerOpen(false)
+  }
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (sugs.length) setActive((i) => (i + 1) % sugs.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (sugs.length) setActive((i) => (i - 1 + sugs.length) % sugs.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      go(active >= 0 ? sugs[active] : undefined)
+    } else if (e.key === 'Escape') {
+      setPickerOpen(false)
+      setSugs([])
+      setActive(-1)
+    }
+  }
+
+  const typed = q.trim().length > 0
+
+  return (
+    <Chrome id={widgetId} name="智能搜索" focusOnTap bare>
+      <div className="searchw" onPointerDown={() => inputRef.current?.focus()}>
+        <div className="search-bar">
+          <button
+            className="search-engine"
+            onClick={() => setPickerOpen((v) => !v)}
+            title={`搜索引擎：${engine.name}（点击选择）`}
+          >
+            <span className="search-engine-badge" style={{ background: engine.color }}>
+              {engine.badge}
+            </span>
+            <IconChevronDown size={13} className="search-engine-chev" />
+          </button>
+          <input
+            ref={inputRef}
+            className="search-input"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="输入搜索内容"
+            spellCheck={false}
+          />
+          {q && (
+            <button
+              className="search-clear"
+              onClick={() => {
+                setQ('')
+                inputRef.current?.focus()
+              }}
+              title="清空"
+            >
+              ×
+            </button>
+          )}
+          <button className="search-go" onClick={() => go()} title={`用 ${engine.name} 搜索`}>
+            <IconSearch size={17} />
+          </button>
+        </div>
+        {pickerOpen && (
+          <div className="search-menu">
+            {ENGINES.map((en) => (
+              <button
+                key={en.id}
+                className={`search-menu-item${en.id === engine.id ? ' on' : ''}`}
+                onClick={() => pickEngine(en.id)}
+              >
+                <span className="search-engine-badge" style={{ background: en.color }}>
+                  {en.badge}
+                </span>
+                <span className="search-menu-name">{en.name}</span>
+                {en.id === engine.id && <span className="search-menu-check">✓</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {typed && !pickerOpen && (
+          <div className="search-list">
+            {sugs.length > 0 ? (
+              sugs.map((s, i) => (
+                <button
+                  key={s}
+                  className={`search-sug${i === active ? ' on' : ''}`}
+                  // 保住输入框焦点，避免点击联想词时窗口焦点被抢走
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => go(s)}
+                >
+                  <IconSearch size={13} className="search-sug-ico" />
+                  <span className="search-sug-text">{s}</span>
+                </button>
+              ))
+            ) : (
+              <div className="search-tip">停顿一下出现联想词 · 回车直接用 {engine.name} 搜索</div>
+            )}
+          </div>
+        )}
+      </div>
+    </Chrome>
+  )
+}

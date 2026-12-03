@@ -1,0 +1,1256 @@
+import { IPC } from '../shared/ipc'
+/**
+ * 小部件系统：内置日历 / 备忘录 + 用户导入的 HTML 小部件。
+ *
+ * 架构位（为在线商店预留）：
+ *  - BUILTIN_WIDGETS 是本地内置目录；接后端商店后改为 API 拉取列表 + 下载安装到
+ *    widgetsDir()，安装动作本身（注册 manifest → 创建窗口）与现在完全一致。
+ *  - importHtmlWidget 的「选择包 → 落盘 → 注册」三步，就是将来「下载安装」的骨架。
+ *
+ * 小部件窗口与分区同款：透明无边框、挂桌面层（壁纸之上、窗口之下），
+ * 位置持久化 widgets.json。备忘录需要键盘输入，点击时临时放开 NOACTIVATE，
+ * 失焦后由 mountWidget 自动恢复（分区重命名同款套路）。
+ */
+import { app, BrowserWindow, dialog, Notification, screen } from 'electron'
+import type { Rectangle } from 'electron'
+import { join } from 'path'
+import { readFile, writeFile, mkdir, copyFile, unlink } from 'fs/promises'
+import { randomBytes } from 'crypto'
+import {
+  ensureMounted,
+  ensureVisible,
+  hwndState,
+  invalidateWorkerWCache,
+  setNoActivate,
+  shellWindow
+} from './desk-layer'
+import { attachClipboardWindow, detachClipboardWindow } from './clipboard-history'
+import {
+  attachNotificationWindow,
+  detachNotificationWindow,
+  initNotificationHistory
+} from './notification-history'
+import {
+  clampPosition,
+  clampToBoard,
+  EDGE_MARGIN,
+  findFreeSpot,
+  nudgeGroupInside,
+  registerOccupiedProvider
+} from './placement'
+import { loadRenderer, lockThirdPartyWindow } from './load'
+import { registerOverlay, setOverlayIgnore } from './overlay-hover'
+import { loadJson, saveJson } from './json-store'
+import {
+  findSwapTarget,
+  GRID_GAP,
+  resolveDropPosition,
+  snapPosition,
+  type SiblingRect
+} from '../shared/placement'
+import type { FenceConfig, WidgetBoardState, WidgetConfig, WidgetData } from '../shared/types'
+import {
+  WIDGETS,
+  isWidgetLayout,
+  layoutDims,
+  nearestLayout,
+  widgetMeta
+} from '../shared/widgets'
+import type { WidgetLayout } from '../shared/widgets'
+
+export type { WidgetData } from '../shared/types'
+
+export interface WidgetDef {
+  type:
+    | 'calendar'
+    | 'memo'
+    | 'weather'
+    | 'monitor'
+    | 'countdown'
+    | 'spectrum'
+    | 'todo'
+    | 'clipboard'
+    | 'notifications'
+    | 'search'
+  name: string
+  desc: string
+  width: number
+  height: number
+}
+
+/** 内置小部件目录（在线商店上线后与远程目录合并展示）
+ *  尺寸/默认规格统一由 shared/widgets.ts 的 WIDGETS 提供 */
+export const BUILTIN_WIDGETS: WidgetDef[] = WIDGETS.map((w) => ({
+  type: w.type,
+  name: w.name,
+  desc: w.desc,
+  ...layoutDims(w.defaultLayout)
+}))
+
+/** 归一尺寸后部件之间的最小间距 */
+
+
+const windows = new Map<string, BrowserWindow>()
+let configs: WidgetConfig[] = []
+let loaded = false
+/** 开机「仅显示启动台」模式：本次启动不创建小部件窗口（可从商店/托盘恢复） */
+let startupSuppressed = false
+
+/** 桌面抑制（开机「仅显示启动台」/ 总览「桌面」开关）：
+ * 隐藏组件板与自定义小部件窗口；解除时整体恢复（分区也画在板上，随之回来） */
+export function setWidgetsSuppressed(s: boolean): void {
+  startupSuppressed = s
+  if (s) {
+    destroyBoard()
+    for (const [, win] of windows) {
+      if (!win.isDestroyed() && win.isVisible()) win.hide()
+    }
+  } else {
+    showAllWidgets()
+  }
+}
+
+/** 恢复显示所有未隐藏的小部件（托盘「显示 Dock 与桌面」用） */
+export function showAllWidgets(): void {
+  startupSuppressed = false
+  for (const c of configs) {
+    if (c.visible === false || c.type !== 'custom-html') continue
+    const win = windows.get(c.id)
+    if (!win || win.isDestroyed()) createWindow(c)
+    else if (!win.isVisible()) win.show()
+  }
+  syncBoard()
+}
+
+function configPath(): string {
+  return join(app.getPath('userData'), 'widgets.json')
+}
+
+function widgetsDir(): string {
+  return join(app.getPath('userData'), 'widgets')
+}
+
+function dataDir(): string {
+  return join(app.getPath('userData'), 'widget-data')
+}
+
+async function load(): Promise<void> {
+  if (loaded) return
+  const r = await loadJson<WidgetConfig[]>(configPath())
+  if (Array.isArray(r.value)) configs = r.value
+  // 一次性迁移（旧版每个部件尺寸各不相同）：按最接近的布局预设归一，
+  // 并重排为整齐的行式布局；写 layoutV 防止覆盖用户之后的手动摆放。
+  let dirty = false
+  for (const c of configs) {
+    if (c.layoutV !== LAYOUT_V) dirty = true
+  }
+  if (dirty) {
+    for (const c of configs) {
+      if (isWidgetLayout(c.layout)) continue
+      const layout = nearestLayout(c.width ?? 280, c.height ?? 360)
+      const dims = layoutDims(layout)
+      c.layout = layout
+      c.width = dims.width
+      c.height = dims.height
+    }
+    packLayout(configs)
+    for (const c of configs) c.layoutV = LAYOUT_V
+    void save()
+  }
+  // 智能搜索改版：旧的 2×2 大卡一次性收成 2×1 搜索条（只调整它自己，不重排其它部件）
+  let searchChanged = false
+  for (const c of configs) {
+    if (c.type !== 'search' || (c.uiV ?? 0) >= 1) continue
+    c.uiV = 1
+    searchChanged = true
+    if (c.layout !== '2x1') {
+      const dims = layoutDims('2x1')
+      c.layout = '2x1'
+      c.width = dims.width
+      c.height = dims.height
+    }
+  }
+  if (searchChanged) void save()
+  // 旧配置里贴着屏幕边缘的窗口整体内缩，四周留出 EDGE_MARGIN（不重排相对位置）
+  if (nudgeGroupInside(configs)) void save()
+  // 板只铺主屏：历史/拔屏后落在副屏或屏外的部件收回主屏，避免「卡片消失」
+  if (recoverOffBoard(configs)) void save()
+  loaded = true
+}
+
+/** 把完全落在主屏之外的板内项整体收回主屏工作区 */
+function recoverOffBoard(list: WidgetConfig[]): boolean {
+  const wa = screen.getPrimaryDisplay().workArea
+  let moved = false
+  for (const c of list) {
+    const w = c.width ?? 280
+    const h = c.height ?? 360
+    const x = c.x ?? 0
+    const y = c.y ?? 0
+    const outside = x + w <= wa.x || x >= wa.x + wa.width || y + h <= wa.y || y >= wa.y + wa.height
+    if (!outside) continue
+    const p = clampToBoard(x, y, w, h)
+    c.x = p.x
+    c.y = p.y
+    moved = true
+  }
+  return moved
+}
+
+/** 重排后的目标布局版本 */
+const LAYOUT_V = 2
+
+/**
+ * 行式货架布局：保持原有阅读顺序（先上后下、先左后右），
+ * 从左上角起逐行左排，一行放不下就换行，同行顶部对齐。
+ */
+function packLayout(list: WidgetConfig[]): void {
+  const wa = screen.getPrimaryDisplay().workArea
+  const maxRight = wa.x + wa.width - EDGE_MARGIN
+  const boxes = list
+    .map((c) => ({ c, width: c.width ?? 280, height: c.height ?? 360 }))
+    .sort((a, b) => (a.c.y ?? 0) - (b.c.y ?? 0) || (a.c.x ?? 0) - (b.c.x ?? 0))
+  let x = wa.x + EDGE_MARGIN
+  let y = wa.y + EDGE_MARGIN
+  let rowH = 0
+  let rowHasItem = false
+  for (const box of boxes) {
+    if (rowHasItem && x + box.width > maxRight) {
+      x = wa.x + EDGE_MARGIN
+      y += rowH + GRID_GAP
+      rowH = 0
+      rowHasItem = false
+    }
+    box.c.x = x
+    box.c.y = y
+    x += box.width + GRID_GAP
+    rowH = Math.max(rowH, box.height)
+    rowHasItem = true
+  }
+}
+
+async function save(): Promise<void> {
+  try {
+    await saveJson(configPath(), configs)
+  } catch {
+    /* 写入失败不影响运行 */
+  }
+}
+
+function newId(): string {
+  return 'widget-' + randomBytes(4).toString('hex')
+}
+
+function hwndOf(win: BrowserWindow): number {
+  return Number(win.getNativeWindowHandle().readBigUInt64LE(0))
+}
+
+function mountWidget(win: BrowserWindow): void {
+  try {
+    const hwnd = hwndOf(win)
+    const ok = ensureMounted(hwnd)
+    if (ok) {
+      win.webContents.invalidate()
+      win.setBounds(win.getBounds())
+    }
+  } catch (err) {
+    console.error('[widgets] mount error:', err)
+  }
+}
+
+// ===== 组件板：一个全屏透明窗口承载全部内置部件 =====
+// 每个内置部件各开窗口 = 各养一份渲染进程（~95MB），九个就是 ~850MB。
+// 合并成一块板后只留一份渲染进程；卡片仍按 widgets.json 坐标绝对定位，
+// 空洞处点击穿透（setIgnoreMouseEvents forward），桌面图标/壁纸照常可用。
+
+let boardWin: BrowserWindow | null = null
+let boardSaveTimer: ReturnType<typeof setTimeout> | null = null
+/** 应用退出中：不再补建组件板 */
+let appQuitting = false
+app.on('before-quit', () => {
+  appQuitting = true
+})
+/** 桌面分区数据源（fences 模块注册，避免 widgets ←→ fences 循环依赖） */
+let fenceProvider: (() => FenceConfig[]) | null = null
+
+/** 板上的部件：可见的内置类型（custom-html 仍走独立窗口） */
+function boardItems(): WidgetConfig[] {
+  return configs.filter((c) => c.type !== 'custom-html' && c.visible !== false)
+}
+
+/** 板上的分区：可见（未隐藏）的桌面分区 */
+export function boardFences(): FenceConfig[] {
+  if (!fenceProvider) return []
+  try {
+    return fenceProvider()
+  } catch {
+    return []
+  }
+}
+
+/** 分区模块注册数据源后，组件板即可同时承载分区 */
+export function setFenceProvider(fn: () => FenceConfig[]): void {
+  fenceProvider = fn
+}
+
+/** 板上内容总数（部件 + 分区），为 0 时销毁板 */
+function boardTotal(): number {
+  return boardItems().length + boardFences().length
+}
+
+function boardOrigin(): { x: number; y: number } {
+  const b = screen.getPrimaryDisplay().bounds
+  return { x: b.x, y: b.y }
+}
+
+/** 板数据快照（渲染端按 origin 把屏幕坐标换算成板内坐标） */
+export function getBoardState(): WidgetBoardState {
+  return {
+    origin: boardOrigin(),
+    items: boardItems().map((c) => ({ ...c })),
+    fences: boardFences().map((c) => ({ ...c }))
+  }
+}
+
+/** 向板内某个部件/分区推事件（通道：widget:board-move、fence:board-move 等） */
+export function sendBoardEvent(channel: string, payload?: unknown): void {
+  if (!boardWin || boardWin.isDestroyed()) return
+  try {
+    boardWin.webContents.send(channel, payload)
+  } catch {
+    /* 渲染进程重启中，忽略 */
+  }
+}
+
+/** 输入框聚焦/失焦：临时允许板窗口拿键盘焦点，结束后恢复不抢焦点 */
+export function setBoardInputMode(on: boolean): void {
+  const board = boardWin
+  if (!board || board.isDestroyed()) return
+  try {
+    setNoActivate(hwndOf(board), on)
+    if (on) board.focus()
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 组件板穿透开关（渲染端按指针是否落在卡片上切换）。
+ * forward 由 overlay-hover 统一仲裁，这里只登记「是否想接收点击」。 */
+export function setBoardMouseIgnore(ignore: boolean): void {
+  if (process.env.DD_CURSOR_DEBUG) console.log('[cursor] board', !!ignore, Date.now())
+  setOverlayIgnore('board', !!ignore)
+}
+
+/** 板窗口句柄（光标仲裁按区域表定位用） */
+export function getBoardWindow(): BrowserWindow | null {
+  return boardWin
+}
+
+// 板是全屏兜底归属层：优先级最低，但覆盖整个桌面；被上层窗口/其它叠窗挡住时让位
+registerOverlay('board', {
+  getWin: () => boardWin,
+  covers: true,
+  onForwardOff: () => {
+    if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.send(IPC.widgetBoardHoverReset)
+  }
+})
+
+function pushBoard(): void {
+  if (!boardWin || boardWin.isDestroyed()) return
+  try {
+    boardWin.webContents.send(IPC.widgetBoardUpdate, getBoardState())
+  } catch {
+    /* 渲染进程重启中，忽略 */
+  }
+}
+
+function scheduleBoardSave(): void {
+  if (boardSaveTimer) clearTimeout(boardSaveTimer)
+  boardSaveTimer = setTimeout(() => {
+    boardSaveTimer = null
+    void save()
+  }, 400)
+}
+
+function createBoardWindow(): BrowserWindow {
+  const d = screen.getPrimaryDisplay().bounds
+  const win = new BrowserWindow({
+    x: d.x,
+    y: d.y,
+    width: d.width,
+    height: d.height,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    // 关闭 WS_THICKFRAME：透明全屏窗否则会在左右露出 8px 非客户区边框
+    thickFrame: false,
+    autoHideMenuBar: true,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      backgroundThrottling: false
+    }
+  })
+  boardWin = win
+  win.webContents.setBackgroundThrottling(false)
+  // 默认整板穿透：只有指针落在卡片矩形上时渲染端才关掉
+  win.setIgnoreMouseEvents(true, { forward: true })
+
+  win.webContents.on('console-message', (_e, level, message) => {
+    if (level === 2 || level === 3) console.log('[widget-board]', message)
+  })
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[widgets] board renderer gone:', details.reason)
+    if (boardWin !== win) return
+    boardWin = null
+    if (!win.isDestroyed()) win.destroy()
+    // 崩溃后自动重建（部件/分区数据都在 configs 里，渲染端会重新拉取）
+    setTimeout(() => {
+      if (!boardWin && boardTotal() && !startupSuppressed) {
+        ensureBoard()
+        pushBoard()
+      }
+    }, 1000)
+  })
+
+  // 备忘录/待办/倒计时输入期间临时拿焦点；失焦恢复 NOACTIVATE 并压回桌面层
+  win.on('blur', () => {
+    if (win.isDestroyed()) return
+    try {
+      setNoActivate(hwndOf(win), false)
+      mountWidget(win)
+    } catch {
+      /* 忽略 */
+    }
+  })
+  win.on('closed', () => {
+    detachClipboardWindow(win)
+    detachNotificationWindow(win)
+    if (boardWin !== win) return
+    boardWin = null
+    // 主动销毁（syncBoard/destroyBoard）会先清空 boardWin，走不到这里；
+    // 走到这里说明窗口被意外关闭（如页面脚本 close），自动补建
+    if (boardTotal() && !startupSuppressed && !appQuitting) {
+      setTimeout(() => {
+        if (!boardWin && boardTotal() && !startupSuppressed) syncBoard()
+      }, 800)
+    }
+  })
+
+  attachClipboardWindow(win)
+  attachNotificationWindow(win)
+
+  let shown = false
+  const showMounted = (): void => {
+    if (win.isDestroyed() || shown) return
+    shown = true
+    mountWidget(win)
+    win.showInactive()
+    win.webContents.invalidate()
+  }
+  win.on('ready-to-show', showMounted)
+  const fallback = setTimeout(showMounted, 3000)
+  win.on('closed', () => clearTimeout(fallback))
+
+  loadRenderer(win, { page: 'board' })
+  return win
+}
+
+function ensureBoard(): BrowserWindow | null {
+  if (startupSuppressed || !boardTotal()) return null
+  const win = boardWin
+  if (win && !win.isDestroyed()) {
+    if (!win.isVisible()) {
+      mountWidget(win)
+      win.showInactive()
+    }
+    return win
+  }
+  return createBoardWindow()
+}
+
+function destroyBoard(): void {
+  const win = boardWin
+  boardWin = null
+  if (win && !win.isDestroyed()) {
+    try {
+      win.hide()
+    } catch {
+      /* 忽略 */
+    }
+    win.destroy()
+  }
+}
+
+/** 增删/显隐后同步：板上没有部件也没有分区就销毁板（不白占一份渲染进程） */
+export function syncBoard(): void {
+  // 抑制期间不建板也不推数据（恢复时 showAll* 统一重建，避免把刚藏起来的桌面又顶出来）
+  if (startupSuppressed) return
+  if (!boardTotal()) {
+    destroyBoard()
+    return
+  }
+  const win = ensureBoard()
+  if (win) pushBoard()
+}
+
+/** 板是否存在且包含该内置部件 */
+function isBoardWidget(id: string): boolean {
+  const c = configs.find((x) => x.id === id)
+  return !!c && c.type !== 'custom-html'
+}
+
+
+/** 独立窗口（仅 custom-html；内置部件全部由组件板承载） */
+function createWindow(cfg: WidgetConfig): void {
+  if (cfg.type !== 'custom-html' || !cfg.file || startupSuppressed) return
+  const win = new BrowserWindow({
+    width: cfg.width ?? 300,
+    height: cfg.height ?? 320,
+    // 迷你图块 140×162，窗口最小尺寸必须放得下
+    minWidth: 120,
+    minHeight: 140,
+    x: cfg.x,
+    y: cfg.y,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    autoHideMenuBar: true,
+    skipTaskbar: true,
+    resizable: true,
+    fullscreenable: false,
+    maximizable: false,
+    hasShadow: false,
+    webPreferences: {
+      // 导入的 HTML 是第三方内容：与 web 壁纸同策略，不挂 preload、开沙箱
+      sandbox: true,
+      backgroundThrottling: false
+    }
+  })
+  lockThirdPartyWindow(win)
+  win.webContents.setBackgroundThrottling(false)
+  windows.set(cfg.id, win)
+
+  win.webContents.on('console-message', (details) => {
+    if (details.level === 'warning' || details.level === 'error') {
+      console.log('[widget-renderer]', cfg.id, details.message)
+    }
+  })
+  win.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[widgets] renderer gone:', cfg.id, details.reason)
+  })
+
+  win.on('ready-to-show', () => {
+    win.show()
+    mountWidget(win)
+  })
+  // 兜底：transparent 窗口在部分环境下 ready-to-show 不触发
+  const fallback = setTimeout(() => {
+    if (!win.isDestroyed() && !win.isVisible()) {
+      win.show()
+      mountWidget(win)
+    }
+  }, 3000)
+  win.on('closed', () => {
+    clearTimeout(fallback)
+    windows.delete(cfg.id)
+  })
+
+  // 失焦：恢复不抢焦点特性 + 压回桌面层（备忘录打字结束后自动回落）
+  win.on('blur', () => {
+    if (win.isDestroyed()) return
+    try {
+      mountWidget(win)
+    } catch {
+      /* 忽略 */
+    }
+  })
+
+  // 位置/大小记忆：拖动与缩放高频触发，写盘 400ms 防抖（与分区同款）
+  let saveTimer: ReturnType<typeof setTimeout> | null = null
+  const saveBounds = (): void => {
+    const c = configs.find((x) => x.id === cfg.id)
+    if (!c || win.isDestroyed()) return
+    const b = win.getBounds()
+    c.x = b.x
+    c.y = b.y
+    c.width = b.width
+    c.height = b.height
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => void save(), 400)
+  }
+  win.on('move', saveBounds)
+  win.on('resize', saveBounds)
+
+  void win.loadFile(join(widgetsDir(), cfg.file))
+}
+
+/** 启动：重建组件板 + 自定义窗口，并挂看门狗（Explorer 重启/被顶起自动恢复） */
+export async function initWidgets(): Promise<void> {
+  await load()
+  initNotificationHistory()
+  // 向位置安排模块提供所有可见小部件的 bounds（新建部件/分区找空白位用）
+  registerOccupiedProvider(() => {
+    const out: { x: number; y: number; width: number; height: number }[] = []
+    for (const c of boardItems()) {
+      out.push({ x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 })
+    }
+    for (const [, win] of windows) {
+      if (!win.isDestroyed() && win.isVisible()) out.push(win.getBounds())
+    }
+    return out
+  })
+  if (!startupSuppressed) {
+    for (const c of configs) {
+      if (c.visible !== false && c.type === 'custom-html') createWindow(c)
+    }
+    ensureBoard()
+  }
+  initReminderChecker()
+  // 分辨率/缩放变化：板窗口重新铺满主屏，卡片按新原点重算
+  screen.on('display-metrics-changed', () => {
+    if (!boardWin || boardWin.isDestroyed()) return
+    const d = screen.getPrimaryDisplay().bounds
+    boardWin.setBounds({ x: d.x, y: d.y, width: d.width, height: d.height })
+    pushBoard()
+  })
+  // 正常态不做任何 SetWindowPos：每轮重设 z 序会让透明窗口被 DWM 反复重绘（周期性闪烁 + GPU 占用）。
+  // 只有窗口异常（Win+D 等）或 Explorer 重启换了 Progman 句柄时才整体重挂。
+  let lastShell = shellWindow()
+  setInterval(() => {
+    // 抑制期间窗口本来就该藏着：看门狗不能把它们当「异常」救回来
+    if (startupSuppressed) return
+    const shell = shellWindow()
+    const shellChanged = !!shell && !!lastShell && shell !== lastShell
+    if (shellChanged) lastShell = shell
+    let cacheCleared = false
+    const clearCache = (): void => {
+      if (cacheCleared) return
+      // Win+D 后 shell 可能重排桌面层，压位必须用新句柄
+      invalidateWorkerWCache()
+      cacheCleared = true
+    }
+    // 组件板：一整块窗，异常时重挂即可；输入中的板（有焦点）不打扰
+    if (boardWin && !boardWin.isDestroyed() && !boardWin.isFocused()) {
+      try {
+        const hwnd = hwndOf(boardWin)
+        const st = hwndState(hwnd)
+        const abnormal = st.iconic || !st.visible || st.cloaked > 0
+        if (abnormal || shellChanged) {
+          clearCache()
+          if (st.iconic) boardWin.restore()
+          if (!st.visible || st.cloaked > 0) boardWin.showInactive()
+          ensureMounted(hwnd)
+          boardWin.webContents.invalidate()
+        }
+      } catch (err) {
+        console.error('[widgets] board watchdog error:', err)
+      }
+    }
+    for (const [id, win] of windows) {
+      if (win.isDestroyed()) continue
+      try {
+        const hwnd = hwndOf(win)
+        const st = hwndState(hwnd)
+        // 异常态：最小化 / 隐藏 / DWM cloak（Win+D 可能 cloak 而非最小化）
+        const abnormal = st.iconic || !st.visible || st.cloaked > 0
+        if (abnormal) {
+          clearCache()
+          console.log('[widgets] watchdog 恢复:', id, JSON.stringify(st), 'elec:', win.isMinimized(), win.isVisible())
+          if (st.iconic || win.isMinimized()) win.restore()
+          if (!st.visible || st.cloaked > 0 || !win.isVisible()) {
+            win.hide()
+            win.showInactive()
+          }
+          const b = win.getBounds()
+          win.setBounds({ x: b.x, y: b.y, width: b.width + 1, height: b.height + 1 })
+          win.setBounds(b)
+          win.webContents.invalidate()
+        }
+        const c = configs.find((x) => x.id === id)
+        if (c?.visible === false) continue
+        if (abnormal || shellChanged) {
+          clearCache()
+          ensureMounted(hwnd)
+        }
+      } catch (err) {
+        console.error('[widgets] watchdog error:', id, err)
+      }
+    }
+  }, 1500)
+}
+
+export function listWidgets(): WidgetConfig[] {
+  return configs.map((c) => ({ ...c }))
+}
+
+/** 添加内置类型小部件（商店「添加到桌面」）；visible=false 的旧条目会被复用 */
+export async function addWidget(
+  type: WidgetDef['type'],
+  layout?: WidgetLayout
+): Promise<WidgetConfig | undefined> {
+  await load()
+  const meta = widgetMeta(type)
+  if (!meta) return undefined
+  // 同类型只允许一个实例：已存在则直接显示
+  const exist = configs.find((c) => c.type === type)
+  if (exist) {
+    exist.visible = true
+    await save()
+    syncBoard()
+    return exist
+  }
+  const l: WidgetLayout = isWidgetLayout(layout) ? layout : meta.defaultLayout
+  const dims = layoutDims(l)
+  const spot = findFreeSpot(dims.width, dims.height)
+  const cfg: WidgetConfig = {
+    id: newId(),
+    type,
+    name: meta.name,
+    layout: l,
+    width: dims.width,
+    height: dims.height,
+    visible: true,
+    x: spot.x,
+    y: spot.y
+  }
+  configs.push(cfg)
+  await save()
+  createWindow(cfg)
+  // 内置部件由组件板承载：板可能因之前没有部件/分区而被销毁，必须重建
+  syncBoard()
+  return cfg
+}
+
+/** 小部件是否有用户内容（决定移除时是否需要二次确认） */
+export async function widgetHasData(id: string): Promise<boolean> {
+  const d = await loadWidgetData(id)
+  return Boolean(
+    d.text?.trim() ||
+      Object.keys(d.reminders ?? {}).length > 0 ||
+      d.countdown ||
+      (d.todos ?? []).length > 0
+  )
+}
+
+/** 移除小部件（含自定义条目和数据文件）；有内容时先弹确认，避免误点丢数据 */
+export async function removeWidget(id: string, opts?: { confirm?: boolean }): Promise<void> {
+  await load()
+  const c = configs.find((x) => x.id === id)
+  if (c && opts?.confirm !== false && (await widgetHasData(id))) {
+    const box = {
+      type: 'warning' as const,
+      title: '移除小部件',
+      message: `「${c.name}」里还有内容`,
+      detail: '移除后内容会一并删除，且无法恢复。',
+      buttons: ['取消', '移除'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    }
+    // 不能挂在小部件窗口上：它压桌面层（WorkerW 子窗口），模态框会跟着落到桌面，
+    // 正常应用前台时不可见，移除流程就永远卡在未决状态
+    const res = await dialog.showMessageBox(box)
+    if (res.response !== 1) return
+  }
+  configs = configs.filter((x) => x.id !== id)
+  await save()
+  const win = windows.get(id)
+  if (win && !win.isDestroyed()) win.destroy()
+  // 内置部件从板上摘除；最后一块移除后板窗口整块销毁
+  syncBoard()
+  // 内置小部件的数据文件一并清理（备忘录文本 / 日历提醒）
+  if (c && c.type !== 'custom-html') {
+    try {
+      await unlink(join(dataDir(), id + '.json'))
+    } catch {
+      /* 无数据文件 */
+    }
+  }
+}
+
+/** 导入用户 HTML 小部件：选择 .html → 拷入 userData/widgets → 注册并上桌面 */
+export async function importHtmlWidget(): Promise<WidgetConfig | null> {
+  const { dialog } = await import('electron')
+  const res = await dialog.showOpenDialog({
+    title: '导入 HTML 小部件',
+    properties: ['openFile'],
+    filters: [{ name: 'HTML 小部件', extensions: ['html', 'htm'] }]
+  })
+  if (res.canceled || res.filePaths.length === 0) return null
+  const src = res.filePaths[0]
+  await load()
+  await mkdir(widgetsDir(), { recursive: true })
+  const base = src.split(/[\\/]+/).filter(Boolean).pop() ?? 'widget.html'
+  const name = base.replace(/\.(html?|HTML?)$/i, '') || '自定义小部件'
+  const file = 'imported-' + randomBytes(4).toString('hex') + '.html'
+  await copyFile(src, join(widgetsDir(), file))
+  const spot = findFreeSpot(300, 320)
+  const cfg: WidgetConfig = {
+    id: newId(),
+    type: 'custom-html',
+    name,
+    file,
+    width: 300,
+    height: 320,
+    visible: true,
+    x: spot.x,
+    y: spot.y
+  }
+  configs.push(cfg)
+  await save()
+  createWindow(cfg)
+  return cfg
+}
+
+/** 备忘录/待办等输入点击时调用：临时允许窗口（或组件板）拿键盘焦点 */
+export function focusWidget(id: string): void {
+  if (isBoardWidget(id)) {
+    setBoardInputMode(true)
+    return
+  }
+  const win = windows.get(id)
+  if (!win || win.isDestroyed()) return
+  try {
+    setNoActivate(hwndOf(win), true)
+    win.focus()
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 设置页「定位」：板上部件闪烁一下（同板内无法靠窗口置前提示位置） */
+export function locateWidget(id: string): void {
+  if (!isBoardWidget(id)) {
+    focusWidget(id)
+    return
+  }
+  const board = boardWin
+  if (!board || board.isDestroyed()) return
+  if (startupSuppressed) return
+  if (!board.isVisible()) {
+    mountWidget(board)
+    board.showInactive()
+  }
+  try {
+    board.webContents.send(IPC.widgetBoardLocate, id)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 固定位置开关：锁定后标题栏不可拖动（渲染端拖拽入口按此拦截） */
+export async function setWidgetLocked(id: string, locked: boolean): Promise<WidgetConfig | undefined> {
+  await load()
+  const c = configs.find((x) => x.id === id)
+  if (!c) return undefined
+  c.locked = !!locked
+  await save()
+  // 渲染端拖拽拦截读的是板上配置，不重推的话开关看起来生效、实际仍可拖动
+  if (isBoardWidget(id)) pushBoard()
+  return { ...c }
+}
+
+/** 切换内置部件布局预设（1x1 / 2x1 / 1x2 / 2x2 / 4x2）：保持左上角，按新尺寸重排 */
+export async function setWidgetLayout(
+  id: string,
+  layout: WidgetLayout
+): Promise<WidgetConfig | undefined> {
+  await load()
+  const c = configs.find((x) => x.id === id)
+  if (!c || !isWidgetLayout(layout)) return undefined
+  const dims = layoutDims(layout)
+  if (c.layout === layout && c.width === dims.width && c.height === dims.height) return { ...c }
+  c.layout = layout
+  c.width = dims.width
+  c.height = dims.height
+  const place = isBoardWidget(id) ? clampToBoard : clampPosition
+  const { x, y } = place(c.x ?? 0, c.y ?? 0, dims.width, dims.height)
+  c.x = x
+  c.y = y
+  await save()
+  if (isBoardWidget(id)) {
+    pushBoard()
+    return { ...c }
+  }
+  const win = windows.get(id)
+  if (win && !win.isDestroyed()) {
+    win.setBounds({ x, y, width: dims.width, height: dims.height })
+  }
+  return { ...c }
+}
+
+/** 重命名小部件（名称显示在卡下标签条）；空名回退为类型默认名 */
+export async function renameWidget(id: string, name: string): Promise<WidgetConfig | undefined> {
+  await load()
+  const c = configs.find((x) => x.id === id)
+  if (!c) return undefined
+  const t = String(name ?? '').trim().slice(0, 24)
+  c.name = t || widgetMeta(c.type)?.name || c.name
+  await save()
+  if (isBoardWidget(id)) pushBoard()
+  return { ...c }
+}
+
+// ===== 拖拽（与分区同款：渲染端 pointer capture + IPC 移动） =====
+
+/** 拖动起点（松手换位时把被压邻居挪回这里） */
+const dragOrigins = new Map<string, Rectangle>()
+
+export function dragStart(id: string): { x: number; y: number } | null {
+  if (isBoardWidget(id) && boardWin && !boardWin.isDestroyed()) {
+    const c = configs.find((x) => x.id === id)
+    if (c) {
+      dragOrigins.set(id, { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 })
+      return { x: c.x ?? 0, y: c.y ?? 0 }
+    }
+  }
+  const win = windows.get(id)
+  if (!win || win.isDestroyed()) return null
+  const b = win.getBounds()
+  return { x: b.x, y: b.y }
+}
+
+/** 其他可见部件/分区的矩形（窗口与卡片同尺寸，窗口边界即碰撞边界） */
+function siblingRects(selfId: string): Rectangle[] {
+  const out: Rectangle[] = []
+  // 板上部件/分区对独立窗口同样是障碍物
+  for (const c of boardItems()) {
+    if (c.id === selfId) continue
+    out.push({ x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 })
+  }
+  for (const f of boardFences()) {
+    if (f.id === selfId) continue
+    out.push({ x: f.x ?? 0, y: f.y ?? 0, width: f.width ?? 560, height: f.height ?? 380 })
+  }
+  for (const [wid, w] of windows) {
+    if (wid === selfId || w.isDestroyed() || !w.isVisible()) continue
+    out.push(w.getBounds())
+  }
+  return out
+}
+
+/** 板上其余部件/分区矩形（板内拖动只跟板内卡片互斥） */
+function boardSiblingRects(selfId: string): Rectangle[] {
+  const out: Rectangle[] = boardItems()
+    .filter((c) => c.id !== selfId)
+    .map((c) => ({ x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }))
+  for (const f of boardFences()) {
+    if (f.id === selfId) continue
+    out.push({ x: f.x ?? 0, y: f.y ?? 0, width: f.width ?? 560, height: f.height ?? 380 })
+  }
+  return out
+}
+
+/** 板上其余卡片（带 id，换位用） */
+function boardSiblingsWithIds(selfId: string): { widgets: SiblingRect[]; fences: SiblingRect[] } {
+  const widgets = boardItems()
+    .filter((c) => c.id !== selfId)
+    .map((c) => ({ id: c.id, x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }))
+  const fences = boardFences()
+    .filter((f) => f.id !== selfId)
+    .map((f) => ({ id: f.id, x: f.x ?? 0, y: f.y ?? 0, width: f.width ?? 560, height: f.height ?? 380 }))
+  return { widgets, fences }
+}
+
+/** 分区松手/缩放结束解算：分区与部件、其它分区同样不允许重叠 */
+export function resolveFenceDrop(id: string, from: Rectangle): { x: number; y: number } {
+  return resolveDropPosition(from, boardSiblingRects(id), (x, y) =>
+    clampToBoard(x, y, from.width, from.height)
+  )
+}
+
+export function dragMove(id: string, x: number, y: number): void {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return
+  const board = isBoardWidget(id) ? boardWin : null
+  if (board && !board.isDestroyed()) {
+    const c = configs.find((it) => it.id === id)
+    if (!c) return
+    const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }
+    const target = { x: Math.round(x), y: Math.round(y) }
+    const snapped = snapPosition(target.x, target.y, from.width, from.height, boardSiblingRects(id))
+    const { x: cx, y: cy } = clampToBoard(snapped.x, snapped.y, from.width, from.height)
+    if (c.x === cx && c.y === cy) return
+    c.x = cx
+    c.y = cy
+    board.webContents.send(IPC.widgetBoardMove, { id, x: cx, y: cy, width: from.width, height: from.height })
+    scheduleBoardSave()
+    return
+  }
+  const win = windows.get(id)
+  if (!win || win.isDestroyed()) return
+  const from = win.getBounds()
+  const target = { x: Math.round(x), y: Math.round(y) }
+  const snapped = snapPosition(target.x, target.y, from.width, from.height, siblingRects(id))
+  // 最后钳制在工作区内，不允许拖出屏幕
+  const { x: cx, y: cy } = clampPosition(snapped.x, snapped.y, from.width, from.height)
+  win.setPosition(cx, cy)
+}
+
+/** 松手：把拖动中允许重叠的落点解算到不重叠处（拖动不再逐帧阻挡，避免被邻居围死） */
+export function dragEnd(id: string): void {
+  const board = isBoardWidget(id) ? boardWin : null
+  if (board && !board.isDestroyed()) {
+    const c = configs.find((it) => it.id === id)
+    if (!c) return
+    const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }
+    const origin = dragOrigins.get(id)
+    dragOrigins.delete(id)
+    // 压住同尺寸邻居 → 换位（被压的邻居挪回拖动起点的槽位）
+    const { widgets, fences } = boardSiblingsWithIds(id)
+    const swap = origin ? findSwapTarget(from, origin, widgets, fences) : null
+    if (swap && origin) {
+      const other = configs.find((it) => it.id === swap.id)
+      if (other) {
+        other.x = origin.x
+        other.y = origin.y
+        c.x = swap.x
+        c.y = swap.y
+        board.webContents.send(IPC.widgetBoardMove, {
+          id: other.id,
+          x: other.x,
+          y: other.y,
+          width: other.width ?? 0,
+          height: other.height ?? 0
+        })
+        board.webContents.send(IPC.widgetBoardMove, { id, x: c.x, y: c.y, width: from.width, height: from.height })
+        scheduleBoardSave()
+        return
+      }
+    }
+    const resolved = resolveDropPosition(from, boardSiblingRects(id), (x, y) =>
+      clampToBoard(x, y, from.width, from.height)
+    )
+    if (c.x === resolved.x && c.y === resolved.y) return
+    c.x = resolved.x
+    c.y = resolved.y
+    board.webContents.send(IPC.widgetBoardMove, { id, x: resolved.x, y: resolved.y, width: from.width, height: from.height })
+    scheduleBoardSave()
+    return
+  }
+  const win = windows.get(id)
+  if (!win || win.isDestroyed()) return
+  const from = win.getBounds()
+  const resolved = resolveDropPosition(from, siblingRects(id), (x, y) =>
+    clampPosition(x, y, from.width, from.height)
+  )
+  win.setPosition(resolved.x, resolved.y)
+}
+
+/** 右下角手柄调整大小：transparent 窗口原生边缘拖拽在 Windows 上不可靠，改 IPC 显式设尺寸 */
+export function resizeWidget(id: string, width: number, height: number): void {
+  if (!Number.isFinite(width) || !Number.isFinite(height)) return
+  const board = isBoardWidget(id) ? boardWin : null
+  if (board && !board.isDestroyed()) {
+    const c = configs.find((it) => it.id === id)
+    if (!c) return
+    const w = Math.max(200, Math.round(width))
+    const h = Math.max(120, Math.round(height))
+    // 缩放也不允许超出主屏右/下边界（板只铺主屏）
+    const { x, y } = clampToBoard(c.x ?? 0, c.y ?? 0, w, h)
+    c.x = x
+    c.y = y
+    c.width = w
+    c.height = h
+    // 手动缩放后不再是规整预设，菜单勾选态按实际尺寸反推
+    c.layout = undefined
+    board.webContents.send(IPC.widgetBoardMove, { id, x, y, width: w, height: h })
+    scheduleBoardSave()
+    return
+  }
+  const win = windows.get(id)
+  if (!win || win.isDestroyed()) return
+  const b = win.getBounds()
+  // 缩放也不允许超出屏幕右/下边界
+  const { x, y } = clampPosition(b.x, b.y, Math.round(width), Math.round(height))
+  win.setBounds({
+    x,
+    y,
+    width: Math.max(200, Math.round(width)),
+    height: Math.max(120, Math.round(height))
+  })
+}
+
+// ===== 小部件数据（备忘录内容、日历提醒等，per-widget JSON 文件） =====
+
+/** 数据落盘后推给该部件的所有呈现（独立窗口 + 组件板），设置面板的修改立刻可见 */
+function broadcastWidgetData(id: string, data: WidgetData): void {
+  const win = windows.get(id)
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.widgetSynced, id, data)
+  if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.send(IPC.widgetSynced, id, data)
+}
+
+export async function saveWidgetData(id: string, data: WidgetData): Promise<void> {
+  await saveJson(join(dataDir(), id + '.json'), data)
+  broadcastWidgetData(id, data)
+}
+
+export async function loadWidgetData(id: string): Promise<WidgetData> {
+  const r = await loadJson<WidgetData>(join(dataDir(), id + '.json'))
+  return r.value && typeof r.value === 'object' ? r.value : {}
+}
+
+/** 兼容旧签名：备忘录只存文本 */
+export async function saveMemoText(id: string, text: string): Promise<void> {
+  const data = await loadWidgetData(id)
+  data.text = text
+  await saveWidgetData(id, data)
+}
+
+export async function loadMemoText(id: string): Promise<string> {
+  return (await loadWidgetData(id)).text ?? ''
+}
+
+// ===== 备忘录导入 / 导出（.txt 文本文件） =====
+
+/** 导出备忘录内容为 .txt（另存为对话框挂在备忘录窗口上） */
+export async function exportMemo(id: string): Promise<boolean> {
+  const { dialog } = await import('electron')
+  const win = windows.get(id)
+  const text = await loadMemoText(id)
+  const opts = {
+    title: '导出备忘录',
+    defaultPath: '备忘录.txt',
+    filters: [
+      { name: '文本文件', extensions: ['txt'] },
+      { name: '全部文件', extensions: ['*'] }
+    ]
+  }
+  const res =
+    win && !win.isDestroyed() ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+  if (res.canceled || !res.filePath) return false
+  await writeFile(res.filePath, text, 'utf-8')
+  return true
+}
+
+/** 从 .txt / .md 导入文本替换备忘录内容，并实时推给渲染端刷新 */
+export async function importMemo(id: string): Promise<boolean> {
+  const { dialog } = await import('electron')
+  const win = windows.get(id)
+  const opts = {
+    title: '导入备忘录',
+    properties: ['openFile'] as ('openFile')[],
+    filters: [
+      { name: '文本文件', extensions: ['txt', 'md'] },
+      { name: '全部文件', extensions: ['*'] }
+    ]
+  }
+  const res =
+    win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  if (res.canceled || res.filePaths.length === 0) return false
+  const text = await readFile(res.filePaths[0], 'utf-8')
+  await saveMemoText(id, text)
+  if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.send(IPC.widgetDataChanged, text)
+  if (win && !win.isDestroyed()) win.webContents.send(IPC.widgetDataChanged, text)
+  return true
+}
+
+// ===== 日历提醒：主进程定时检查 + Windows 原生通知 =====
+
+/**
+ * 已触发过的提醒 key（widgetId|date|time），落盘持久化。
+ * 只存内存的话每次重启都会把过期提醒重弹一遍，所以必须写盘。
+ * 不含提醒文本：编辑文字不应视为「新提醒」再弹一次。
+ */
+const firedReminders = new Set<string>()
+let firedLoaded = false
+let firedSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function firedPath(): string {
+  return join(app.getPath('userData'), 'reminder-fired.json')
+}
+
+/** 清掉 30 天前的 key，避免文件无限增长 */
+function pruneFired(): void {
+  const cutoff = localDateStr(new Date(Date.now() - 30 * 86400000))
+  for (const k of firedReminders) {
+    const date = k.split('|')[1]
+    if (date && date < cutoff) firedReminders.delete(k)
+  }
+}
+
+async function loadFired(): Promise<void> {
+  if (firedLoaded) return
+  firedLoaded = true
+  const r = await loadJson<unknown>(firedPath())
+  if (Array.isArray(r.value)) r.value.forEach((k) => typeof k === 'string' && firedReminders.add(k))
+  pruneFired()
+}
+
+function persistFired(): void {
+  if (firedSaveTimer) clearTimeout(firedSaveTimer)
+  firedSaveTimer = setTimeout(() => {
+    firedSaveTimer = null
+    void (async () => {
+      try {
+        await saveJson(firedPath(), [...firedReminders])
+      } catch {
+        /* 写入失败不影响通知 */
+      }
+    })()
+  }, 300)
+}
+
+function localDateStr(d = new Date()): string {
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+/** 每 30 秒扫一遍日历小部件的提醒，到期弹系统通知；启动时补发当天已过期但未提醒的 */
+export function initReminderChecker(): void {
+  const check = async (): Promise<void> => {
+    try {
+      await load()
+      await loadFired()
+      const today = localDateStr()
+      const backfillFrom = localDateStr(new Date(Date.now() - 7 * 86400000))
+      const now = new Date()
+      const nowHm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+      for (const c of configs.filter((x) => x.type === 'calendar' && x.visible !== false)) {
+        const { reminders } = await loadWidgetData(c.id)
+        if (!reminders) continue
+        for (const [date, r] of Object.entries(reminders)) {
+          if (!r || !r.text) continue
+          const fireAt = /^\d{1,2}:\d{2}$/.test(r.time ?? '') ? (r.time as string).padStart(5, '0') : '09:00'
+          const key = `${c.id}|${date}|${fireAt}`
+          if (firedReminders.has(key)) continue
+          // 当天到点，或 7 天内错过的补发一次；更早的历史不再一次性轰炸
+          const due =
+            date === today ? nowHm >= fireAt : date < today && date >= backfillFrom
+          if (!due) continue
+          firedReminders.add(key)
+          persistFired()
+          const n = new Notification({
+            title: 'DeskDream 提醒',
+            body: date === today ? r.text : `${date} 的提醒：${r.text}`,
+            silent: false
+          })
+          n.on('click', () => {
+            if (startupSuppressed) return
+            if (boardWin && !boardWin.isDestroyed()) {
+              ensureVisible(hwndOf(boardWin))
+              boardWin.showInactive()
+              return
+            }
+            const win = windows.get(c.id)
+            if (win && !win.isDestroyed()) win.show()
+          })
+          n.show()
+        }
+      }
+    } catch (err) {
+      console.error('[reminders] check error:', err)
+    }
+  }
+  void check()
+  setInterval(() => void check(), 30_000)
+}

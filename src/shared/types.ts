@@ -1,0 +1,140 @@
+/** 主进程 / preload / 渲染端共享类型 */
+
+import type { WidgetLayout } from './widgets'
+
+export interface AppInfo {
+  id: string
+  name: string
+  target: string
+  icon: string
+}
+
+export interface FenceFile {
+  name: string
+  path: string
+  icon: string
+}
+
+export interface FenceItem {
+  id: string
+  name: string
+  target: string
+  icon: string
+}
+
+export interface FenceConfig {
+  id: string
+  folder: string
+  style: string
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  /** 分区显示名（空 = 用文件夹名） */
+  title?: string
+  /** 网格布局：0 = 自适应（按宽度自动换行）/ 2（大格子）/ 3（标准）/ 5（紧凑），默认 3 */
+  cols?: number
+  /** 已隐藏：窗口关闭不显示，配置保留（控制面板里可重新显示） */
+  hidden?: boolean
+  /** 固定位置：锁定后标题栏不可拖动（关闭按钮不受影响） */
+  locked?: boolean
+  /** 自定义条目（手动添加或拖入的文件/程序），显示在文件夹内容之前 */
+  items?: FenceItem[]
+}
+
+/** 小部件：内置（日历/备忘录等）或用户导入的 HTML 小部件，挂桌面层 */
+export interface WidgetConfig {
+  id: string // widget-xxxx
+  type:
+    | 'calendar'
+    | 'memo'
+    | 'weather'
+    | 'monitor'
+    | 'countdown'
+    | 'spectrum'
+    | 'todo'
+    | 'clipboard'
+    | 'notifications'
+    | 'search'
+    | 'custom-html'
+  name: string
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  /** false = 已从桌面移除但保留在商店「已安装」列表里 */
+  visible?: boolean
+  /** custom-html 类型：userData/widgets/ 下的文件名 */
+  file?: string
+  /** 固定位置：锁定后标题栏不可拖动（关闭按钮不受影响） */
+  locked?: boolean
+  /** 布局版本：归一尺寸/重排完成后写 2，避免重复迁移覆盖用户手动摆放 */
+  layoutV?: number
+  /** 界面迁移版本：按部件类型做一次性改版（如智能搜索从大卡收成搜索条） */
+  uiV?: number
+  /** 尺寸预设：1x1 / 2x1 / 1x2 / 2x2 / 4x2（缺省按实际宽高反推） */
+  layout?: WidgetLayout
+}
+
+/** 组件板快照：一个全屏窗口承载全部内置部件（坐标为屏幕坐标） */
+export interface WidgetBoardState {
+  /** 板窗口左上角屏幕坐标（卡片定位 = x - origin.x） */
+  origin: { x: number; y: number }
+  items: WidgetConfig[]
+  /** 桌面分区（与部件同板渲染） */
+  fences: FenceConfig[]
+}
+
+/** 小部件持久化数据（userData/widget-data/<id>.json） */
+export interface WidgetReminder {
+  text: string
+  /** 可选触发时间 HH:mm；缺省 09:00 */
+  time?: string
+}
+
+export interface WidgetWeatherLoc {
+  name: string
+  lat: number
+  lon: number
+}
+
+export interface WidgetData {
+  /** 备忘录文本 */
+  text?: string
+  /** 日历提醒：日期 'YYYY-MM-DD' → 提醒 */
+  reminders?: Record<string, WidgetReminder>
+  /** 倒计时目标 */
+  countdown?: { name: string; date: string }
+  /** 待办清单（待办小部件） */
+  todos?: TodoItem[]
+  /** 天气城市（每个天气小部件独立） */
+  weather?: WidgetWeatherLoc
+}
+
+/** 通知中心条目：灵动岛推送统一留档，通知中心小部件展示 */
+export interface NotifItem {
+  id: number
+  title: string
+  body: string
+  ts: number
+  /** 来源应用 AUMID（系统 toast 才有）：点击通知唤醒对应软件用 */
+  source?: string
+}
+
+/** 待办条目：date 可选（YYYY-MM-DD，倒数日场景） */
+export interface TodoItem {
+  id: number
+  text: string
+  done: boolean
+  date?: string
+}
+
+/** 桌宠形态：desktop=桌面立绘 / follow=迷你跟随光标 / ball=悬浮球 / edge=屏幕边缘挂件 */
+export type PetMode = 'desktop' | 'follow' | 'ball' | 'edge'
+
+/** 桌宠模型导入进度：extract = 解压压缩包；copy = 复制文件到模型库；thumb = 生成预览图 */
+export interface PetImportProgress {
+  stage: 'extract' | 'copy' | 'thumb'
+  done?: number
+  total?: number
+}

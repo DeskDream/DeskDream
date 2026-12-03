@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Desk Dream</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: dd-petmodel: dd-wallpaper:; media-src 'self' dd-wallpaper:; frame-src 'self' dd-wallpaper:; connect-src 'self' blob: https://api.open-meteo.com https://geocoding-api.open-meteo.com https://get.geojs.io dd-petmodel: dd-wallpaper:"
+    />
+    <!-- 透明叠层窗口的首帧底色：开发模式 CSS 由 JS 注入，若等样式表到达才透明，
+         首帧会先按白底合成，静止页面（Dock）可能一直卡着这块白 -->
+    <style>
+      html,
+      body {
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="./live2dcubismcore.min.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

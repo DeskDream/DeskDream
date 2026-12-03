@@ -1,0 +1,604 @@
+/* ===== Dock 编辑器：卡片式双栏 + Dock 预览条 ===== */
+
+html.dock-edit-page,
+html.dock-edit-page body,
+html.dock-edit-page #root {
+  background: #14161d;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.deditor {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #14161d;
+  color: #e5e7eb;
+}
+
+/* ---- 顶栏 ---- */
+
+.deditor-head {
+  display: flex;
+  align-items: flex-start;
+  padding: 20px 24px 14px;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.deditor-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.deditor-head-text h1 {
+  margin: 0;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+}
+
+.deditor-head-text p {
+  margin: 5px 0 0;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 12px;
+}
+
+.deditor-close {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.7);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, color 0.12s;
+}
+
+.deditor-close:hover {
+  background: rgba(239, 68, 68, 0.3);
+  color: #fff;
+}
+
+/* ---- Dock 预览条 ---- */
+
+.deditor-preview {
+  margin: 0 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+  flex-shrink: 0;
+}
+
+.deditor-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--pgap, 8px);
+  min-height: calc(var(--picon, 36px) + 16px);
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.deditor-stage::-webkit-scrollbar {
+  display: none;
+}
+
+.deditor-stage-item {
+  width: var(--picon, 36px);
+  height: var(--picon, 36px);
+  flex-shrink: 0;
+  border-radius: calc(var(--picon, 36px) * 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: width 0.12s, height 0.12s;
+}
+
+.deditor-stage-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.deditor-stage-empty {
+  color: rgba(255, 255, 255, 0.28);
+  font-size: 12px;
+  padding: 0 4px;
+}
+
+.deditor-sync {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+
+/* ---- 外观：图标大小 / 间距 ---- */
+
+.deditor-look {
+  margin: 10px 24px 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.deditor-look-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.deditor-look-label {
+  margin-right: 4px;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.deditor-seg {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.deditor-seg:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.deditor-seg.on {
+  background: rgba(56, 189, 239, 0.18);
+  border-color: rgba(56, 189, 239, 0.55);
+  color: #bfe9fb;
+}
+
+.deditor-look-hint {
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 双栏卡片 ---- */
+
+.deditor-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 16px 24px 22px;
+}
+
+.deditor-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px;
+  background: #171a23;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+}
+
+.deditor-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.deditor-card-head h2 {
+  margin: 0;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.92;
+}
+
+.deditor-count {
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.deditor-card-ops {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-shrink: 0;
+}
+
+.deditor-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.deditor-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.deditor-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---- 搜索 / 列表 ---- */
+
+.deditor-search-wrap {
+  position: relative;
+  margin-top: 10px;
+  flex-shrink: 0;
+}
+
+.deditor-search-ic {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.deditor-search {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px 8px 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.12s;
+}
+
+.deditor-search:focus {
+  border-color: rgba(56, 189, 239, 0.55);
+}
+
+.deditor-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 10px;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.deditor-list::-webkit-scrollbar {
+  width: 7px;
+}
+
+.deditor-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+}
+
+.deditor-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.deditor-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.deditor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background 0.12s;
+}
+
+.deditor-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.deditor-row.active {
+  background: rgba(14, 165, 233, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.22);
+}
+
+.deditor-row.static {
+  cursor: grab;
+}
+
+.deditor-row.static:active {
+  cursor: grabbing;
+}
+
+.deditor-row.drop-target {
+  box-shadow: inset 0 2px 0 0 #38bdf8;
+  background: rgba(56, 189, 239, 0.08);
+}
+
+.deditor-row img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
+.deditor-fallback {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #475569, #1e293b);
+  color: #fff;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.deditor-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.deditor-check {
+  color: #38bdf8;
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.deditor-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+}
+
+.deditor-ops {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.deditor-op {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, color 0.12s;
+}
+
+.deditor-op:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.deditor-op:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.deditor-op.danger:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #fca5a5;
+}
+
+.deditor-empty {
+  color: rgba(255, 255, 255, 0.36);
+  font-size: 12.5px;
+  text-align: center;
+  padding: 30px 0;
+}
+
+.deditor-note {
+  flex-shrink: 0;
+  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.3);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+/* ---- 改名 / 换图标编辑面板 ---- */
+
+.deditor-edit-panel {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 4px 4px 8px;
+}
+
+.deditor-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.deditor-icon-preview {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.deditor-name-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #fff;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.12s;
+}
+
+.deditor-name-input:focus {
+  border-color: rgba(56, 189, 239, 0.6);
+}
+
+.deditor-edit-ops {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.deditor-mini {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 11.5px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.deditor-mini:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.deditor-mini:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.deditor-mini.primary {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border-color: transparent;
+  color: #fff;
+}
+
+.deditor-mini.primary:hover:not(:disabled) {
+  filter: brightness(1.12);
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+}
+
+.deditor-mini.danger {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+.deditor-mini.danger:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.deditor-edit-gap {
+  flex: 1;
+}
+
+/* ---- 添加网页表单 ---- */
+
+.deditor-webform {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 10px;
+  flex-shrink: 0;
+}
+
+.deditor-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #fff;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.12s;
+}
+
+.deditor-input + .deditor-input {
+  margin-top: 8px;
+}
+
+.deditor-input:focus {
+  border-color: rgba(56, 189, 239, 0.6);
+}
+
+.deditor-webform-ops {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.deditor-webform-err {
+  color: #f87171;
+  font-size: 11.5px;
+  margin-top: 8px;
+}

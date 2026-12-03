@@ -1,0 +1,167 @@
+/* ============================================================
+   Desk Dream 启动台主题包
+   基类 .overlay 提供布局；.theme-* 提供皮肤
+   ============================================================ */
+
+/* ---- 1. 深色毛玻璃 glass ---- */
+.theme-glass {
+  background:
+    radial-gradient(1200px 700px at 70% 20%, rgba(88, 80, 236, 0.22), transparent 60%),
+    radial-gradient(900px 600px at 20% 80%, rgba(14, 165, 164, 0.16), transparent 60%),
+    rgba(13, 15, 22, 0.86);
+}
+.theme-glass .search {
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.theme-glass .search::placeholder { color: rgba(255, 255, 255, 0.45); }
+.theme-glass .search:focus { background: rgba(255, 255, 255, 0.14); }
+.theme-glass .app-tile:hover { background: rgba(255, 255, 255, 0.08); }
+.theme-glass .app-icon { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.theme-glass .app-name { color: rgba(255, 255, 255, 0.92); }
+.theme-glass .folder-icon { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.16); }
+.theme-glass .dot { background: rgba(255, 255, 255, 0.28); }
+.theme-glass .dot.active { background: rgba(255, 255, 255, 0.9); }
+.theme-glass .hint { color: rgba(255, 255, 255, 0.6); }
+.theme-glass .theme-switch { background: rgba(20, 22, 30, 0.7); border-color: rgba(255, 255, 255, 0.16); }
+
+/* ---- 2. 奶油晨光 fluent（暖色奶油系） ---- */
+.theme-fluent {
+  background: linear-gradient(160deg, #fdf6ec 0%, #f9ead8 45%, #f2dcc0 100%);
+}
+.theme-fluent .search {
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(160, 110, 50, 0.18);
+  color: #4a3421;
+  box-shadow: 0 2px 10px rgba(160, 110, 50, 0.1);
+}
+.theme-fluent .search::placeholder { color: rgba(74, 52, 33, 0.42); }
+.theme-fluent .search:focus { background: #fff; }
+.theme-fluent .app-icon { border-radius: 18px; box-shadow: 0 3px 12px rgba(160, 110, 50, 0.18); }
+.theme-fluent .app-tile:hover { background: rgba(255, 255, 255, 0.55); }
+.theme-fluent .app-name { color: #4a3421; }
+.theme-fluent .folder-icon { background: rgba(255, 255, 255, 0.65); border: 1px solid rgba(160, 110, 50, 0.16); }
+.theme-fluent .dot { background: rgba(74, 52, 33, 0.25); }
+.theme-fluent .dot.active { background: #c2711d; }
+.theme-fluent .hint { color: #4a3421; }
+.theme-fluent .theme-switch { background: rgba(255, 255, 255, 0.75); border-color: rgba(160, 110, 50, 0.2); }
+.theme-fluent .theme-chip { border-color: rgba(160, 110, 50, 0.32); }
+
+/* ---- 3. 极简单色 mono ---- */
+.theme-mono { background: #f7f6f3; }
+.theme-mono .search {
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px solid #1a1a18;
+  border-radius: 0;
+  width: 340px;
+  color: #1a1a18;
+  font-size: 15px;
+}
+.theme-mono .search::placeholder { color: #9b9890; }
+.theme-mono .app-icon {
+  border-radius: 50%;
+  filter: grayscale(1) contrast(1.05);
+  background: #e9e7e1 !important;
+  box-shadow: none;
+  border: 1px solid #d8d5cc;
+  font-size: 34px;
+}
+.theme-mono .app-tile:hover { background: #eceae4; transform: scale(1.05); }
+.theme-mono .app-name { color: #3a3833; font-size: 12px; }
+.theme-mono .folder-icon { background: #e9e7e1; border: 1px dashed #b5b1a6; }
+.theme-mono .dot { background: #c9c5ba; border-radius: 0; width: 16px; height: 3px; }
+.theme-mono .dot.active { background: #1a1a18; }
+.theme-mono .hint { color: #8a877e; }
+.theme-mono .theme-switch { background: rgba(255, 255, 255, 0.7); border-color: #d8d5cc; }
+.theme-mono .theme-chip { border-color: #b5b1a6; }
+
+/* ---- 4. 彩虹活力 vivid ---- */
+.theme-vivid {
+  background: linear-gradient(135deg, #ff9a62 0%, #ff5f9e 34%, #8a5cf5 68%, #38bdf8 100%);
+}
+.theme-vivid .search {
+  background: rgba(255, 255, 255, 0.92);
+  border: none;
+  color: #3b1d54;
+  box-shadow: 0 6px 24px rgba(80, 20, 110, 0.25);
+  font-weight: 500;
+}
+.theme-vivid .search::placeholder { color: #b48ac9; }
+.theme-vivid .app-icon { border-radius: 26px; box-shadow: 0 8px 22px rgba(60, 10, 90, 0.32); }
+.theme-vivid .app-tile:hover { transform: scale(1.1) rotate(-1.5deg); background: rgba(255, 255, 255, 0.16); }
+.theme-vivid .app-name {
+  color: #fff;
+  font-weight: 600;
+  font-size: 13px;
+  text-shadow: 0 1px 4px rgba(60, 10, 90, 0.4);
+}
+.theme-vivid .folder-icon { background: rgba(255, 255, 255, 0.28); border: 1.5px solid rgba(255, 255, 255, 0.5); }
+.theme-vivid .dot { background: rgba(255, 255, 255, 0.4); width: 9px; height: 9px; }
+.theme-vivid .dot.active { background: #fff; width: 22px; border-radius: 5px; }
+.theme-vivid .hint { color: rgba(255, 255, 255, 0.8); }
+.theme-vivid .theme-switch { background: rgba(255, 255, 255, 0.3); border-color: rgba(255, 255, 255, 0.5); }
+.theme-vivid .theme-chip { border-color: rgba(255, 255, 255, 0.7); }
+
+/* ---- 5. 静谧紫夜 neon（暗紫微光） ---- */
+.theme-neon {
+  background:
+    radial-gradient(1000px 600px at 50% 110%, rgba(138, 92, 246, 0.12), transparent 60%),
+    radial-gradient(800px 500px at 80% 0%, rgba(96, 60, 200, 0.1), transparent 60%),
+    #0d0a1c;
+}
+.theme-neon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 4px);
+}
+.theme-neon .search {
+  background: rgba(18, 14, 36, 0.82);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  color: #e2daf5;
+  box-shadow: 0 0 24px rgba(138, 92, 246, 0.14), inset 0 0 12px rgba(138, 92, 246, 0.06);
+}
+.theme-neon .search::placeholder { color: rgba(167, 139, 250, 0.45); }
+.theme-neon .search:focus {
+  border-color: rgba(167, 139, 250, 0.7);
+  box-shadow: 0 0 34px rgba(138, 92, 246, 0.28);
+}
+.theme-neon .app-icon {
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 18px rgba(138, 92, 246, 0.12);
+}
+.theme-neon .app-tile:hover { background: rgba(138, 92, 246, 0.08); }
+.theme-neon .app-tile:hover .app-icon {
+  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.45), 0 0 26px rgba(138, 92, 246, 0.32);
+}
+.theme-neon .app-name { color: rgba(226, 218, 245, 0.9); font-size: 12px; letter-spacing: 0.3px; }
+.theme-neon .folder-icon { background: rgba(138, 92, 246, 0.09); border: 1px solid rgba(167, 139, 250, 0.32); }
+.theme-neon .dot { background: rgba(167, 139, 250, 0.3); border-radius: 2px; width: 6px; height: 6px; }
+.theme-neon .dot.active { background: #a78bfa; box-shadow: 0 0 10px rgba(138, 92, 246, 0.8); }
+.theme-neon .hint { color: rgba(167, 139, 250, 0.5); letter-spacing: 1px; }
+.theme-neon .theme-switch { background: rgba(18, 14, 36, 0.82); border-color: rgba(167, 139, 250, 0.32); }
+.theme-neon .theme-chip { border-color: rgba(167, 139, 250, 0.42); }
+
+/* ---- 6. 自定义 custom（颜色/透明度由系统设置写入 CSS 变量下发） ---- */
+.theme-custom {
+  background:
+    radial-gradient(1200px 700px at 70% 20%, rgba(255, 255, 255, 0.07), transparent 60%),
+    rgba(var(--sk-rgb, 13, 15, 22), min(1, calc(var(--sk-a, 0.86) + 0.06)));
+}
+.theme-custom .search {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.09);
+  border: 1px solid rgba(var(--sk-fg-rgb, 255, 255, 255), 0.16);
+  color: var(--sk-fg, #fff);
+}
+.theme-custom .search::placeholder { color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.45); }
+.theme-custom .search:focus { background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.14); }
+.theme-custom .app-tile:hover { background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.1); }
+.theme-custom .app-icon { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.theme-custom .app-name { color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.92); }
+.theme-custom .folder-icon { background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.1); border: 1px solid rgba(var(--sk-fg-rgb, 255, 255, 255), 0.16); }
+.theme-custom .dot { background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.28); }
+.theme-custom .dot.active { background: var(--sk-fg, #fff); }
+.theme-custom .hint { color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.6); }

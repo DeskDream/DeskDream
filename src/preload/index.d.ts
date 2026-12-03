@@ -1,0 +1,294 @@
+import { ElectronAPI } from '@electron-toolkit/preload'
+import type {
+  FenceConfig,
+  FenceFile,
+  NotifItem,
+  PetMode,
+  WidgetBoardState,
+  WidgetConfig,
+  WidgetData
+} from '../shared/types'
+import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
+
+declare global {
+  interface Window {
+    electron: ElectronAPI
+    api: {
+      onLauncherShown: (callback: () => void) => () => void
+      hideLauncher: () => void
+      openLauncher: () => void
+      toggleLauncher: () => void
+      setLauncherModal: (on: boolean) => void
+      getLauncherEnabled: () => Promise<boolean>
+      setLauncherEnabled: (on: boolean) => Promise<boolean>
+      onLauncherEnabledChanged: (cb: (enabled: boolean) => void) => () => void
+      getDesktopSuppressed: () => Promise<boolean>
+      setDesktopSuppressed: (on: boolean) => Promise<boolean>
+      openDockEditor: () => void
+      openSettings: () => void
+      configAll: () => Promise<Record<string, string>>
+      configSet: (key: string, value: string) => void
+      uiWinDragStart: () => Promise<{ x: number; y: number } | null>
+      uiWinDragMove: (x: number, y: number) => void
+      getDockVisible: () => Promise<boolean>
+      setDockVisible: (show: boolean) => void
+      getPetVisible: () => Promise<boolean>
+      setPetVisible: (show: boolean) => void
+      getPetOnTop: () => Promise<boolean>
+      setPetOnTop: (on: boolean) => void
+      getPetMode: () => Promise<PetMode>
+      setPetMode: (mode: PetMode) => void
+      getShellIntegrated: () => Promise<boolean>
+      setShellIntegrated: (on: boolean) => Promise<boolean>
+      getAutoStart: () => Promise<boolean>
+      setAutoStart: (on: boolean) => Promise<boolean>
+      getStartupMode: () => Promise<'all' | 'launcher'>
+      setStartupMode: (mode: 'all' | 'launcher') => Promise<'all' | 'launcher'>
+      ctxMenuOpen: (items: unknown[], screenX: number, screenY: number, refocusOnPick?: boolean) => void
+      ctxMenuPrewarm: () => void
+      onCtxClick: (cb: (index: number) => void) => () => void
+      menuReady: () => void
+      onMenuData: (cb: (data: { items: unknown[]; x: number; y: number }) => void) => () => void
+      menuMeasure: (w: number, h: number, x: number, y: number) => void
+      menuPick: (index: number) => void
+      menuCancel: () => void
+      overlayHitRect: (
+        id: 'dock' | 'pet' | 'island',
+        rect: { x: number; y: number; width: number; height: number } | null
+      ) => void
+      onOverlayForwardReset: (cb: (id: 'dock' | 'pet' | 'island') => void) => () => void
+      onFenceUpdated: (callback: (cfg: FenceConfig) => void) => () => void
+      listFences: () => Promise<FenceConfig[]>
+      fetchFavicon: (url: string) => Promise<string>
+      openExternal: (url: string) => void
+      searchSuggest: (q: string) => Promise<string[]>
+      setIgnoreMouse: (ignore: boolean) => void
+      dockDragExpand: (expand: boolean) => Promise<void>
+      setPetIgnoreMouse: (ignore: boolean) => void
+      petMove: (x: number, y: number) => void
+      petHide: () => void
+      petInfo: () => Promise<{
+        workArea: { x: number; y: number; width: number; height: number }
+        width: number
+        height: number
+        mode: PetMode
+        x: number
+        y: number
+      }>
+      petModels: () => Promise<
+        {
+          id: string
+          name: string
+          kind: 'live2d' | 'image' | 'mmd'
+          url: string
+          motions: string[]
+          thumb: string | null
+          builtin: boolean
+        }[]
+      >
+      importPetModel: () => Promise<{
+        ok: boolean
+        canceled?: boolean
+        error?: string
+        model?: {
+          id: string
+          name: string
+          kind: 'live2d' | 'image' | 'mmd'
+          url: string
+          motions: string[]
+          thumb: string | null
+          builtin: boolean
+        }
+      }>
+      importPetMotion: (id: string) => Promise<{
+        ok: boolean
+        canceled?: boolean
+        error?: string
+        added?: number
+      }>
+      importPetArchive: () => Promise<{
+        ok: boolean
+        canceled?: boolean
+        error?: string
+        model?: {
+          id: string
+          name: string
+          kind: 'live2d' | 'image' | 'mmd'
+          url: string
+          motions: string[]
+          thumb: string | null
+          builtin: boolean
+        }
+      }>
+      deletePetModel: (id: string) => Promise<{ ok: boolean; error?: string }>
+      onPetModelsChanged: (cb: () => void) => () => void
+      /** 模型导入进度（解压 / 复制文件阶段） */
+      onPetImportProgress: (cb: (p: { stage: 'extract' | 'copy' | 'thumb'; done?: number; total?: number }) => void) => () => void
+      wallpapers: () => Promise<
+        {
+          id: string
+          name: string
+          kind: 'static' | 'video' | 'web'
+          desc: string
+          thumb: string | null
+          url: string
+          builtin: boolean
+        }[]
+      >
+      weatherSearch: (q: string) => Promise<{ name: string; lat: number; lon: number }[]>
+      weatherReverse: (lat: number, lon: number) => Promise<string | null>
+      wallpaperCurrent: () => Promise<{ id: string | null; paused: boolean }>
+      wallpaperGetLast: () => Promise<string | null>
+      wallpaperApply: (id: string) => Promise<boolean>
+      wallpaperClear: () => Promise<void>
+      wallpaperSetPaused: (p: boolean) => Promise<{ id: string | null; paused: boolean }>
+      wallpaperImport: () => Promise<{
+        ok: boolean
+        canceled?: boolean
+        added: number
+        kind?: 'static' | 'video' | 'web'
+      }>
+      wallpaperDelete: (id: string) => Promise<boolean>
+      onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void) => () => void
+      onHubNavigate: (cb: (tab: string) => void) => () => void
+      onPetCursor: (cb: (x: number, y: number) => void) => () => void
+      onPetModeChanged: (cb: (mode: PetMode) => void) => () => void
+      onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
+      pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
+      launchApp: (target: string) => Promise<boolean>
+      addDroppedApps: (
+        paths: string[]
+      ) => Promise<{ name: string; target: string; icon: string }[]>
+      activateApp: (target: string) => Promise<void>
+      wakeAppSource: (source: string) => Promise<boolean>
+      showInFolder: (target: string) => Promise<void>
+      listRunning: () => Promise<{ exes: string[]; titles: string[] }>
+      onLauncherExternalAdd: (
+        cb: (items: { name: string; target: string; icon: string }[]) => void
+      ) => () => void
+      onDockExternalAdd: (
+        cb: (items: { name: string; target: string; icon: string }[]) => void
+      ) => () => void
+      listFenceFiles: (folder: string) => Promise<FenceFile[]>
+      openFile: (path: string) => Promise<void>
+      getFenceConfig: (id: string) => Promise<FenceConfig | null>
+      pickFenceFolder: (id: string) => Promise<string | null>
+      removeFence: (id: string) => Promise<void>
+      addFence: () => Promise<void>
+      addFenceItems: (id: string, paths: string[]) => Promise<FenceConfig | null>
+      removeFenceItem: (id: string, itemId: string) => Promise<FenceConfig | null>
+      renameFence: (id: string, title: string) => Promise<FenceConfig | null>
+      setFenceGrid: (id: string, cols: number) => Promise<FenceConfig | null>
+      setFenceVisible: (id: string, visible: boolean) => Promise<FenceConfig | null>
+      setFenceLocked: (id: string, locked: boolean) => Promise<FenceConfig | null>
+      fenceDragStart: (id: string) => Promise<{ x: number; y: number } | null>
+      fenceDragMove: (id: string, x: number, y: number) => void
+      fenceResize: (id: string, width: number, height: number) => void
+      fenceSettle: (id: string) => void
+      fenceInputFocus: (id: string) => void
+      fenceInputBlur: (id: string) => void
+      boardInit: () => Promise<WidgetBoardState>
+      boardMouse: (ignore: boolean) => void
+      onBoardHoverReset: (cb: () => void) => () => void
+      onBoardUpdate: (cb: (state: WidgetBoardState) => void) => () => void
+      onBoardMove: (cb: (pos: { id: string; x: number; y: number; width?: number; height?: number }) => void) => () => void
+      onBoardLocate: (cb: (id: string) => void) => () => void
+      onFenceBoardMove: (cb: (pos: { id: string; x: number; y: number; width?: number; height?: number }) => void) => () => void
+      widgetLocate: (id: string) => void
+      listWidgets: () => Promise<WidgetConfig[]>
+      addWidget: (type: string, layout?: '1x1' | '2x1' | '1x2' | '2x2' | '4x2') => Promise<WidgetConfig | null>
+      removeWidget: (id: string, force?: boolean) => Promise<void>
+      widgetHasData: (id: string) => Promise<boolean>
+      importHtmlWidget: () => Promise<WidgetConfig | null>
+      widgetDragStart: (id: string) => Promise<{ x: number; y: number } | null>
+      widgetDragMove: (id: string, x: number, y: number) => void
+      widgetDragEnd: (id: string) => void
+      widgetResize: (id: string, width: number, height: number) => void
+      widgetFocus: (id: string) => void
+      saveWidgetData: (id: string, text: string) => Promise<void>
+      loadWidgetData: (id: string) => Promise<string>
+      loadWidgetRaw: (id: string) => Promise<WidgetData>
+      saveWidgetRaw: (id: string, data: WidgetData) => Promise<void>
+      onWidgetSynced: (cb: (id: string, data: WidgetData) => void) => () => void
+      sysStats: () => Promise<{ cpu: number; memUsed: number; memTotal: number; rxBps: number; txBps: number }>
+      memoExport: (id: string) => Promise<boolean>
+      memoImport: (id: string) => Promise<boolean>
+      onMemoDataChanged: (cb: (text: string) => void) => () => void
+      widgetSetLocked: (id: string, locked: boolean) => Promise<WidgetConfig | undefined>
+      widgetSetLayout: (id: string, layout: '1x1' | '2x1' | '1x2' | '2x2' | '4x2') => Promise<WidgetConfig | undefined>
+      widgetRename: (id: string, name: string) => Promise<WidgetConfig | undefined>
+      widgetSettingsOpen: (id: string, screenX: number, screenY: number) => void
+      widgetSettingsInit: () => Promise<WidgetConfig | null>
+      widgetSettingsClose: () => void
+      onWidgetSettingsChanged: (cb: (id: string | null) => void) => () => void
+      widgetSettingsMeasure: (height: number) => void
+      openStore: () => void
+      dropFilePaths: (files: File[]) => string[]
+      setIslandIgnoreMouse: (ignore: boolean) => void
+      getIslandIgnore: () => Promise<boolean>
+      islandGetVisible: () => Promise<boolean>
+      islandSetVisible: (show: boolean) => Promise<boolean>
+      onIslandPush: (cb: (item: {
+        id: number
+        title: string
+        body: string
+        ts: number
+        seconds: number
+        source?: string
+        progress?: number
+        openUri?: string
+        actions?: { label: string; id: string }[]
+      }) => void) => () => void
+      onIslandPushRemove: (cb: (id: number) => void) => () => void
+      islandPushAction: (id: number, action: string) => void
+      islandPushDismiss: (id: number) => void
+      onIslandOsd: (cb: (osd: {
+        kind: 'volume' | 'caps'
+        level?: number
+        mute?: boolean
+        on?: boolean
+        ts: number
+      }) => void) => () => void
+      onIslandCursor: (cb: (pos: { x: number; y: number }) => void) => () => void
+      onIslandDesktopFg: (cb: (onDesktop: boolean) => void) => () => void
+      islandGetDesktopFg: () => Promise<boolean>
+      onIslandMedia: (cb: (media: {
+        title: string
+        artist: string
+        app: string
+        status: string
+        art: string
+        pos: number
+        dur: number
+      }) => void) => () => void
+      islandGetMedia: () => Promise<{
+        title: string
+        artist: string
+        app: string
+        status: string
+        art: string
+        pos: number
+        dur: number
+      }>
+      islandMediaAction: (action: 'prev' | 'toggle' | 'next') => void
+      islandGetLocked: () => Promise<boolean>
+      islandSetLocked: (locked: boolean) => Promise<boolean>
+      islandGetFollow: () => Promise<boolean>
+      islandSetFollow: (on: boolean) => Promise<boolean>
+      onIslandLocked: (cb: (locked: boolean) => void) => () => void
+      clipboardHistory: () => Promise<{ text: string; ts: number }[]>
+      clipboardClearHistory: () => Promise<void>
+      clipboardWrite: (text: string) => void
+      onClipboardHistory: (cb: (items: { text: string; ts: number }[]) => void) => () => void
+      notificationHistory: () => Promise<NotifItem[]>
+      notificationClearHistory: () => Promise<void>
+      notificationDelete: (id: number) => Promise<void>
+      onNotificationHistory: (cb: (items: NotifItem[]) => void) => () => void
+      hotkeyGet: () => Promise<HotkeyState[]>
+      hotkeySet: (id: HotkeyId, accel: string) => Promise<HotkeySetResult>
+      hotkeyReset: (id: HotkeyId) => Promise<HotkeySetResult>
+    }
+  }
+}
+
+export {}

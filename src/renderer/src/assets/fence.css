@@ -1,0 +1,680 @@
+/* ===== 桌面分区面板 ===== */
+
+/* 卡下 22px 名称条（与小部件 w-frame 同构：窗口高 = 卡片 + 名称条） */
+.fence-frame {
+  height: 100vh;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.fence {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  /* 与小部件卡片同一套玻璃材质：圆角 22、同底色、同描边 */
+  background: rgba(16, 18, 26, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
+  backdrop-filter: blur(28px);
+  overflow: hidden;
+  /* 容器查询：图标尺寸按分区宽度（cqw）自适应，窗口缩窄图标跟着缩小 */
+  container-type: inline-size;
+  cursor: move;
+  /* 图标自适应参数：上限 / 列数 / body 左右 padding / 列间距 / 单元格左右 padding */
+  --fz-max: 36px;
+  --fz-cols: 3;
+  --fz-pad: 28px;
+  --fz-gap: 10px;
+  --fz-cp: 18px;
+}
+
+/* 卡片工艺：顶部内高光 + 底部内收边，替代外投影（窗口边界会裁掉外阴影） */
+.fence::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(2, 6, 23, 0.08);
+  z-index: 30;
+}
+
+/* 名字条：与小部件 .w-label 同款深色胶囊，常态显示，悬停让位给操作胶囊 */
+.fence-label {
+  flex: 0 0 22px;
+  height: 18px;
+  line-height: 18px;
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  margin: 0 auto;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: rgba(15, 18, 26, 0.52);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.fence-label-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fence-label-count {
+  color: rgba(255, 255, 255, 0.55);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.fence-frame:hover .fence-label {
+  opacity: 0;
+}
+
+/* 重命名时名字条常显，操作条让位 */
+.fence-frame--editing .fence-label {
+  opacity: 1 !important;
+  pointer-events: auto;
+}
+
+.fence-frame--editing .fence-bar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* 内联重命名输入框（名字条内，统一深色玻璃，不跟皮肤变） */
+.fence-title-input {
+  width: 120px;
+  height: 16px;
+  background: rgba(15, 18, 26, 0.72);
+  border: 1px solid rgba(56, 189, 239, 0.6);
+  border-radius: 7px;
+  color: #fff;
+  font-size: 10px;
+  font-family: inherit;
+  padding: 0 6px;
+  outline: none;
+}
+
+/* 操作条：与小部件卡下操作条同款（深色玻璃胶囊，悬停淡入） */
+.fence-bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: rgba(15, 18, 26, 0.55);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+  cursor: default;
+}
+
+.fence-frame:hover .fence-bar,
+.fence-bar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 扁平按钮：透明底，悬停才亮；置顶蓝、固定琥珀，与小部件一致 */
+.fence-pin {
+  flex-shrink: 0;
+  width: 18px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  border-radius: 5px;
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+  transition: background 0.12s, color 0.12s;
+}
+
+.fence-pin:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+
+.fence-pin.on {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+/* 固定位置按钮：锁定态琥珀色，与置顶的蓝色区分（同 .widget-lock.on） */
+.fence-pin.fence-lock.on {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+}
+
+.fence-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 4px 12px 12px;
+  align-content: start;
+}
+
+.fence-file {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 12px 8px 10px;
+  cursor: default;
+  font-family: inherit;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+/* 手动添加 / 拖入的自定义条目：左上角小角标区分 */
+.fence-file.fence-custom {
+  position: relative;
+}
+
+.fence-file.fence-custom::after {
+  content: '＋';
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  font-size: 9px;
+  line-height: 1;
+  color: rgba(56, 189, 239, 0.8);
+}
+
+/* 拖拽悬停高亮：内描边，不外投影 */
+.fence.drag-over {
+  border-color: rgba(56, 189, 239, 0.75);
+  box-shadow: inset 0 0 0 2px rgba(56, 189, 239, 0.35);
+}
+
+.fence.drag-over .fence-body {
+  background: rgba(56, 189, 239, 0.08);
+}
+
+.fence-file:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.file-icon,
+.file-fallback {
+  width: min(
+    var(--fz-max),
+    calc(
+      (100cqw - var(--fz-pad) - (var(--fz-cols) - 1) * var(--fz-gap)) / var(--fz-cols) -
+        var(--fz-cp)
+    )
+  );
+  aspect-ratio: 1;
+  height: auto;
+  object-fit: contain;
+}
+
+.file-fallback {
+  border-radius: 8px;
+  background: linear-gradient(135deg, #475569, #1e293b);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0.5px;
+}
+
+.file-name {
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11.5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fence-empty {
+  grid-column: 1 / -1;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  text-align: center;
+  padding: 42px 0;
+}
+
+/* ===== 网格密度：2（大格子）/ 3（标准）/ 5（紧凑），默认 3 ===== */
+
+.fence--cols-2 .fence-body {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.fence--cols-2 {
+  --fz-max: 80px;
+  --fz-cols: 2;
+  --fz-pad: 28px;
+  --fz-gap: 14px;
+  --fz-cp: 18px;
+}
+
+.fence--cols-2 .file-fallback {
+  font-size: 14px;
+  border-radius: 12px;
+}
+
+.fence--cols-2 .file-name {
+  font-size: 13px;
+}
+
+.fence--cols-5 .fence-body {
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  padding: 10px;
+}
+
+.fence--cols-5 {
+  --fz-max: 28px;
+  --fz-cols: 5;
+  --fz-pad: 20px;
+  --fz-gap: 6px;
+  --fz-cp: 12px;
+}
+
+.fence--cols-5 .fence-file {
+  padding: 8px 4px 6px;
+  gap: 4px;
+}
+
+.fence--cols-5 .file-fallback {
+  font-size: 8px;
+  border-radius: 6px;
+}
+
+.fence--cols-5 .file-name {
+  font-size: 10px;
+}
+
+/* ===== 网格布局：自适应（cols = 0），不固定每行数量，按分区宽度自动换行 ===== */
+
+.fence--cols-auto .fence-body {
+  /* auto-fill：能放下几个格子就排几个，窗口拉宽自动变多列、缩窄自动变少列 */
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 10px;
+}
+
+.fence--cols-auto {
+  --fz-max: 46px;
+  --fz-cols: 4;
+  --fz-pad: 28px;
+  --fz-gap: 30px;
+  --fz-cp: 16px;
+}
+
+.fence--cols-auto .file-fallback {
+  font-size: 9px;
+}
+
+/* ===== 样式变体：深色实底 ===== */
+
+.fence--dark {
+  background: #17181f;
+  backdrop-filter: none;
+}
+
+/* ===== 样式变体：浅色 ===== */
+
+.fence--light {
+  background: rgba(248, 250, 252, 0.94);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+.fence--light .fence-file {
+  background: rgba(15, 23, 42, 0.045);
+  border-color: rgba(15, 23, 42, 0.09);
+}
+
+.fence--light .fence-file:hover {
+  background: rgba(15, 23, 42, 0.09);
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+.fence--light .file-name {
+  color: rgba(30, 41, 59, 0.85);
+}
+
+.fence--light .file-fallback {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* ===== 样式变体：活力渐变 ===== */
+
+.fence--vivid {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.82), rgba(124, 58, 237, 0.82), rgba(59, 130, 246, 0.82));
+}
+
+/* ===== 样式变体：自定义（颜色/透明度由系统设置写入 CSS 变量下发） ===== */
+
+.fence--custom {
+  background: rgba(var(--sk-rgb, 16, 18, 26), var(--sk-a, 0.86));
+  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.16);
+}
+
+.fence--custom .fence-empty {
+  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.5);
+}
+
+.fence--custom .fence-file {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.05);
+  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.09);
+}
+
+.fence--custom .fence-file:hover {
+  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.1);
+  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.2);
+}
+
+.fence--custom .file-name {
+  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.85);
+}
+
+.fence--custom .fence-body {
+  scrollbar-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.22) transparent;
+}
+
+.fence--custom .fence-body::-webkit-scrollbar-thumb {
+  background-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.16);
+}
+
+.fence--custom .fence-body:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.28);
+}
+
+/* ===== 滚动条：细圆角、半透明，悬停加深（浅色主题单独适配） ===== */
+
+.fence-body {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.fence-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.fence-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.fence-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.fence-body:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.28);
+}
+
+.fence--light .fence-body {
+  scrollbar-color: rgba(30, 41, 59, 0.28) transparent;
+}
+
+.fence--light .fence-body::-webkit-scrollbar-thumb {
+  background-color: rgba(30, 41, 59, 0.22);
+}
+
+.fence--light .fence-body:hover::-webkit-scrollbar-thumb {
+  background-color: rgba(30, 41, 59, 0.38);
+}
+
+/* ===== 右下角调节手柄：悬停显示，拖拽改窗口大小（transparent 窗口边缘拖拽不可靠） ===== */
+
+.fence-resize {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 18px;
+  height: 18px;
+  z-index: 20;
+  cursor: nwse-resize;
+  border-radius: 5px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 3px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.fence:hover .fence-resize,
+.fence-resize:active {
+  opacity: 0.55;
+}
+
+.fence-resize:hover {
+  opacity: 1;
+}
+
+.fence-resize::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-right: 2.5px solid currentColor;
+  border-bottom: 2.5px solid currentColor;
+  border-radius: 1px;
+}
+
+/* 关闭确认：复用小部件确认浮层样式，层级抬到调节手柄之上 */
+.fence > .widget-confirm {
+  z-index: 25;
+}
+
+/* ===== 主题专属配色（fence-th-{主题id}，覆盖在变体之上；与启动台 themes.css 同源） ===== */
+
+/* 奶油晨光：暖奶油面板 + 焦糖棕文字（叠在 fence--light 上） */
+.fence-th-fluent {
+  background: linear-gradient(160deg, rgba(253, 246, 236, 0.97), rgba(242, 220, 192, 0.97));
+  border-color: rgba(160, 110, 50, 0.28);
+}
+
+.fence-th-fluent .fence-empty {
+  color: rgba(74, 52, 33, 0.55);
+}
+
+.fence-th-fluent .fence-file {
+  background: rgba(160, 110, 50, 0.06);
+  border-color: rgba(160, 110, 50, 0.12);
+}
+
+.fence-th-fluent .fence-file:hover {
+  background: rgba(160, 110, 50, 0.13);
+  border-color: rgba(160, 110, 50, 0.28);
+}
+
+.fence-th-fluent .file-name {
+  color: rgba(74, 52, 33, 0.85);
+}
+
+.fence-th-fluent .file-fallback {
+  background: linear-gradient(135deg, #c2884a, #8a5a28);
+}
+
+.fence-th-fluent .fence-custom::after {
+  color: rgba(194, 113, 29, 0.85);
+}
+
+.fence-th-fluent.drag-over {
+  border-color: rgba(194, 113, 29, 0.75);
+  box-shadow: inset 0 0 0 2px rgba(194, 113, 29, 0.3);
+}
+
+.fence-th-fluent .fence-body {
+  scrollbar-color: rgba(74, 52, 33, 0.3) transparent;
+}
+
+.fence-th-fluent .fence-body::-webkit-scrollbar-thumb {
+  background-color: rgba(74, 52, 33, 0.24);
+}
+
+.fence-th-fluent .fence-resize {
+  color: rgba(74, 52, 33, 0.7);
+}
+
+/* 极简单色：纸感灰、去彩色（叠在 fence--light 上，强调色全部转黑灰） */
+.fence-th-mono {
+  background: rgba(247, 246, 243, 0.96);
+  border-color: rgba(26, 26, 24, 0.16);
+}
+
+.fence-th-mono .fence-empty {
+  color: rgba(26, 26, 24, 0.5);
+}
+
+.fence-th-mono .fence-file {
+  background: rgba(26, 26, 24, 0.045);
+  border-color: rgba(26, 26, 24, 0.1);
+}
+
+.fence-th-mono .fence-file:hover {
+  background: rgba(26, 26, 24, 0.1);
+  border-color: rgba(26, 26, 24, 0.22);
+}
+
+.fence-th-mono .file-name {
+  color: rgba(26, 26, 24, 0.85);
+}
+
+.fence-th-mono .file-fallback {
+  background: linear-gradient(135deg, #6b675e, #3a3833);
+}
+
+.fence-th-mono .fence-custom::after {
+  color: rgba(26, 26, 24, 0.7);
+}
+
+.fence-th-mono.drag-over {
+  border-color: rgba(26, 26, 24, 0.7);
+  box-shadow: inset 0 0 0 2px rgba(26, 26, 24, 0.25);
+}
+
+.fence-th-mono .fence-body {
+  scrollbar-color: rgba(26, 26, 24, 0.3) transparent;
+}
+
+.fence-th-mono .fence-body::-webkit-scrollbar-thumb {
+  background-color: rgba(26, 26, 24, 0.24);
+}
+
+.fence-th-mono .fence-resize {
+  color: rgba(26, 26, 24, 0.65);
+}
+
+/* 静谧紫夜：暗紫微光面板（叠在 fence--dark 上） */
+.fence-th-neon {
+  background: #0d0a1c;
+  border-color: rgba(167, 139, 250, 0.28);
+}
+
+.fence-th-neon .fence-empty {
+  color: rgba(167, 139, 250, 0.6);
+}
+
+.fence-th-neon .fence-file {
+  background: rgba(138, 92, 246, 0.07);
+  border-color: rgba(167, 139, 250, 0.14);
+}
+
+.fence-th-neon .fence-file:hover {
+  background: rgba(138, 92, 246, 0.16);
+  border-color: rgba(167, 139, 250, 0.32);
+}
+
+.fence-th-neon .file-name {
+  color: rgba(226, 218, 245, 0.85);
+}
+
+.fence-th-neon .file-fallback {
+  background: linear-gradient(135deg, #6d4fc4, #3b2a80);
+}
+
+.fence-th-neon .fence-custom::after {
+  color: rgba(167, 139, 250, 0.85);
+}
+
+.fence-th-neon.drag-over {
+  border-color: rgba(167, 139, 250, 0.75);
+  box-shadow: inset 0 0 0 2px rgba(138, 92, 246, 0.3);
+}
+
+.fence-th-neon .fence-body {
+  scrollbar-color: rgba(167, 139, 250, 0.3) transparent;
+}
+
+.fence-th-neon .fence-body::-webkit-scrollbar-thumb {
+  background-color: rgba(167, 139, 250, 0.24);
+}
+
+.fence-th-neon .fence-resize {
+  color: rgba(196, 181, 253, 0.7);
+}
+
+/* ===== 彩虹活力主题（fence-th-vivid）：白字配色微调，面板渐变由 fence--vivid 提供 ===== */
+
+.fence-th-vivid .fence-empty {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.fence-th-vivid .fence-file {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.fence-th-vivid .fence-file:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.fence-th-vivid .file-name {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.fence-th-vivid .fence-body {
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.fence-th-vivid .fence-body::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.fence-th-vivid .fence-resize {
+  color: rgba(255, 255, 255, 0.6);
+}

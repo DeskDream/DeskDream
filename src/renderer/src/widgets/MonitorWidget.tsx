@@ -1,0 +1,86 @@
+import { useState, useEffect } from 'react'
+import { Chrome, useWidgetEnv } from './common'
+// ===== 系统监控小部件 =====
+
+export function MonitorWidget(): React.JSX.Element {
+  const { id: widgetId, size: widgetSize } = useWidgetEnv()
+  const [stats, setStats] = useState<{ cpu: number; memUsed: number; memTotal: number } | null>(null)
+  const [cpuHist, setCpuHist] = useState<number[]>([])
+
+  useEffect(() => {
+    let alive = true
+    const tick = (): void => {
+      void window.api
+        .sysStats()
+        .then((s) => {
+          if (!alive) return
+          setStats(s)
+          setCpuHist((h) => [...h.slice(-39), s.cpu])
+        })
+        .catch(() => {})
+    }
+    tick()
+    const t = setInterval(tick, 2000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [])
+
+  const gb = (b: number): string => (b / 1024 ** 3).toFixed(1)
+  const memPct = stats ? Math.round((stats.memUsed / stats.memTotal) * 100) : 0
+
+  if (widgetSize === 'mini') {
+    return (
+      <Chrome id={widgetId} name="系统监控">
+        <div className="mini mini--mon">
+          <div className="mini-row">
+            <span className="mini-eyebrow">CPU</span>
+            <span className="mini-eyebrow dim">内存 {memPct}%</span>
+          </div>
+          <div className="mini-hero">
+            {stats ? stats.cpu : '—'}
+            <span className="mini-unit">%</span>
+          </div>
+          <div className="mini-spark" aria-hidden>
+            {cpuHist.slice(-30).map((v, i) => (
+              <i key={i} style={{ height: `${Math.max(2, v)}%` }} />
+            ))}
+          </div>
+        </div>
+      </Chrome>
+    )
+  }
+
+  return (
+    <Chrome id={widgetId} name="系统监控">
+      <div className="mon">
+        <div className="mon-hero">
+          <span className="mon-eyebrow">CPU 使用率</span>
+          <div className="mon-cpu">
+            {stats ? stats.cpu : '—'}
+            <span className="mon-cpu-unit">%</span>
+          </div>
+        </div>
+        <div className="mon-spark" aria-hidden>
+          {cpuHist.map((v, i) => (
+            <i key={i} style={{ height: `${Math.max(2, v)}%` }} />
+          ))}
+        </div>
+        <div className="mon-mem">
+          <div className="mon-mem-head">
+            <span>内存</span>
+            <span className="mon-mem-val">{stats ? `${memPct}%` : '—'}</span>
+          </div>
+          <div className="mon-bar">
+            <i className="mon-bar-fill mem" style={{ width: `${memPct}%` }} />
+          </div>
+          <div className="mon-mem-sub">
+            {stats ? `${gb(stats.memUsed)} / ${gb(stats.memTotal)} GB` : ''}
+          </div>
+        </div>
+      </div>
+    </Chrome>
+  )
+}
+

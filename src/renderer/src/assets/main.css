@@ -1,0 +1,587 @@
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  font-family: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  background: transparent;
+  user-select: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* 全局统一光标：不显示“小手 / 抓取”等光标，交互元素一律用箭头。
+   文本输入保留 I-beam，避免输入框内无法定位光标。 */
+*,
+*::before,
+*::after {
+  cursor: default !important;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  cursor: text !important;
+}
+
+.overlay {
+  position: relative;
+  height: 100vh;
+  width: 100vw;
+  background: rgba(14, 16, 24, 0.82);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 64px 48px 24px;
+}
+
+/* 主题切换已移到系统设置（外观分区），启动台只跟随不提供入口 */
+
+.search-wrap {
+  position: relative;
+  width: 420px;
+  margin-bottom: 40px;
+}
+
+.search-ic {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgba(255, 255, 255, 0.4);
+  pointer-events: none;
+}
+
+.search {
+  width: 100%;
+  height: 42px;
+  border-radius: 21px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+  font-size: 14px;
+  padding: 0 18px 0 42px;
+  outline: none;
+  text-align: left;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.search::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.search:focus {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--lg-cols, 7), var(--lg-cell, 108px));
+  gap: var(--lg-gap, 28px) 20px;
+  justify-content: center;
+  align-content: start;
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.folder-grid {
+  grid-template-columns: repeat(5, var(--lg-cell, 108px));
+}
+
+.app-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 14px;
+  transition: transform 0.14s ease, background 0.14s;
+}
+
+.app-tile:hover {
+  transform: scale(1.07);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.app-tile:active {
+  transform: scale(0.98);
+}
+
+/* 键盘导航焦点态（方向键选中，Enter 启动） */
+.app-tile.kbd-active {
+  background: rgba(255, 255, 255, 0.14);
+  outline: 1.5px solid rgba(140, 180, 255, 0.85);
+  outline-offset: -1.5px;
+}
+
+.theme-fluent .app-tile.kbd-active,
+.theme-mono .app-tile.kbd-active {
+  background: rgba(30, 41, 59, 0.09);
+  outline-color: rgba(59, 108, 220, 0.75);
+}
+
+.app-icon {
+  width: var(--lg-icon, 84px);
+  height: var(--lg-icon, 84px);
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 38px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.app-icon img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  display: block;
+}
+
+/* 无图标时的 SVG 缺省（地球/九宫格），白色描边压在渐变底上 */
+.app-icon-fallback {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.loading-tip {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 13px;
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 60px 0;
+}
+
+.folder-icon {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 16px;
+}
+
+.folder-mini {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-name {
+  color: rgba(255, 255, 255, 0.92);
+  font-size: var(--lg-fs, 12.5px);
+  max-width: var(--lg-cell, 108px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ===== 图标大小档位：小 / 标准 / 大 / 特大（右上角按钮切换，localStorage 记忆） ===== */
+
+.overlay.lg-s {
+  --lg-cols: 9;
+  --lg-cell: 88px;
+  --lg-icon: 60px;
+  --lg-gap: 16px;
+  --lg-fs: 11.5px;
+}
+
+.overlay.lg-m {
+  --lg-cols: 7;
+  --lg-cell: 108px;
+  --lg-icon: 84px;
+  --lg-gap: 28px;
+  --lg-fs: 12.5px;
+}
+
+.overlay.lg-l {
+  --lg-cols: 5;
+  --lg-cell: 150px;
+  --lg-icon: 118px;
+  --lg-gap: 30px;
+  --lg-fs: 13.5px;
+}
+
+.overlay.lg-xl {
+  --lg-cols: 4;
+  --lg-cell: 192px;
+  --lg-icon: 150px;
+  --lg-gap: 34px;
+  --lg-fs: 14.5px;
+}
+
+.folder-panel {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 28px;
+  padding: 32px 40px;
+  backdrop-filter: blur(20px);
+  animation: pop 0.18s ease;
+}
+
+.folder-title {
+  color: #fff;
+  font-size: 16px;
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.empty {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 14px;
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px 0;
+}
+
+.dots {
+  display: flex;
+  gap: 10px;
+  padding: 18px 0 6px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s, transform 0.15s;
+}
+
+.dot.active {
+  background: rgba(255, 255, 255, 0.9);
+  transform: scale(1.2);
+}
+
+.hint {
+  color: rgba(255, 255, 255, 0.44);
+  font-size: 12px;
+  padding-top: 8px;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ===== 启动台弹窗（重命名/换图标、添加网页） ===== */
+
+.add-web-chip {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 30;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12.5px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: background 0.12s, border-color 0.12s;
+  font-family: inherit;
+}
+
+.add-web-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+/* ＋ 应用 在 ＋ 网页 左侧并排 */
+.add-web-chip.add-app-chip {
+  right: 104px;
+}
+
+/* 图标大小按钮：纯图标圆钮，排在最左 */
+.add-web-chip.size-chip {
+  right: 190px;
+  padding: 7px 11px;
+  display: flex;
+  align-items: center;
+}
+
+.theme-fluent .add-web-chip,
+.theme-mono .add-web-chip {
+  background: rgba(30, 41, 59, 0.08);
+  color: rgba(30, 41, 59, 0.85);
+  border-color: rgba(30, 41, 59, 0.2);
+}
+
+.theme-fluent .add-web-chip:hover,
+.theme-mono .add-web-chip:hover {
+  background: rgba(30, 41, 59, 0.14);
+}
+
+.lm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lm-card {
+  width: 400px;
+  max-width: calc(100vw - 48px);
+  background: #1c1f2a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 18px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
+}
+
+.lm-title {
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.lm-input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 9px;
+  padding: 9px 12px;
+  color: #fff;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.12s;
+  box-sizing: border-box;
+}
+
+.lm-input:focus {
+  border-color: rgba(96, 165, 250, 0.7);
+}
+
+.lm-mb {
+  margin-bottom: 10px;
+}
+
+.lm-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lm-icon-preview {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.lm-icon-fallback {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #475569, #1e293b);
+  color: #fff;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lm-ops {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.lm-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 12.5px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+  font-family: inherit;
+}
+
+.lm-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.lm-btn.primary {
+  background: rgba(79, 140, 255, 0.24);
+  border-color: rgba(79, 140, 255, 0.6);
+  color: #9cc0ff;
+}
+
+.lm-btn.primary:hover {
+  background: rgba(79, 140, 255, 0.36);
+}
+
+.lm-btn.danger {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.32);
+}
+
+.lm-btn.danger:hover {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.lm-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.lm-gap {
+  flex: 1;
+}
+
+.lm-tip {
+  color: rgba(255, 255, 255, 0.35);
+  font-size: 11px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.lm-err {
+  color: #f87171;
+  font-size: 12px;
+  margin-top: 10px;
+}
+
+/* ===== 启动台批量管理模式 ===== */
+
+.manage-chip {
+  position: fixed;
+  top: 18px;
+  right: 88px;
+  z-index: 30;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 12.5px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  font-family: inherit;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.manage-chip:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.manage-chip.active {
+  background: rgba(14, 165, 233, 0.38);
+  border-color: rgba(56, 189, 239, 0.65);
+  color: #fff;
+}
+
+.theme-fluent .manage-chip,
+.theme-mono .manage-chip {
+  background: rgba(30, 41, 59, 0.08);
+  color: rgba(30, 41, 59, 0.85);
+  border-color: rgba(30, 41, 59, 0.2);
+}
+
+.manage-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.mb-count {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12.5px;
+  margin-right: 6px;
+}
+
+.mb-btn {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12.5px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  font-family: inherit;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.mb-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.mb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mb-btn.primary {
+  background: rgba(14, 165, 233, 0.4);
+  border-color: rgba(56, 189, 239, 0.65);
+}
+
+/* 勾选角标：管理模式下显示在瓦片左上角 */
+.app-tile {
+  position: relative;
+}
+
+.app-tile .tick {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  background: rgba(20, 24, 36, 0.5);
+  color: transparent;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.app-tile.selected {
+  background: rgba(14, 165, 233, 0.18);
+}
+
+.app-tile.selected .tick {
+  background: #0ea5e9;
+  border-color: #0ea5e9;
+  color: #fff;
+}

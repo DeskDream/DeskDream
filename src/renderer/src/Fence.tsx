@@ -1,0 +1,488 @@
+import { useEffect, useRef, useState } from 'react'
+import { prewarmCtxMenu, useCtxMenu, type MenuItem } from './ContextMenu'
+import { useSkinTheme } from './useSkinTheme'
+import { themeDef } from './theme'
+import { IconClose, IconLock } from './Icons'
+import type { FenceConfig, FenceFile } from '../../shared/types'
+
+export default function Fence({
+  id
+}: {
+  id?: string
+  embedded?: boolean
+}): React.JSX.Element {
+  const [cfg, setCfg] = useState<FenceConfig | null>(null)
+  // 皮肤跟随系统设置的全局主题（含自定义颜色/透明度）
+  const theme = useSkinTheme()
+  const [files, setFiles] = useState<FenceFile[]>([])
+  const [loading, setLoading] = useState(true)
+  const [dragOver, setDragOver] = useState(false)
+  /** 拖动中浮到最上层（分区可拖过部件，视觉上必须盖住） */
+  const [dragging, setDragging] = useState(false)
+  const [adding, setAdding] = useState(false)
+  // 关闭确认：分区有内容时先确认（同小部件移除确认），空分区直接隐藏
+  const [confirmingClose, setConfirmingClose] = useState(false)
+  // 标题内联重命名
+  const [titleEditing, setTitleEditing] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const { open: openMenu, node: menuNode } = useCtxMenu()
+  const addInputRef = useRef<HTMLInputElement>(null)
+
+  const fenceId = id ?? new URLSearchParams(window.location.search).get('id') ?? ''
+  // 自定义条目（手动添加 / 拖入的文件、程序），排在文件夹内容之前
+  const customItems = cfg?.items ?? []
+
+  const refresh = async (folder: string): Promise<void> => {
+    setLoading(true)
+    try {
+      const f = await window.api.listFenceFiles(folder)
+      setFiles(f)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    window.api
+      .getFenceConfig(fenceId)
+      .then(async (c) => {
+        if (!c) return
+        setCfg(c)
+        await refresh(c.folder)
+      })
+      .catch(() => setLoading(false))
+    // 系统右键菜单等主进程侧的修改会推送过来
+    return window.api.onFenceUpdated((c) => {
+      if (c && c.id === fenceId) setCfg(c)
+    })
+  }, [fenceId])
+
+  const addPaths = (paths: string[]): void => {
+    if (!cfg || paths.length === 0) return
+    setAdding(true)
+    void window.api
+      .addFenceItems(cfg.id, paths)
+      .then((c) => {
+        if (c) setCfg(c)
+      })
+      .finally(() => setAdding(false))
+  }
+
+  const onAddFilesChosen = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const picked = Array.from(e.target.files ?? [])
+    if (picked.length > 0) addPaths(window.api.dropFilePaths(picked))
+    e.target.value = ''
+  }
+
+  const onDrop = (e: React.DragEvent): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOver(false)
+    if (!cfg) return
+    addPaths(window.api.dropFilePaths(Array.from(e.dataTransfer.files)))
+  }
+
+  const onContextMenu = (e: React.MouseEvent): void => {
+    if (!cfg) return
+    const items: MenuItem[] = [
+      {
+        label: adding ? '正在提取图标…' : '添加文件 / 程序…',
+        icon: 'plus',
+        onClick: () => {
+          if (!adding) addInputRef.current?.click()
+        }
+      },
+      { label: '重命名…', icon: 'edit', onClick: () => startRename() },
+      ...(hasFolder
+        ? [{ label: '打开文件夹', icon: 'folder' as const, onClick: () => void window.api.openFile(cfg.folder) }]
+        : []),
+      { label: cfg.folder ? '换文件夹…' : '选择文件夹…', icon: 'folder', onClick: () => {
+          void window.api.pickFenceFolder(cfg.id).then((f) => {
+            if (f) {
+              setCfg({ ...cfg, folder: f })
+              void refresh(f)
+            }
+          })
+        }
+      },
+      { separator: true, label: '' },
+      { header: true, label: '网格布局' },
+      ...[
+        { n: 0, label: '自适应（按宽度自动换行）' },
+        { n: 2, label: '大格子（2 列）' },
+        { n: 3, label: '标准（3 列）' },
+        { n: 5, label: '紧凑（5 列）' }
+      ].map<MenuItem>(({ n, label }) => ({
+        label,
+        layout: n === 0 ? { cols: 3, rows: 2, flex: true } : { cols: n, rows: 2 },
+        checked: (cfg.cols ?? 3) === n,
+        onClick: () => {
+          void window.api.setFenceGrid(cfg.id, n).then((c) => {
+            if (c) setCfg(c)
+          })
+        }
+      })),
+      { separator: true, label: '' },
+      {
+        label: cfg.locked ? '取消固定（允许拖动）' : '固定位置（禁止拖动）',
+        icon: 'lock',
+        checked: cfg.locked,
+        onClick: toggleLocked
+      },
+      { label: '新建分区', icon: 'plus', onClick: () => void window.api.addFence() },
+      { label: '删除分区', icon: 'trash', danger: true, onClick: () => void window.api.removeFence(cfg.id) }
+    ]
+    openMenu(e, items)
+  }
+
+  /** 右上角关闭按钮：隐藏分区（配置保留，控制面板「桌面分区」里可重新显示） */
+  const hideFence = (): void => {
+    if (!cfg) return
+    void window.api.setFenceVisible(cfg.id, false)
+  }
+
+  /** 关闭流程同小部件：有内容先确认，空分区直接关 */
+  const requestClose = (): void => {
+    if (!cfg) return
+    if (customItems.length + files.length > 0) setConfirmingClose(true)
+    else hideFence()
+  }
+
+  /** 固定位置开关：锁定后标题栏不可拖动（防误拖） */
+  const toggleLocked = (): void => {
+    if (!cfg) return
+    void window.api.setFenceLocked(cfg.id, !cfg.locked).then((c) => {
+      if (c) setCfg(c)
+    })
+  }
+
+  // ===== 重命名（内联编辑；期间临时允许窗口拿键盘焦点） =====
+
+  const startRename = (): void => {
+    if (!cfg) return
+    setTitleDraft(cfg.title || folderLabel)
+    setTitleEditing(true)
+    window.api.fenceInputFocus(cfg.id)
+  }
+
+  const commitRename = (): void => {
+    if (!cfg) return
+    setTitleEditing(false)
+    window.api.fenceInputBlur(cfg.id)
+    void window.api.renameFence(cfg.id, titleDraft).then((c) => {
+      if (c) setCfg(c)
+    })
+  }
+
+  const cancelRename = (): void => {
+    setTitleEditing(false)
+    if (cfg) window.api.fenceInputBlur(cfg.id)
+  }
+
+  // ===== 整卡手动拖拽（app-region: drag 会吞掉右键事件，改用 IPC 移动窗口） =====
+  // 与小部件同一套手感：位移超过阈值才真正拖窗口，普通点击/双击不受影响。
+
+  const DRAG_THRESHOLD = 4
+  const pointerRef = useRef<{ sx: number; sy: number } | null>(null)
+  const dragOffRef = useRef<{ x: number; y: number } | null>(null)
+  const dragMovedRef = useRef(false)
+  const dragRafRef = useRef(0)
+  const suppressClickRef = useRef(false)
+
+  const onFramePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0 || !cfg || cfg.locked) return
+    // 按钮/输入控件上的按下交给控件自身：拖动捕获指针后 click 会被重定向
+    if (
+      (e.target as HTMLElement).closest(
+        'button, input, textarea, select, a, [contenteditable="true"]'
+      )
+    )
+      return
+    pointerRef.current = { sx: e.screenX, sy: e.screenY }
+    dragMovedRef.current = false
+    dragOffRef.current = null
+    void window.api.fenceDragStart(cfg.id).then((pos) => {
+      const st = pointerRef.current
+      if (pos && st) dragOffRef.current = { x: st.sx - pos.x, y: st.sy - pos.y }
+    })
+  }
+
+  const onFramePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const st = pointerRef.current
+    if (!st || !cfg) return
+    if (!dragMovedRef.current) {
+      if (
+        Math.abs(e.screenX - st.sx) < DRAG_THRESHOLD &&
+        Math.abs(e.screenY - st.sy) < DRAG_THRESHOLD
+      )
+        return
+      dragMovedRef.current = true
+      setDragging(true)
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        /* 已释放 */
+      }
+    }
+    const off = dragOffRef.current
+    if (!off || dragRafRef.current) return
+    const sx = e.screenX
+    const sy = e.screenY
+    dragRafRef.current = requestAnimationFrame(() => {
+      dragRafRef.current = 0
+      window.api.fenceDragMove(cfg.id, sx - off.x, sy - off.y)
+    })
+  }
+
+  const onFramePointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const dragged = dragMovedRef.current
+    pointerRef.current = null
+    dragOffRef.current = null
+    dragMovedRef.current = false
+    if (dragRafRef.current) {
+      cancelAnimationFrame(dragRafRef.current)
+      dragRafRef.current = 0
+    }
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      /* 未捕获 */
+    }
+    if (!dragged) return
+    setDragging(false)
+    // 拖动结束后浏览器仍会派发一次 click（目标可能被指针捕获改写），吞掉避免误触
+    suppressClickRef.current = true
+    window.setTimeout(() => {
+      suppressClickRef.current = false
+    }, 0)
+    // 松手解算：压到小部件/其它分区时让到最近空位（拖动中可以自由压过）
+    if (cfg) window.api.fenceSettle(cfg.id)
+  }
+
+  const onClickCapture = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (!suppressClickRef.current) return
+    suppressClickRef.current = false
+    e.preventDefault()
+    e.stopPropagation()
+  }
+
+  // ===== 右下角手柄调整大小（transparent 窗口边缘原生拖拽在 Windows 上不可靠） =====
+
+  const resizeRef = useRef<{ w: number; h: number; x: number; y: number } | null>(null)
+  const resizeRafRef = useRef(0)
+
+  const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.button !== 0 || !cfg) return
+    e.stopPropagation()
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    // 组件板内按卡片容器尺寸算初始大小；独立窗口时退回视口尺寸
+    const box = e.currentTarget.closest('.board-item') as HTMLElement | null
+    resizeRef.current = {
+      w: box?.offsetWidth ?? window.innerWidth,
+      h: box?.offsetHeight ?? window.innerHeight,
+      x: e.screenX,
+      y: e.screenY
+    }
+  }
+
+  const onResizePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const st = resizeRef.current
+    if (!st || !cfg || resizeRafRef.current) return
+    const nw = Math.max(200, st.w + (e.screenX - st.x))
+    const nh = Math.max(150, st.h + (e.screenY - st.y))
+    resizeRafRef.current = requestAnimationFrame(() => {
+      resizeRafRef.current = 0
+      window.api.fenceResize(cfg.id, nw, nh)
+    })
+  }
+
+  const onResizePointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const wasResizing = !!resizeRef.current
+    resizeRef.current = null
+    if (resizeRafRef.current) {
+      cancelAnimationFrame(resizeRafRef.current)
+      resizeRafRef.current = 0
+    }
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      /* 已释放 */
+    }
+    // 放大后可能压到小部件：同样解算让位
+    if (wasResizing && cfg) window.api.fenceSettle(cfg.id)
+  }
+
+  /** 自定义条目的右键菜单：打开 / 移除（只从分区去掉，不删源文件） */
+  const itemMenu =
+    (itemId: string, target: string) =>
+    (e: React.MouseEvent): void => {
+      if (!cfg) return
+      openMenu(e, [
+        { label: '打开', onClick: () => void window.api.openFile(target) },
+        { label: '打开所在位置', onClick: () => void window.api.showInFolder(target) },
+        { separator: true, label: '' },
+        {
+          label: '从此分区移除（保留文件）',
+          danger: true,
+          onClick: () => {
+            void window.api.removeFenceItem(cfg.id, itemId).then((c) => {
+              if (c) setCfg(c)
+            })
+          }
+        }
+      ])
+    }
+
+  const extOf = (name: string): string =>
+    name.includes('.') ? (name.split('.').pop() ?? '').toUpperCase().slice(0, 4) : ''
+
+  const folderLabel = cfg ? (cfg.folder.split('\\').filter(Boolean).pop() ?? '') : ''
+  const hasFolder = !!cfg?.folder
+  const totalCount = customItems.length + files.length
+  // 皮肤跟随系统设置的全局主题（样式不再逐分区单独设置）
+  // fence--{变体} 打底 + fence-th-{主题id} 专属配色（fence.css 末尾）
+  const skinClass = `fence--${themeDef(theme).fence} fence-th-${theme}`
+  // 0 = 自适应模式，CSS 类名用 auto 而不是数字
+  const colsClass = cfg && cfg.cols === 0 ? 'fence--cols-auto' : `fence--cols-${cfg?.cols ?? 3}`
+
+  return (
+    <div
+      className={`fence-frame${titleEditing ? ' fence-frame--editing' : ''}`}
+      onPointerDown={onFramePointerDown}
+      onPointerMove={onFramePointerMove}
+      onPointerUp={onFramePointerUp}
+      onPointerCancel={onFramePointerUp}
+      onClickCapture={onClickCapture}
+      onContextMenu={onContextMenu}
+      onMouseEnter={prewarmCtxMenu}
+    >
+      {menuNode}
+      <div
+        className={`fence ${skinClass} ${colsClass}${cfg?.locked ? ' fence--locked' : ''}${dragOver ? ' drag-over' : ''}${dragging ? ' fence--dragging' : ''}`}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDragOver(true)
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setDragOver(false)
+        }}
+        onDrop={onDrop}
+      >
+        <input
+          ref={addInputRef}
+          type="file"
+          multiple
+          style={{ display: 'none' }}
+          onChange={onAddFilesChosen}
+        />
+        <div className="fence-body">
+          {loading ? (
+            <div className="fence-empty">加载中…</div>
+          ) : totalCount === 0 ? (
+            <div className="fence-empty">空分区 · 把文件拖进来，或右键「添加文件 / 程序」</div>
+          ) : (
+            <>
+              {customItems.map((it) => (
+                <button
+                  key={it.id}
+                  className="fence-file fence-custom"
+                  onDoubleClick={() => void window.api.openFile(it.target)}
+                  onContextMenu={itemMenu(it.id, it.target)}
+                  title={`${it.name}\n双击打开 · 右键移除（保留源文件）`}
+                >
+                  {it.icon ? (
+                    <img className="file-icon" src={it.icon} alt="" draggable={false} />
+                  ) : (
+                    <span className="file-fallback">{extOf(it.name) || 'FILE'}</span>
+                  )}
+                  <span className="file-name">{it.name}</span>
+                </button>
+              ))}
+              {files.map((f) => (
+                <button
+                  key={f.path}
+                  className="fence-file"
+                  onDoubleClick={() => window.api.openFile(f.path)}
+                  title={f.name}
+                >
+                  {f.icon ? (
+                    <img className="file-icon" src={f.icon} alt="" draggable={false} />
+                  ) : (
+                    <span className="file-fallback">{extOf(f.name) || 'FILE'}</span>
+                  )}
+                  <span className="file-name">{f.name}</span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+        {/* 关闭确认：复用小部件的卡内确认浮层，避免原生弹窗压在桌面层下看不见 */}
+        {confirmingClose && (
+          <div className="widget-confirm">
+            <div className="widget-confirm-msg">
+              「{cfg?.title || folderLabel || '新建分区'}」里还有 {totalCount} 项
+            </div>
+            <div className="widget-confirm-sub">关闭后分区会隐藏，可在「设置 · 桌面分区」里重新显示。</div>
+            <div className="widget-confirm-actions">
+              <button className="widget-confirm-cancel" onClick={() => setConfirmingClose(false)}>
+                取消
+              </button>
+              <button className="widget-confirm-ok" onClick={hideFence}>
+                关闭
+              </button>
+            </div>
+          </div>
+        )}
+        {/* 右下角调节手柄：悬停显示，拖拽改窗口大小 */}
+        <div
+          className="fence-resize"
+          onPointerDown={onResizePointerDown}
+          onPointerMove={onResizePointerMove}
+          onPointerUp={onResizePointerUp}
+          title="拖拽调整大小"
+        />
+      </div>
+      {/* 操作条与小部件同款：悬停淡入的深色胶囊，顺序一致：固定 → 关闭 */}
+      <div className="fence-bar" title={cfg?.locked ? '已固定 · 右键菜单' : '拖动移动 · 右键菜单'}>
+        <button
+          className={`fence-pin fence-lock${cfg?.locked ? ' on' : ''}`}
+          onClick={toggleLocked}
+          title={cfg?.locked ? '已固定位置：点击解除固定' : '固定位置：锁定后不可拖动'}
+        >
+          <IconLock size={12} filled={!!cfg?.locked} />
+        </button>
+        <button
+          className="fence-pin fence-close"
+          onClick={requestClose}
+          title="关闭分区（隐藏显示，可在控制面板重新打开）"
+        >
+          <IconClose size={12} />
+        </button>
+      </div>
+      {/* 名字与小部件一致：常态显示在卡下 22px 名称条里，悬停让位给操作胶囊 */}
+      <div className="fence-label">
+        {titleEditing ? (
+          <input
+            className="fence-title-input"
+            value={titleDraft}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if (e.key === 'Enter') commitRename()
+              else if (e.key === 'Escape') cancelRename()
+            }}
+            onBlur={commitRename}
+            maxLength={20}
+            autoFocus
+          />
+        ) : (
+          <>
+            <span className="fence-label-name">{cfg?.title || folderLabel || '新建分区'}</span>
+            {!loading && <span className="fence-label-count">{totalCount} 项</span>}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

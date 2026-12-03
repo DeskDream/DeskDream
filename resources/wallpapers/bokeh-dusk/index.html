@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>DeskDream 壁纸 · 浮光暮色</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #120a14; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+  const cv = document.getElementById('c')
+  const ctx = cv.getContext('2d')
+  const COLORS = [
+    [255, 176, 120], [255, 120, 150], [180, 140, 255], [120, 210, 255], [255, 214, 150]
+  ]
+  let w = 0, h = 0, dots = [], last = 0
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    w = cv.width = Math.floor(innerWidth * dpr)
+    h = cv.height = Math.floor(innerHeight * dpr)
+    dots = Array.from({ length: 34 }, () => {
+      const layer = Math.random()
+      return {
+        x: Math.random() * w,
+        y: Math.random() * h,
+        r: (18 + layer * 58) * dpr,
+        vy: (0.12 + layer * 0.5) * dpr,
+        sway: (6 + Math.random() * 26) * dpr,
+        ph: Math.random() * Math.PI * 2,
+        col: COLORS[(Math.random() * COLORS.length) | 0],
+        a: 0.16 + layer * 0.22
+      }
+    })
+  }
+  addEventListener('resize', resize)
+  resize()
+  function frame(t) {
+    const dt = Math.min(50, t - last) / 16.7
+    last = t
+    const bg = ctx.createLinearGradient(0, 0, w, h)
+    bg.addColorStop(0, '#1a0d1f')
+    bg.addColorStop(0.5, '#211228')
+    bg.addColorStop(1, '#120a16')
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, w, h)
+    ctx.globalCompositeOperation = 'lighter'
+    for (const d of dots) {
+      d.y -= d.vy * dt
+      d.ph += 0.006 * dt
+      if (d.y < -d.r * 2) { d.y = h + d.r * 2; d.x = Math.random() * w }
+      const x = d.x + Math.sin(d.ph) * d.sway
+      const g = ctx.createRadialGradient(x, d.y, 0, x, d.y, d.r)
+      const [r, gg, b] = d.col
+      g.addColorStop(0, 'rgba(' + r + ',' + gg + ',' + b + ',' + d.a + ')')
+      g.addColorStop(0.6, 'rgba(' + r + ',' + gg + ',' + b + ',' + (d.a * 0.35).toFixed(3) + ')')
+      g.addColorStop(1, 'rgba(' + r + ',' + gg + ',' + b + ',0)')
+      ctx.fillStyle = g
+      ctx.beginPath()
+      ctx.arc(x, d.y, d.r, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalCompositeOperation = 'source-over'
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+</script>
+</body>
+</html>

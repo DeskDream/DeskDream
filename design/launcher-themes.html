@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Desk Dream · 启动台风格预览</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; font-family: 'Segoe UI Variable','Segoe UI','Microsoft YaHei',sans-serif; background:#0b0d12; }
+  body { user-select: none; }
+
+  .switcher {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; z-index: 100;
+    background: rgba(20,22,30,.88); border: 1px solid rgba(255,255,255,.14);
+    border-radius: 14px; padding: 8px; backdrop-filter: blur(20px);
+    box-shadow: 0 8px 30px rgba(0,0,0,.5);
+  }
+  .switcher button {
+    border: none; background: transparent; color: rgba(255,255,255,.65);
+    font-size: 13px; padding: 7px 14px; border-radius: 9px; cursor: pointer;
+    font-family: inherit; transition: all .15s;
+  }
+  .switcher button:hover { color:#fff; background: rgba(255,255,255,.08); }
+  .switcher button.active { color:#fff; background: rgba(255,255,255,.16); }
+  .switcher .tag {
+    color: rgba(255,255,255,.35); font-size: 12px; align-self: center; padding: 0 6px 0 10px;
+  }
+
+  .theme { position:absolute; inset:0; display:none; flex-direction:column; align-items:center;
+    padding: 96px 56px 28px; animation: fadein .25s ease; }
+  .theme.active { display:flex; }
+  @keyframes fadein { from{opacity:0} to{opacity:1} }
+
+  /* ============ 公共网格 ============ */
+  .search { width: 420px; height: 42px; border-radius: 21px; font-size: 14px; padding: 0 18px;
+    outline: none; text-align:center; margin-bottom: 38px; font-family: inherit; }
+  .grid { display:grid; grid-template-columns: repeat(7, 108px); gap: 26px 20px;
+    justify-content:center; align-content:start; flex:1; overflow-y:auto; padding: 8px; }
+  .tile { display:flex; flex-direction:column; align-items:center; gap:8px; background:none;
+    border:none; cursor:pointer; padding:4px; border-radius:14px; font-family:inherit;
+    transition: transform .14s ease, background .14s; }
+  .tile:hover { transform: scale(1.07); }
+  .tile:active { transform: scale(.98); }
+  .icon { width:84px; height:84px; border-radius:22px; display:flex; align-items:center;
+    justify-content:center; font-size:38px; }
+  .name { font-size:12.5px; max-width:108px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dots { display:flex; gap:10px; padding:16px 0 4px; }
+  .dot { width:8px; height:8px; border-radius:50%; border:none; cursor:pointer; padding:0;
+    transition: all .15s; }
+  .dot.on { transform: scale(1.2); }
+  .hint { font-size:12px; padding-top:6px; opacity:.55; }
+  .folder .icon { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:16px;
+    font-size:13px; }
+  .mini { width:22px; height:22px; border-radius:7px; display:flex; align-items:center; justify-content:center; }
+
+  /* ============ 1. 深色毛玻璃 Glass Dark ============ */
+  .t-glass { background:
+    radial-gradient(1200px 700px at 70% 20%, rgba(88,80,236,.22), transparent 60%),
+    radial-gradient(900px 600px at 20% 80%, rgba(14,165,164,.16), transparent 60%),
+    rgba(13,15,22,.86); }
+  .t-glass .search { background: rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.14); color:#fff; }
+  .t-glass .search::placeholder { color: rgba(255,255,255,.45); }
+  .t-glass .search:focus { background: rgba(255,255,255,.14); }
+  .t-glass .tile:hover { background: rgba(255,255,255,.08); }
+  .t-glass .icon { box-shadow: 0 6px 18px rgba(0,0,0,.35); }
+  .t-glass .name { color: rgba(255,255,255,.92); }
+  .t-glass .folder .icon { background: rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.16); }
+  .t-glass .dot { background: rgba(255,255,255,.28); }
+  .t-glass .dot.on { background: rgba(255,255,255,.9); }
+  .t-glass .hint { color: rgba(255,255,255,.6); }
+
+  /* ============ 2. Win11 Fluent 浅色 ============ */
+  .t-fluent { background:
+    linear-gradient(160deg, #dfe9f5 0%, #e8f0fa 40%, #f3ecdf 100%); }
+  .t-fluent .search { background: rgba(255,255,255,.72); border:1px solid rgba(30,60,110,.16); color:#1a2740;
+    box-shadow: 0 2px 10px rgba(30,60,110,.08); }
+  .t-fluent .search::placeholder { color: rgba(26,39,64,.42); }
+  .t-fluent .search:focus { background:#fff; }
+  .t-fluent .icon { border-radius:18px; box-shadow: 0 3px 12px rgba(30,60,110,.16); }
+  .t-fluent .tile:hover { background: rgba(255,255,255,.55); }
+  .t-fluent .name { color:#1a2740; }
+  .t-fluent .folder .icon { background: rgba(255,255,255,.65); border:1px solid rgba(30,60,110,.14); }
+  .t-fluent .dot { background: rgba(26,39,64,.25); }
+  .t-fluent .dot.on { background:#2563eb; }
+  .t-fluent .hint { color:#1a2740; }
+  .t-fluent .badge { position:absolute; top:70px; left:56px; font-size:12px; color:rgba(26,39,64,.55);
+    letter-spacing:.5px; }
+
+  /* ============ 3. 极简单色 Mono ============ */
+  .t-mono { background:#f7f6f3; }
+  .t-mono .search { background:transparent; border:none; border-bottom:1.5px solid #1a1a18; border-radius:0;
+    width:340px; height:40px; color:#1a1a18; font-size:15px; }
+  .t-mono .search::placeholder { color:#9b9890; }
+  .t-mono .icon { border-radius:50%; filter: grayscale(1) contrast(1.05);
+    background:#e9e7e1 !important; box-shadow:none; border:1px solid #d8d5cc; font-size:34px; }
+  .t-mono .tile { border-radius:50%; }
+  .t-mono .tile:hover { background:#eceae4; transform:scale(1.05); }
+  .t-mono .name { color:#3a3833; font-size:12px; }
+  .t-mono .folder .icon { background:#e9e7e1; border:1px dashed #b5b1a6; }
+  .t-mono .dot { background:#c9c5ba; border-radius:0; width:16px; height:3px; }
+  .t-mono .dot.on { background:#1a1a18; }
+  .t-mono .hint { color:#8a877e; }
+
+  /* ============ 4. 彩虹活力 Vivid ============ */
+  .t-vivid { background:
+    linear-gradient(135deg, #ff9a62 0%, #ff5f9e 34%, #8a5cf5 68%, #38bdf8 100%); }
+  .t-vivid .search { background: rgba(255,255,255,.92); border:none; color:#3b1d54;
+    box-shadow: 0 6px 24px rgba(80,20,110,.25); font-weight:500; }
+  .t-vivid .search::placeholder { color:#b48ac9; }
+  .t-vivid .icon { border-radius:26px; box-shadow: 0 8px 22px rgba(60,10,90,.32); }
+  .t-vivid .tile { padding:6px; }
+  .t-vivid .tile:hover { transform: scale(1.1) rotate(-1.5deg); background: rgba(255,255,255,.16); }
+  .t-vivid .name { color:#fff; font-weight:600; font-size:13px; text-shadow:0 1px 4px rgba(60,10,90,.4); }
+  .t-vivid .folder .icon { background: rgba(255,255,255,.28); border:1.5px solid rgba(255,255,255,.5); }
+  .t-vivid .dot { background: rgba(255,255,255,.4); width:9px; height:9px; }
+  .t-vivid .dot.on { background:#fff; width:22px; border-radius:5px; }
+  .t-vivid .hint { color: rgba(255,255,255,.8); }
+
+  /* ============ 5. 赛博霓虹 Neon ============ */
+  .t-neon { background:
+    radial-gradient(1000px 600px at 50% 110%, rgba(0,229,255,.10), transparent 60%),
+    radial-gradient(800px 500px at 80% 0%, rgba(255,0,128,.08), transparent 60%),
+    #070a14; }
+  .t-neon::before { content:''; position:absolute; inset:0; pointer-events:none;
+    background: repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 1px, transparent 1px 4px); }
+  .t-neon .search { background: rgba(10,16,30,.8); border:1px solid rgba(0,229,255,.35); color:#c8f6ff;
+    box-shadow: 0 0 24px rgba(0,229,255,.12), inset 0 0 12px rgba(0,229,255,.06); }
+  .t-neon .search::placeholder { color: rgba(0,229,255,.4); }
+  .t-neon .search:focus { border-color: rgba(0,229,255,.7); box-shadow: 0 0 34px rgba(0,229,255,.25); }
+  .t-neon .icon { border-radius:18px; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 0 18px rgba(0,229,255,.1); }
+  .t-neon .tile:hover { background: rgba(0,229,255,.06); }
+  .t-neon .tile:hover .icon { box-shadow: 0 0 0 1px rgba(0,229,255,.45), 0 0 26px rgba(0,229,255,.3); }
+  .t-neon .name { color: rgba(200,246,255,.9); font-size:12px; letter-spacing:.3px; }
+  .t-neon .folder .icon { background: rgba(0,229,255,.07); border:1px solid rgba(0,229,255,.3); }
+  .t-neon .dot { background: rgba(0,229,255,.25); border-radius:2px; width:6px; height:6px; }
+  .t-neon .dot.on { background:#00e5ff; box-shadow:0 0 10px rgba(0,229,255,.8); }
+  .t-neon .hint { color: rgba(0,229,255,.45); letter-spacing:1px; }
+</style>
+</head>
+<body>
+
+<div class="switcher" id="switcher">
+  <span class="tag">风格</span>
+  <button data-t="0" class="active">① 深色毛玻璃</button>
+  <button data-t="1">② Fluent 浅色</button>
+  <button data-t="2">③ 极简单色</button>
+  <button data-t="4">④ 彩虹活力</button>
+  <button data-t="3">⑤ 赛博霓虹</button>
+  <span class="tag" id="keyhint">按 1–5 快速切换</span>
+</div>
+
+<script>
+  window.addEventListener('DOMContentLoaded', function () {
+  const APPS = [
+    ['🌐','linear-gradient(135deg,#0ea5e9,#2563eb)','Edge'],
+    ['💬','linear-gradient(135deg,#34d399,#059669)','微信'],
+    ['🧩','linear-gradient(135deg,#38bdf8,#1e40af)','VS Code'],
+    ['⌨️','linear-gradient(135deg,#475569,#0f172a)','终端'],
+    ['🎵','linear-gradient(135deg,#f87171,#b91c1c)','网易云'],
+    ['📺','linear-gradient(135deg,#f472b6,#be185d)','哔哩哔哩'],
+    ['🎮','linear-gradient(135deg,#334155,#0f172a)','Steam'],
+    ['🖼️','linear-gradient(135deg,#fbbf24,#d97706)','照片'],
+    ['🧮','linear-gradient(135deg,#94a3b8,#475569)','计算器'],
+    ['📝','linear-gradient(135deg,#fcd34d,#b45309)','备忘录'],
+    ['☁️','linear-gradient(135deg,#7dd3fc,#0369a1)','网盘'],
+    ['🌤️','linear-gradient(135deg,#67e8f9,#0e7490)','天气'],
+    ['⏰','linear-gradient(135deg,#fda4af,#be123c)','时钟'],
+    ['✨','linear-gradient(135deg,#c084fc,#6d28d9)','AI 助手']
+  ];
+  const FOLDER = ['📄','📊','📽️','📕'];
+
+  function tileHTML(a, cls) {
+    return `<button class="tile" onclick="return false">
+      <span class="icon" style="background:${a[1]}">${a[0]}</span>
+      <span class="name">${a[2]}</span></button>`;
+  }
+  const folderTile = `<button class="tile folder" onclick="return false">
+      <span class="icon">${FOLDER.map(e=>`<span class="mini" style="background:linear-gradient(135deg,#60a5fa,#1d4ed8)">${e}</span>`).join('')}</span>
+      <span class="name">工作</span></button>`;
+
+  const gridHTML = folderTile + APPS.map(a => tileHTML(a)).join('');
+  document.querySelectorAll('.grid').forEach(g => { g.innerHTML = gridHTML; });
+
+  const themes = document.querySelectorAll('.theme');
+  const btns = document.querySelectorAll('#switcher button[data-t]');
+  function show(i) {
+    themes.forEach((t, k) => t.classList.toggle('active', k === i));
+    btns.forEach(b => b.classList.toggle('active', +b.dataset.t === i));
+  }
+  btns.forEach(b => b.addEventListener('click', () => show(+b.dataset.t)));
+  document.addEventListener('keydown', e => {
+    if (e.key >= '1' && e.key <= '5') show(+e.key - 1);
+  });
+  show(0);
+  });
+</script>
+
+<!-- ============ 各主题渲染区（同一个网格，不同皮肤） ============ -->
+<section class="theme t-glass active">
+  <input class="search" placeholder="搜索应用…" readonly>
+  <div class="grid"></div>
+  <div class="dots"><button class="dot on"></button><button class="dot"></button></div>
+  <div class="hint">Alt+Space 唤起 · Esc 收起 · 失焦自动收起</div>
+</section>
+
+<section class="theme t-fluent">
+  <div class="badge">DESK DREAM · FLUENT</div>
+  <input class="search" placeholder="搜索应用…" readonly>
+  <div class="grid"></div>
+  <div class="dots"><button class="dot on"></button><button class="dot"></button></div>
+  <div class="hint">Alt+Space 唤起 · Esc 收起 · 失焦自动收起</div>
+</section>
+
+<section class="theme t-mono">
+  <input class="search" placeholder="search…" readonly>
+  <div class="grid"></div>
+  <div class="dots"><button class="dot on"></button><button class="dot"></button></div>
+  <div class="hint">alt+space · esc</div>
+</section>
+
+<section class="theme t-neon">
+  <input class="search" placeholder="SEARCH…" readonly>
+  <div class="grid"></div>
+  <div class="dots"><button class="dot on"></button><button class="dot"></button></div>
+  <div class="hint">ALT+SPACE WAKE · ESC HIDE</div>
+</section>
+
+<section class="theme t-vivid">
+  <input class="search" placeholder="搜索应用…" readonly>
+  <div class="grid"></div>
+  <div class="dots"><button class="dot on"></button><button class="dot"></button></div>
+  <div class="hint">Alt+Space 唤起 · Esc 收起 · 失焦自动收起</div>
+</section>
+
+</body>
+</html>

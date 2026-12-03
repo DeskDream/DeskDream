@@ -1,0 +1,18 @@
+{
+	"Type": "Live2D Expression",
+	"IsModelCustomizationExpression": false,
+	"Parameters": [
+		{
+			"Id": "AJYGGYC",
+			"Value": 1,
+			"Blend": "Add"
+		},
+		{
+			"Id": "AJHL",
+			"Value": 1,
+			"Blend": "Add"
+		}
+	],
+	"FadeInTime": 0.25,
+	"FadeOutTime": 0.35
+}

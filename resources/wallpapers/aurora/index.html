@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>DeskDream 壁纸 · 极光湖夜</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04060d; }
+  .stage { position: fixed; inset: 0; overflow: hidden; }
+  /* 照片缓慢推移：40s 一个来回，能察觉桌面"活着"，又不抢注意力 */
+  .photo {
+    position: absolute; inset: -3%;
+    background: url(photo.jpg) center / cover no-repeat;
+    animation: drift 26s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  @keyframes drift {
+    from { transform: scale(1) translate3d(0, 0, 0); }
+    to   { transform: scale(1.1) translate3d(-2.4%, 1.6%, 0); }
+  }
+  /* 极光：三大团柔光缓慢扫过天空（18~26s），叠加照片自带的极光带 */
+  .ribbon { position: absolute; border-radius: 50%; mix-blend-mode: screen; will-change: transform, opacity; }
+  .r1 {
+    left: -4%; top: -14%; width: 78%; height: 44vh;
+    background: radial-gradient(ellipse at 50% 45%,
+      rgba(80, 240, 190, 0.34) 0%, rgba(80, 240, 190, 0.14) 38%, rgba(80, 240, 190, 0) 68%);
+    animation: sweepA 12s ease-in-out infinite alternate;
+  }
+  .r2 {
+    right: -8%; top: -6%; width: 66%; height: 38vh;
+    background: radial-gradient(ellipse at 50% 45%,
+      rgba(160, 120, 255, 0.30) 0%, rgba(160, 120, 255, 0.12) 40%, rgba(160, 120, 255, 0) 70%);
+    animation: sweepB 17s ease-in-out infinite alternate;
+  }
+  .r3 {
+    left: 22%; top: -18%; width: 62%; height: 34vh;
+    background: radial-gradient(ellipse at 50% 50%,
+      rgba(120, 255, 225, 0.26) 0%, rgba(120, 255, 225, 0.10) 42%, rgba(120, 255, 225, 0) 72%);
+    animation: sweepA 9s ease-in-out infinite alternate-reverse;
+  }
+  @keyframes sweepA {
+    from { transform: translate3d(-9%, -1vh, 0) scale(0.86); opacity: 0.4; }
+    to   { transform: translate3d(9%, 3vh, 0) scale(1.2); opacity: 1; }
+  }
+  @keyframes sweepB {
+    from { transform: translate3d(8%, 2vh, 0) scale(1.18); opacity: 0.35; }
+    to   { transform: translate3d(-8%, -1.5vh, 0) scale(0.86); opacity: 0.9; }
+  }
+  .glow { position: absolute; border-radius: 50%; mix-blend-mode: screen; will-change: transform, opacity; }
+  /* 湖面倒影微光：呼吸 9s */
+  .g1 {
+    left: 8%; bottom: -14%; width: 60vw; height: 24vh;
+    background: radial-gradient(ellipse at center, rgba(80, 240, 190, 0.16), rgba(80, 240, 190, 0) 70%);
+    animation: breathe 6.5s ease-in-out infinite alternate;
+  }
+  @keyframes breathe {
+    from { transform: translate3d(0, 0, 0) scaleX(0.9); opacity: 0.45; }
+    to   { transform: translate3d(4vw, -1.5vh, 0) scaleX(1.18); opacity: 1; }
+  }
+  .vignette {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.3) 100%);
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="photo"></div>
+  <div class="ribbon r1"></div>
+  <div class="ribbon r2"></div>
+  <div class="ribbon r3"></div>
+  <div class="glow g1"></div>
+  <div class="vignette"></div>
+</div>
+<script>
+  // Wallpaper Engine 参数回调约定（可选兼容，无参数时不做事）
+  window.wallpaperPropertyListener = {}
+</script>
+</body>
+</html>

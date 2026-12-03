@@ -1,0 +1,59 @@
+/**
+ * 桌面配置的落盘存储（userData/desk-config.json）。
+ * 渲染端 localStorage 只作为同步缓存：启动时由这里下发并以本地为准回填首次迁移，
+ * 之后所有写入两边同步，清浏览器缓存也不会丢配置。
+ */
+import { app } from 'electron'
+import { join } from 'path'
+import { loadJsonSync, saveJsonSync } from './json-store'
+
+const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
+/** 单键上限：启动台图标是 dataURL，留足空间但不接受无限大输入 */
+const MAX_VALUE = 8 * 1024 * 1024
+
+let store: Record<string, string> = {}
+let loaded = false
+let timer: NodeJS.Timeout | null = null
+
+function filePath(): string {
+  return join(app.getPath('userData'), 'desk-config.json')
+}
+
+function load(): void {
+  if (loaded) return
+  loaded = true
+  // 首次运行或文件损坏：空配置，渲染端会把现有 localStorage 回填上来
+  const r = loadJsonSync<Record<string, unknown>>(filePath())
+  if (r.value && typeof r.value === 'object') store = r.value as Record<string, string>
+}
+
+function flush(): void {
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
+  try {
+    saveJsonSync(filePath(), store)
+  } catch (err) {
+    console.error('[config] save failed:', err)
+  }
+}
+
+export function initConfig(): void {
+  load()
+}
+
+export function configAll(): Record<string, string> {
+  load()
+  return { ...store }
+}
+
+export function configSet(key: string, value: string): void {
+  load()
+  if (!KEY_RE.test(key) || typeof value !== 'string' || value.length > MAX_VALUE) return
+  store[key] = value
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(flush, 300)
+}
+
+app.on('will-quit', flush)
