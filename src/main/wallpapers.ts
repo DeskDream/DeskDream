@@ -452,7 +452,8 @@ function showWallpaperWindow(id: string, kind: WallpaperKind, entry: string): vo
 
   created.webContents.on('console-message', (details) => {
     if (details.level === 'warning' || details.level === 'error') {
-      console.log('[wallpaper-renderer]', id, details.message)
+      // 窗口复用后同一个 webContents 会载入别的壁纸包：日志按当前目标取名字
+      console.log('[wallpaper-renderer]', wallTarget?.id ?? id, details.message)
     }
   })
 

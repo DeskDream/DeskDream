@@ -961,6 +961,14 @@ html.store-page #root {
   gap: 16px;
 }
 
+/* 动态壁纸分组下的说明：解释「缩略图在动 / 悬停看真实动效」，避免误以为只有一张能动 */
+.store-wall-hint {
+  margin: 0 0 12px;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
 .store-wall {
   cursor: pointer;
   transition: transform 0.15s;
@@ -1003,6 +1011,20 @@ html.store-page #root {
 .wall-stage {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+}
+
+/* 动态壁纸的静帧：给一张缩略图加极慢的推拉，一眼能看出「这张是活的」。
+   纯 transform 走合成层，六张同屏也只有一张贴图的开销，不会像六份 iframe 那样
+   把集显压到只剩第一张能动。悬停换成真 iframe 后这张自动被盖住。 */
+.wall-still {
+  animation: wall-kenburns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes wall-kenburns {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.13) translate3d(-2.2%, -1.6%, 0); }
 }
 
 .wall-motion {

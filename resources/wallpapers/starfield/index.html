@@ -13,9 +13,10 @@
 <script>
   const cv = document.getElementById('sky')
   const ctx = cv.getContext('2d')
-  let w = 0, h = 0, stars = [], meteors = [], last = 0
+  let w = 0, h = 0, stars = [], meteors = [], last = 0, dpr = 1
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    // dpr 必须挂在闭包外层：流星与描边也要按像素密度换算
+    dpr = Math.min(window.devicePixelRatio || 1, 2)
     w = cv.width = Math.floor(innerWidth * dpr)
     h = cv.height = Math.floor(innerHeight * dpr)
     stars = Array.from({ length: 260 }, () => ({
@@ -41,6 +42,8 @@
     })
   }
   function frame(t) {
+    // 先把下一帧排上：任何一帧里抛错都不会让整段动画永久停住
+    requestAnimationFrame(frame)
     const dt = Math.min(50, t - last) / 16.7
     last = t
     // 深空底：顶部更暗，地平线附近一点冷光
@@ -84,7 +87,6 @@
       ctx.lineTo(m.x - m.vx * 70, m.y - m.vy * 70)
       ctx.stroke()
     }
-    requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
 </script>

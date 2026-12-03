@@ -384,16 +384,6 @@ const api = {
   // ===== 小部件 / 应用商店 =====
   /** 组件板：一次性取全部内置部件与板窗口原点（屏幕坐标） */
   boardInit: (): Promise<WidgetBoardState> => ipcRenderer.invoke(IPC.widgetBoardInit),
-  /** 组件板空洞穿透：指针在卡片上 = false（可交互），在空白处 = true（放行桌面） */
-  boardMouse: (ignore: boolean): void => {
-    ipcRenderer.send(IPC.widgetBoardMouse, !!ignore)
-  },
-  /** 主进程暂停/恢复 hover 转发后，通知板重置穿透去重状态 */
-  onBoardHoverReset: (cb: () => void): (() => void) => {
-    const listener = (): void => cb()
-    ipcRenderer.on(IPC.widgetBoardHoverReset, listener)
-    return () => ipcRenderer.removeListener(IPC.widgetBoardHoverReset, listener)
-  },
   /** 板数据整体刷新（添加/移除/换尺寸/锁定） */
   onBoardUpdate: (cb: (state: WidgetBoardState) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, state: WidgetBoardState): void => cb(state)

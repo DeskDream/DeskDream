@@ -15,12 +15,10 @@ import { BrowserWindow, ipcMain, screen } from 'electron'
 import { IPC } from '../shared/ipc'
 import { resolveHoverOwner, type HoverRegion, type Rect } from '../shared/hover'
 
-export type OverlayId = 'board' | 'dock' | 'pet' | 'island'
+export type OverlayId = 'dock' | 'pet' | 'island'
 
 interface OverlayOptions {
   getWin: () => BrowserWindow | null
-  /** 整窗都算交互占位（组件板：桌面范围内它是兜底归属层） */
-  covers?: boolean
   /** 不参与穿透仲裁（灵动岛自己轮询管理），只作为几何占位挡住下层 */
   passive?: boolean
   /** 被强制收起 forward 时通知渲染端清悬停态 */
@@ -87,10 +85,6 @@ function buildRegions(): HoverRegion[] {
       const win = def.getWin()
       if (!win || win.isDestroyed() || !win.isVisible()) continue
       const b = win.getBounds()
-      if (def.covers) {
-        out.push({ id: slot, blocker: false, rects: [{ x: b.x, y: b.y, width: b.width, height: b.height }] })
-        continue
-      }
       const local = reported.get(slot) ?? []
       if (!local.length) continue
       out.push({
@@ -109,7 +103,6 @@ function buildRegions(): HoverRegion[] {
 
 function clearForward(id: OverlayId, def: OverlayOptions): void {
   if (def.onForwardOff) def.onForwardOff()
-  if (id === 'board') return
   const win = def.getWin()
   if (win && !win.isDestroyed()) {
     try {

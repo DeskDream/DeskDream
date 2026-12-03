@@ -739,6 +739,44 @@ html.settings-page #root {
   font-weight: 600;
 }
 
+/* ===== 桌面页子标签（Dock / 启动台 / 分区与小部件 / 壁纸） =====
+   导航只留 7 项，原来四个平级页收进这里，视觉上是胶囊分段而不是第二层菜单 */
+.settings-subtabs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  width: fit-content;
+}
+
+.settings-subtab {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 12.5px;
+  font-family: inherit;
+  padding: 7px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s, color 0.14s;
+}
+
+.settings-subtab:hover {
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-subtab.on {
+  background: rgba(56, 189, 239, 0.16);
+  color: #a5e0ff;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.38);
+}
+
 /* ===== 壁纸库、桌宠形象：控制中心与商店共用语言 ===== */
 
 /* 壁纸分类切换（控制面板与商店共用），对标 itab 壁纸中心的分类 tab */

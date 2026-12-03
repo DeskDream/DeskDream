@@ -1,5 +1,5 @@
 import { IPC } from '../shared/ipc'
-import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
+import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor } from './apps'
@@ -7,7 +7,7 @@ import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
-import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardState, setBoardMouseIgnore, locateWidget } from './widgets'
+import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardState, locateWidget } from './widgets'
 import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } from './widget-settings'
 import type { WidgetData } from './widgets'
 import { isWidgetLayout } from '../shared/widgets'
@@ -219,10 +219,27 @@ function petBounds(mode: PetMode): Electron.Rectangle {
 
 /** 设置桌宠形态（持久化 + 应用；托盘菜单与渲染端菜单共用） */
 function setPetModeInternal(mode: PetMode): void {
+  const wasFollow = petMode === 'follow'
   ddConfig.petMode = mode
   void saveDdConfig()
   if (petWindow && !petWindow.isDestroyed() && !petWindow.isVisible()) petWindow.show()
   applyPetMode(mode)
+  // 刚进入跟随形态时给一次可见提示：跟随态整窗穿透、点不到也右键不到，
+  // 用户最容易卡在「它跟着我，但我不知道怎么关」这一步
+  if (mode === 'follow' && !wasFollow) notifyFollowHint()
+}
+
+/** 跟随形态的取消提示（一次性系统通知，不常驻） */
+function notifyFollowHint(): void {
+  try {
+    if (!Notification.isSupported()) return
+    new Notification({
+      title: '桌宠跟随中',
+      body: '按 Alt+P 切回桌面立绘；也可以在控制中心「桌宠」或托盘菜单里取消跟随。'
+    }).show()
+  } catch {
+    /* 通知被系统策略禁用时忽略 */
+  }
 }
 
 /** 切换形态：改窗口尺寸/位置/置顶与穿透，并通知渲染端换布局（不重建窗口，保留模型实例） */
@@ -609,13 +626,22 @@ function buildTrayMenu(): Menu {
     {
       label: getIslandVisible() ? '隐藏灵动岛' : '显示灵动岛',
       click: () => setIslandVisible(!getIslandVisible())
-    },
+    }
+  )
+  // 跟随模式下桌宠整窗穿透、右键点不到，托盘这里必须有一条直达的退出项
+  if (petMode === 'follow') {
+    items.push({
+      label: '取消桌宠跟随（回到立绘）',
+      click: () => setPetModeInternal('desktop')
+    })
+  }
+  items.push(
     {
       // 桌宠形态：迷你跟随模式整窗穿透无法右键，这里是唯一的常驻切回入口
       label: '桌宠形态',
       submenu: [
         { label: '桌面立绘', type: 'radio', checked: petMode === 'desktop', click: () => setPetModeInternal('desktop') },
-        { label: '迷你跟随鼠标', type: 'radio', checked: petMode === 'follow', click: () => setPetModeInternal('follow') },
+        { label: '迷你跟随鼠标（Alt+P）', type: 'radio', checked: petMode === 'follow', click: () => setPetModeInternal('follow') },
         { label: '悬浮球', type: 'radio', checked: petMode === 'ball', click: () => setPetModeInternal('ball') },
         { label: '边缘挂件', type: 'radio', checked: petMode === 'edge', click: () => setPetModeInternal('edge') }
       ]
@@ -888,9 +914,11 @@ app.whenReady().then(async () => {
   initWidgetSettingsIpc()
 
   // ===== 覆盖层光标仲裁 =====
-  // 板 / Dock / 桌宠同时 forward 会互相抢系统光标（箭头与小手的来源）。
+  // Dock / 桌宠同时 forward 会互相抢系统光标（箭头与小手来回跳）。
   // 按 z 序组装区域表，只有光标归属的那一层保留 forward，其余一律关掉；
   // 上层普通窗口（控制中心/菜单/启动台/设置面板）可见时直接遮挡下层。
+  // 组件板不参与这套仲裁：它按光标位置直接切可交互（见 widgets.ts），
+  // 既不依赖 forward，也不会和其它叠窗抢光标。
   registerOverlay('island', { getWin: getIslandWindow, passive: true })
   registerOverlay('dock', { getWin: () => dockWindow })
   registerOverlay('pet', { getWin: () => petWindow })
@@ -905,8 +933,7 @@ app.whenReady().then(async () => {
       'pet',
       { blocker: () => visibleBounds(settingsWindow) },
       { blocker: () => visibleBounds(dockEditorWindow) },
-      'dock',
-      'board'
+      'dock'
     ]
   })
   initOverlayHoverIpc()
@@ -1376,9 +1403,8 @@ app.whenReady().then(async () => {
 
   // ===== 小部件 / 应用商店 =====
   ipcMain.handle(IPC.widgetList, () => listWidgets())
-  // 组件板：整板快照 + 指针穿透开关（只在卡片矩形上可交互）
+  // 组件板：整板快照（可交互范围由主进程按光标位置自行判定，见 widgets.ts）
   ipcMain.handle(IPC.widgetBoardInit, () => getBoardState())
-  ipcMain.on(IPC.widgetBoardMouse, (_e, ignore: boolean) => setBoardMouseIgnore(!!ignore))
   ipcMain.on(IPC.widgetLocate, (_e, id: string) => {
     if (typeof id === 'string') locateWidget(id)
   })

@@ -9,7 +9,14 @@ import { join } from 'path'
 import { loadJson, saveJson } from './json-store'
 import { iconDataUrlFor, resolveEntryPath } from './apps'
 import { clampToBoard, findFreeSpot, nudgeGroupInside, registerOccupiedProvider } from './placement'
-import { sendBoardEvent, setBoardInputMode, setFenceProvider, syncBoard, resolveFenceDrop } from './widgets'
+import {
+  sendBoardEvent,
+  setBoardDragging,
+  setBoardInputMode,
+  setFenceProvider,
+  syncBoard,
+  resolveFenceDrop
+} from './widgets'
 import type { FenceConfig, FenceItem } from '../shared/types'
 
 let configs: FenceConfig[] = []
@@ -224,6 +231,8 @@ export async function renameFence(id: string, title: string): Promise<FenceConfi
 export function dragStart(id: string): { x: number; y: number } | null {
   const c = configs.find((x) => x.id === id)
   if (!c) return null
+  // 拖动期间组件板保持可交互，指针滑出分区边缘也不会中断拖链
+  setBoardDragging(true)
   return { x: c.x ?? 0, y: c.y ?? 0 }
 }
 
@@ -261,6 +270,7 @@ export function resizeFence(id: string, width: number, height: number): void {
 
 /** 松手/缩放结束：解算到不与任何小部件、其它分区重叠的位置（拖动中允许压过，松手让位） */
 export function settleFence(id: string): void {
+  setBoardDragging(false)
   const c = configs.find((x) => x.id === id)
   if (!c) return
   const from = fenceRect(c)

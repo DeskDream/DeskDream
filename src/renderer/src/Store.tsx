@@ -219,7 +219,15 @@ function WallLivePreview({ wall }: { wall: WallpaperEntry }): React.JSX.Element 
       onMouseEnter={() => setLive(true)}
       onMouseLeave={() => setLive(false)}
     >
-      {still && <img className="wall-live" src={still} alt="" draggable={false} loading="lazy" />}
+      {still && (
+        <img
+          className={`wall-live${wall.kind !== 'static' && !live ? ' wall-still' : ''}`}
+          src={still}
+          alt=""
+          draggable={false}
+          loading="lazy"
+        />
+      )}
       {live && wall.kind === 'web' && (
         <iframe
           className="wall-live wall-motion"
@@ -806,7 +814,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               </div>
 
               {catWalls.length > 0 ? (
-                <div className="store-wall-grid">
+                <>
+                  {wallCat === 'dynamic' && (
+                    <div className="store-wall-hint">
+                      缩略图会缓慢流动 · 鼠标移到卡片上可预览真实动效，点击立即铺满桌面
+                    </div>
+                  )}
+                  <div className="store-wall-grid">
                   {catWalls.map((w) => (
                     <div
                       key={w.id}
@@ -842,7 +856,8 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                       </div>
                     </div>
                   ))}
-                </div>
+                  </div>
+                </>
               ) : (
                 <div className="store-empty">
                   <IconPalette size={22} />

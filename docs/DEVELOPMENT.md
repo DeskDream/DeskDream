@@ -43,19 +43,27 @@ CSS 目前仍由 `main.tsx` 统一引入（约 225KB），尚未按页拆分；�
 
 ### 2.3 覆盖层与光标仲裁
 
-Dock / 组件板 / 桌宠 / 灵动岛都是「整窗透明 + `setIgnoreMouseEvents(forward)`」的覆盖层。多个层同时 forward 会导致系统光标在箭头/手型之间跳，因此：
+Dock / 桌宠 / 灵动岛是「整窗透明 + `setIgnoreMouseEvents(forward)`」的覆盖层。多个层同时 forward 会导致系统光标在箭头/手型之间跳，因此：
 
 - `src/shared/hover.ts`：纯几何判定（有单测）；
 - `src/main/overlay-hover.ts`：每 45ms 按 z 序槽位（普通窗口 blocker + 覆盖层交互矩形）解出唯一归属层，只有归属层保留 forward；
 - 槽位顺序在 `src/main/index.ts` 的 `setHoverSlots(...)` 里维护。新增覆盖层必须在这里登记，否则会抢不到/抢太多光标。
 
+**组件板（小部件 + 分区）不参与这套仲裁**：它按「光标是否落在卡片矩形内」由主进程直接切
+`setIgnoreMouseEvents`（见 `widgets.ts` 的 `syncBoardInteractive`，30ms 轮询）。原因是这块窗
+位于「壁纸 WorkerW 之上、普通窗口之下」，Windows 并不会给它转发 `WM_MOUSEMOVE`——靠渲染端
+判定可交互会出现「有时能点、有时拖不动」。拖动/缩放期间用 `setBoardDragging(true)` 锁住可交互，
+指针滑出卡片边缘也不会断链。
+
 ### 2.4 桌面层
 
-分区、小部件、动态壁纸要位于「壁纸之上、桌面图标之下」。相关实现集中在 `src/main/desk-layer.ts`：
+分区、小部件、动态壁纸要位于「壁纸之上、普通窗口之下」。相关实现集中在 `src/main/desk-layer.ts`：
 
 - 找壁纸 WorkerW、`SetWindowPos` 压位 / `SetParent` 挂载；
-- 看门狗校验挂载关系，Explorer 重启后自动重挂；
-- 顶层窗口 z 序受系统钳制，不要试图用 `HWND_BOTTOM` 把窗口塞到图标下面。
+- 看门狗校验挂载关系，Explorer 重启后自动重挂；除状态位（最小化 / 隐藏 / cloak）外，还会用
+  `isBehindDesktopIcons` 按 z 序相对位置判断「窗口可见但整层被图标层盖住」，命中就重挂；
+- 顶层窗口 z 序受系统钳制，不要试图用 `HWND_BOTTOM` 把窗口塞到图标下面；
+- 组件板实际停在图标宿主 WorkerW 的紧上方（否则收不到鼠标事件），空白处靠主进程关掉穿透放行。
 
 ## 3. 目录职责
 

@@ -996,9 +996,18 @@ function PetMain(): React.JSX.Element {
     const items: MenuItem[] = [
       { header: true, label: '桌宠形态' },
       { label: '桌面立绘', checked: form === 'desktop', onClick: () => pickForm('desktop') },
-      { label: '迷你跟随鼠标', checked: form === 'follow', onClick: () => pickForm('follow') },
+      { label: '迷你跟随鼠标（Alt+P 切回）', checked: form === 'follow', onClick: () => pickForm('follow') },
       { label: '悬浮球', checked: form === 'ball', onClick: () => pickForm('ball') },
-      { label: '边缘挂件', checked: form === 'edge', onClick: () => pickForm('edge') },
+      { label: '边缘挂件', checked: form === 'edge', onClick: () => pickForm('edge') }
+    ]
+    // 跟随态整窗穿透，右键点不到；这里给出明确出口，避免「跟上了却不知道在哪取消」
+    if (form === 'follow') {
+      items.splice(1, 0,
+        { label: '取消跟随', icon: 'close', onClick: () => pickForm('desktop') },
+        { separator: true, label: '' }
+      )
+    }
+    items.push(
       { separator: true, label: '' },
       {
         label: '动一下',
@@ -1008,7 +1017,7 @@ function PetMain(): React.JSX.Element {
           say(randLine(bubbles))
         }
       }
-    ]
+    )
     // MMD 模型朝向：自动判断不对时手动转，每次 90°，按模型记忆
     if (model && model.kind === 'mmd') {
       const current = ((modelYaw % 360) + 360) % 360

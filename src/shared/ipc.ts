@@ -166,9 +166,6 @@ export const IPC = {
   widgetAdd: 'widget:add',
   widgetBoardInit: 'widget:board-init',
   widgetBoardLocate: 'widget:board-locate',
-  widgetBoardMouse: 'widget:board-mouse',
-  /** 暂停/恢复板的 hover 转发后，通知渲染端重置去重状态 */
-  widgetBoardHoverReset: 'widget:board-hover-reset',
   widgetBoardMove: 'widget:board-move',
   widgetBoardUpdate: 'widget:board-update',
   widgetDataChanged: 'widget:data-changed',

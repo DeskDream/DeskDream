@@ -188,8 +188,6 @@ declare global {
       fenceInputFocus: (id: string) => void
       fenceInputBlur: (id: string) => void
       boardInit: () => Promise<WidgetBoardState>
-      boardMouse: (ignore: boolean) => void
-      onBoardHoverReset: (cb: () => void) => () => void
       onBoardUpdate: (cb: (state: WidgetBoardState) => void) => () => void
       onBoardMove: (cb: (pos: { id: string; x: number; y: number; width?: number; height?: number }) => void) => () => void
       onBoardLocate: (cb: (id: string) => void) => () => void

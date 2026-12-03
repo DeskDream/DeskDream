@@ -56,45 +56,23 @@ import {
   type WebEntry
 } from './webEntries'
 
-/** 按功能域组织的控制中心：总览 / Dock / 启动台 / 桌面 / 壁纸 / 桌宠 / 灵动岛 / 通用 */
+/** 按功能域组织的控制中心：总览 / 桌面（Dock·启动台·分区与小部件·壁纸）/ 桌宠 / 灵动岛 / 快捷键 / 通用 / 应用商店 */
 
-type PageId =
-  | 'overview'
-  | 'dock'
-  | 'launcher'
-  | 'desktop'
-  | 'wallpaper'
-  | 'pet'
-  | 'island'
-  | 'shortcuts'
-  | 'general'
-  | 'store'
+type PageId = 'overview' | 'desktop' | 'pet' | 'island' | 'shortcuts' | 'general' | 'store'
+
+/** 「桌面」页内的子标签：把原来四个平级导航项收进一页 */
+type DeskTab = 'dock' | 'launcher' | 'widgets' | 'wallpaper'
 
 type IconFn = (p: { size?: number }) => React.JSX.Element
 
 const PAGES: { id: PageId; label: string; title: string; sub: string; icon: IconFn }[] = [
   { id: 'overview', label: '总览', title: '总览', sub: '所有桌面功能的状态与开关', icon: IconSparkles },
   {
-    id: 'dock',
-    label: 'Dock',
-    title: 'Dock',
-    sub: '屏幕底部的应用栏 · 长按拖动排序，右键移出',
-    icon: IconDock
-  },
-  { id: 'launcher', label: '启动台', title: '启动台', sub: '全屏应用面板 · Alt + Space 呼出', icon: IconLaunchpad },
-  {
     id: 'desktop',
     label: '桌面',
     title: '桌面',
-    sub: '分区与小部件都挂在桌面层 · 位于壁纸之上、图标之下',
+    sub: 'Dock、启动台、分区与小部件、壁纸都在这一页',
     icon: IconMonitor
-  },
-  {
-    id: 'wallpaper',
-    label: '壁纸',
-    title: '壁纸',
-    sub: '静态 / 视频 / 动态壁纸，盖在系统壁纸之上，取消后自动恢复原壁纸',
-    icon: IconPalette
   },
   {
     id: 'pet',
@@ -127,12 +105,23 @@ const PAGES: { id: PageId; label: string; title: string; sub: string; icon: Icon
   }
 ]
 
-/** 导航分组：总览独立置顶，功能 / 系统 / 更多三段 */
+/** 桌面页子标签：标题 / 副标题与原来四个独立页一一对应 */
+const DESK_TABS: { id: DeskTab; label: string; sub: string }[] = [
+  { id: 'dock', label: 'Dock', sub: '屏幕底部的应用栏 · 长按拖动排序，右键移出' },
+  { id: 'launcher', label: '启动台', sub: '全屏应用面板' },
+  { id: 'widgets', label: '分区与小部件', sub: '分区与小部件都挂在桌面层 · 位于壁纸之上、图标之下' },
+  {
+    id: 'wallpaper',
+    label: '壁纸',
+    sub: '静态 / 视频 / 动态壁纸，盖在系统壁纸之上，取消后自动恢复原壁纸'
+  }
+]
+
+/** 导航分组：只留三段（总览独立置顶 / 外观与桌面 / 系统），右侧不再是长清单 */
 const NAV_GROUPS: { label?: string; ids: PageId[] }[] = [
   { ids: ['overview'] },
-  { label: '桌面功能', ids: ['dock', 'launcher', 'desktop', 'wallpaper', 'pet', 'island'] },
-  { label: '系统', ids: ['shortcuts', 'general'] },
-  { label: '更多', ids: ['store'] }
+  { label: '外观与桌面', ids: ['desktop', 'pet', 'island'] },
+  { label: '系统', ids: ['shortcuts', 'general', 'store'] }
 ]
 
 const MODEL_KEY = 'dd-pet-model'
@@ -358,6 +347,13 @@ export default function Settings(): React.JSX.Element {
   )
   /** 商店子标签（小部件 / 桌宠 / 壁纸），由 hubNavigate 深链切换 */
   const [storeTab, setStoreTab] = useState<'widgets' | 'pet' | 'wallpaper' | undefined>(undefined)
+  /** 桌面页当前子标签 */
+  const [deskTab, setDeskTab] = useState<DeskTab>('dock')
+  /** 统一跳转：桌面相关子页落到「桌面」页的对应标签 */
+  const go = (id: PageId, tab?: DeskTab): void => {
+    setPage(id)
+    if (tab) setDeskTab(tab)
+  }
   // 主进程导航：窗口已开时「应用商店」入口直接切到商店页
   useEffect(() => {
     const off = window.api.onHubNavigate((tab) => {
@@ -505,13 +501,13 @@ export default function Settings(): React.JSX.Element {
     }
   }, [])
 
-  // 切页时刷新该域数据（内容可能在别的窗口里被改过）
+  // 切页/切子标签时刷新该域数据（内容可能在别的窗口里被改过）
   useEffect(() => {
     if (page === 'desktop') {
       refreshFences()
       refreshWidgets()
-    } else if (page === 'wallpaper') {
-      refreshWalls()
+      if (deskTab === 'wallpaper') refreshWalls()
+      if (deskTab === 'dock') setDockCount(countDock(loadDockSync()))
     } else if (page === 'pet') {
       window.api.getPetMode().then(setPetMode).catch(() => {})
       window.api
@@ -521,11 +517,8 @@ export default function Settings(): React.JSX.Element {
           setModelId(localStorage.getItem(MODEL_KEY) ?? list[0]?.id ?? null)
         })
         .catch(() => {})
-    } else if (page === 'dock') {
-      setDockCount(countDock(loadDockSync()))
     }
-     
-  }, [page])
+  }, [page, deskTab])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -673,6 +666,7 @@ export default function Settings(): React.JSX.Element {
   const wallName = curWall?.name ?? wallCur.id ?? ''
   const petName = models.find((m) => m.id === modelId)?.name ?? ''
   const meta = PAGES.find((p) => p.id === page) ?? PAGES[0]
+  const deskTabMeta = DESK_TABS.find((t) => t.id === deskTab) ?? DESK_TABS[0]
   /** 自定义主题色板：按当前颜色与透明度实时预览 */
   const customSwatch = (() => {
     const a = Math.round((customAlpha / 100) * 255)
@@ -687,7 +681,13 @@ export default function Settings(): React.JSX.Element {
       hotkeys.find((h) => h.id === id)?.accel ?? HOTKEY_DEFS.find((h) => h.id === id)?.def ?? ''
     return accel ? accelKeys(accel).join(' + ') : '未设置'
   }
-  const headSub = page === 'launcher' ? `全屏应用面板 · ${hotkeyText('launcher')} 呼出` : meta.sub
+  /** 桌面页的副标题跟着子标签走；启动台把当前快捷键也带上 */
+  const headSub =
+    page === 'desktop'
+      ? deskTab === 'launcher'
+        ? `${deskTabMeta.sub} · ${hotkeyText('launcher')} 呼出`
+        : deskTabMeta.sub
+      : meta.sub
 
   const OV_ICON: Record<string, IconFn> = {
     dock: IconDock,
@@ -701,15 +701,21 @@ export default function Settings(): React.JSX.Element {
 
   /** 总览：每个功能域一行（状态 + 可用开关 + 进入管理） */
   const overview: {
-    id: PageId
+    /** 图标键（与 OV_ICON 对应） */
+    id: string
     name: string
     desc: string
+    /** 点卡片去哪个页面 / 桌面页的哪个标签 */
+    target: PageId
+    tab?: DeskTab
     toggle?: { on: boolean; onChange: () => void }
   }[] = [
     {
       id: 'dock',
       name: 'Dock',
       desc: dockVisible ? `已显示 · ${dockCount} 个图标` : '已隐藏（配置保留）',
+      target: 'desktop',
+      tab: 'dock',
       toggle: { on: dockVisible, onChange: toggleDock }
     },
     {
@@ -718,12 +724,16 @@ export default function Settings(): React.JSX.Element {
       desc: launcherEnabled
         ? `应用 ${launcherApps.length} · 网页 ${webEntries.length} · ${hotkeyText('launcher')}`
         : '已停用 · Dock 按钮隐藏、快捷键失效',
+      target: 'desktop',
+      tab: 'launcher',
       toggle: { on: launcherEnabled, onChange: toggleLauncher }
     },
     {
       id: 'desktop',
       name: '桌面',
       desc: desktopSuppressed ? '已隐藏（重启后恢复）' : `分区 ${fences.length} · 小部件 ${widgets.length}`,
+      target: 'desktop',
+      tab: 'widgets',
       toggle: { on: !desktopSuppressed, onChange: toggleDesktop }
     },
     {
@@ -740,24 +750,29 @@ export default function Settings(): React.JSX.Element {
         : wallLast
           ? '已关闭（使用系统壁纸）· 开启恢复上次壁纸'
           : '未启用 · 开启自动使用第一张内置壁纸',
+      target: 'desktop',
+      tab: 'wallpaper',
       toggle: { on: !!wallCur.id, onChange: toggleWall }
     },
     {
       id: 'pet',
       name: '桌宠',
       desc: petVisible ? `已显示${petName ? ` · ${petName}` : ''}` : '已隐藏',
+      target: 'pet',
       toggle: { on: petVisible, onChange: togglePet }
     },
     {
       id: 'island',
       name: '灵动岛',
       desc: islandVisible ? `已显示${islandLocked ? ' · 已锁定' : ''}` : '已隐藏',
+      target: 'island',
       toggle: { on: islandVisible, onChange: toggleIsland }
     },
     {
       id: 'store',
       name: '应用商店',
-      desc: '小部件 · 桌宠模型 · 壁纸库'
+      desc: '小部件 · 桌宠模型 · 壁纸库',
+      target: 'store'
     }
   ]
 
@@ -805,13 +820,29 @@ export default function Settings(): React.JSX.Element {
         </header>
 
         <div className="settings-scroll">
+          {/* 桌面页子标签：Dock / 启动台 / 分区与小部件 / 壁纸 */}
+          {page === 'desktop' && (
+            <div className="settings-subtabs" role="tablist">
+              {DESK_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  role="tab"
+                  aria-selected={deskTab === t.id}
+                  className={`settings-subtab${deskTab === t.id ? ' on' : ''}`}
+                  onClick={() => setDeskTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           {/* ===================== 总览 ===================== */}
           {page === 'overview' && (
             <div className="settings-ov-grid">
               {overview.map((o) => {
                 const Icon = OV_ICON[o.id] ?? IconSparkles
                 return (
-                  <div className="settings-ov-card" key={o.id} onClick={() => setPage(o.id)}>
+                  <div className="settings-ov-card" key={o.id} onClick={() => go(o.target, o.tab)}>
                     <span className="settings-ov-icon">
                       <Icon size={18} />
                     </span>
@@ -831,7 +862,7 @@ export default function Settings(): React.JSX.Element {
           )}
 
           {/* ===================== Dock ===================== */}
-          {page === 'dock' && (
+          {page === 'desktop' && deskTab === 'dock' && (
             <>
               <Section title="状态">
                 <Row name="显示 Dock" desc="关闭后 Dock 从桌面隐藏，配置保留">
@@ -858,7 +889,7 @@ export default function Settings(): React.JSX.Element {
           )}
 
           {/* ===================== 启动台 ===================== */}
-          {page === 'launcher' && (
+          {page === 'desktop' && deskTab === 'launcher' && (
             <>
               <Section title="状态">
                 <Row name="应用与网页" desc={`应用 ${launcherApps.length} 个 · 网页 ${webEntries.length} 个`}>
@@ -927,7 +958,7 @@ export default function Settings(): React.JSX.Element {
           )}
 
           {/* ===================== 桌面（分区 + 小部件） ===================== */}
-          {page === 'desktop' && (
+          {page === 'desktop' && deskTab === 'widgets' && (
             <>
               <Section title="分区">
                 {fences.map((f) => (
@@ -1014,7 +1045,7 @@ export default function Settings(): React.JSX.Element {
           )}
 
           {/* ===================== 壁纸 ===================== */}
-          {page === 'wallpaper' && (
+          {page === 'desktop' && deskTab === 'wallpaper' && (
             <>
               <Section title="当前">
                 <Row
@@ -1109,6 +1140,15 @@ export default function Settings(): React.JSX.Element {
               <Section title="状态">
                 <Row name="显示桌宠" desc="关闭后桌宠从桌面隐藏">
                   <Toggle on={petVisible} onChange={togglePet} />
+                </Row>
+                <Row
+                  name="跟随鼠标"
+                  desc={`开启后缩成小人贴着指针走 · ${hotkeyText('pet-follow')} 随时切回立绘`}
+                >
+                  <Toggle
+                    on={petMode === 'follow'}
+                    onChange={() => changePetMode(petMode === 'follow' ? 'desktop' : 'follow')}
+                  />
                 </Row>
                 <Row name="置顶显示" desc="悬浮在其他软件之上（默认不置顶）">
                   <Toggle on={petOnTop} onChange={togglePetOnTop} />

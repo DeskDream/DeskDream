@@ -1,7 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { prewarmCtxMenu, useCtxMenu, type MenuItem } from '../ContextMenu'
-import { useSkinTheme } from '../useSkinTheme'
-import { themeDef } from '../theme'
 import { IconClose, IconLock, IconSliders } from '../Icons'
 import { LAYOUTS, nearestLayout, type WidgetLayout, type WidgetSize } from '../../../shared/widgets'
 import type { WidgetConfig } from '../../../shared/types'
@@ -55,8 +53,8 @@ export function Chrome({
 }): React.JSX.Element {
   const { size: widgetSize, layout: widgetLayout, type: widgetType } = useWidgetEnv()
   const { open: openMenu, node: menuNode } = useCtxMenu()
-  // 皮肤跟随系统设置的全局主题（与 Dock / 分区 / 启动台同步换色）
-  const theme = useSkinTheme()
+  // 小部件外观与「通用 → 外观」解耦：不跟全局主题换色，固定用自身深色玻璃卡片，
+  // 深浅主题切换时对比度不会被带跑（分区/Dock/启动台仍跟随全局主题）。
   // 当前配置（固定 / 实际尺寸）：右键菜单勾选态与操作结果都基于它
   const [cfg, setCfg] = useState<WidgetConfig | null>(null)
   const locked = cfg?.locked === true
@@ -306,9 +304,7 @@ export function Chrome({
       }}
     >
       {menuNode}
-      <div
-        className={`widget widget--${widgetType}${locked ? ' widget--locked' : ''} widget-skin-${themeDef(theme).fence} widget-th-${theme}`}
-      >
+      <div className={`widget widget--${widgetType}${locked ? ' widget--locked' : ''}`}>
         {/* 备忘录：点击任意位置都要能把键盘焦点要到窗口上（NOACTIVATE 窗口） */}
         <div
           className="widget-content"

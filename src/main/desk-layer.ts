@@ -52,6 +52,9 @@ const SetParentW = user32.func('__stdcall', 'SetParent', 'uintptr_t', ['uintptr_
 const GetAncestorW = user32.func('__stdcall', 'GetAncestor', 'uintptr_t', ['uintptr_t', 'uint32'])
 const GetClassNameW = user32.func('__stdcall', 'GetClassNameW', 'int32', ['uintptr_t', 'void *', 'int32'])
 const GA_ROOT = 2
+const GW_HWNDNEXT = 2
+const GetTopWindow = user32.func('__stdcall', 'GetTopWindow', 'uintptr_t', ['uintptr_t'])
+const GetWindow = user32.func('__stdcall', 'GetWindow', 'uintptr_t', ['uintptr_t', 'uint32'])
 const DwmGetWindowAttribute = dwmapi.func('__stdcall', 'DwmGetWindowAttribute', 'int32', [
   'uintptr_t',
   'uint32',
@@ -136,6 +139,45 @@ function getWallpaperWorkerW(): number {
  * 旧句柄可能仍"有效"但已不是壁纸绘制层，必须强制重找 */
 export function invalidateWorkerWCache(): void {
   cachedWorkerW = 0
+}
+
+/** 图标宿主 WorkerW（内部有 SHELLDLL_DefView 的那一个）——桌面图标的实际绘制层 */
+function findIconHostWorkerW(): number {
+  let target = 0
+  const cb = koffi.register((hwnd: number): number => {
+    if (FindWindowExW(hwnd, 0, 'SHELLDLL_DefView', null)) {
+      target = hwnd
+    }
+    return 1
+  }, koffi.pointer(WNDENUMPROC))
+  try {
+    EnumWindows(cb, 0)
+  } finally {
+    koffi.unregister(cb)
+  }
+  return target
+}
+
+/**
+ * 窗口是否掉到了「桌面图标层」后面（= 屏幕上整层看不见，但窗口本身可见、未最小化）。
+ * 这是 Win+D / Explorer 重排 z 序之后最容易出现的「组件板整层消失」，
+ * 靠 hwndState 查不出来（visible=true、cloaked=0），只能沿 z 序比对相对位置。
+ */
+export function isBehindDesktopIcons(childHwnd: number): boolean {
+  try {
+    const host = findIconHostWorkerW()
+    if (!host || host === childHwnd) return false
+    let h = Number(GetTopWindow(0))
+    let guard = 0
+    while (h && guard++ < 3000) {
+      if (h === childHwnd) return false
+      if (h === host) return true
+      h = Number(GetWindow(h, GW_HWNDNEXT))
+    }
+    return false
+  } catch {
+    return false
+  }
 }
 
 /** 当前 shell（Progman）句柄：Explorer 重启会换新句柄，

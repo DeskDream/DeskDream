@@ -22,6 +22,7 @@ import {
   ensureVisible,
   hwndState,
   invalidateWorkerWCache,
+  isBehindDesktopIcons,
   setNoActivate,
   shellWindow
 } from './desk-layer'
@@ -40,7 +41,6 @@ import {
   registerOccupiedProvider
 } from './placement'
 import { loadRenderer, lockThirdPartyWindow } from './load'
-import { registerOverlay, setOverlayIgnore } from './overlay-hover'
 import { loadJson, saveJson } from './json-store'
 import {
   findSwapTarget,
@@ -335,26 +335,93 @@ export function setBoardInputMode(on: boolean): void {
   }
 }
 
-/** 组件板穿透开关（渲染端按指针是否落在卡片上切换）。
- * forward 由 overlay-hover 统一仲裁，这里只登记「是否想接收点击」。 */
-export function setBoardMouseIgnore(ignore: boolean): void {
-  if (process.env.DD_CURSOR_DEBUG) console.log('[cursor] board', !!ignore, Date.now())
-  setOverlayIgnore('board', !!ignore)
-}
-
-/** 板窗口句柄（光标仲裁按区域表定位用） */
+/** 板窗口句柄（其它模块按需取用） */
 export function getBoardWindow(): BrowserWindow | null {
   return boardWin
 }
 
-// 板是全屏兜底归属层：优先级最低，但覆盖整个桌面；被上层窗口/其它叠窗挡住时让位
-registerOverlay('board', {
-  getWin: () => boardWin,
-  covers: true,
-  onForwardOff: () => {
-    if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.send(IPC.widgetBoardHoverReset)
+// ===== 组件板可交互判定（主进程按光标位置算，不依赖渲染端鼠标转发） =====
+// 历史坑：板是整窗 setIgnoreMouseEvents(true, { forward: true }) 的透明窗，
+// 期望转发来的 mousemove 让渲染端判定「指针进了卡片」再解锁点击。实测在
+// 「壁纸 WorkerW 之上、普通窗口之下」的 z 序位置上，Windows 根本不会给这块窗
+// 转发 WM_MOUSEMOVE（DOM 里连一个 mousemove 都收不到），于是卡片永远停留在
+// 穿透态——点不中、拖不动，还连带出现「有时能用有时不能用」的偶发感。
+//
+// 现在改为：板始终保持 setIgnoreMouseEvents(false)（真正可点），由主进程按
+// 光标是否落在卡片/分区矩形里决定「此刻要不要吃掉鼠标」：
+//  - 光标在卡片外 → 立刻恢复穿透，桌面图标、壁纸、右键菜单照常可用；
+//  - 光标在卡片内 → 关掉穿透，卡片才能拿到 hover / 点击 / 拖动；
+//  - 拖动期间强制不穿透（否则指针滑出卡片边缘就断链）。
+// 30ms 轮询只做一次 GetCursorPos + 几个矩形比较，开销可忽略。
+
+/** OS 侧当前是否为穿透态 */
+let boardIgnored = true
+/** 板上正在拖动（dragStart → dragEnd 之间保持可交互） */
+let boardDragging = false
+/** 拖动兜底：渲染端丢了 pointerup 也不至于永久可交互 */
+let boardDragStartedAt = 0
+let boardWatchdog: ReturnType<typeof setInterval> | null = null
+
+/** 屏幕坐标是否落在板上任一卡片/分区矩形内 */
+function boardContains(x: number, y: number): boolean {
+  const hit = (r: { x?: number; y?: number; width?: number; height?: number }): boolean => {
+    const w = r.width ?? 0
+    const h = r.height ?? 0
+    return x >= (r.x ?? 0) && x < (r.x ?? 0) + w && y >= (r.y ?? 0) && y < (r.y ?? 0) + h
   }
-})
+  for (const c of boardItems()) {
+    if (hit(c)) return true
+  }
+  for (const f of boardFences()) {
+    if (hit(f)) return true
+  }
+  return false
+}
+
+function syncBoardInteractive(): void {
+  const win = boardWin
+  if (!win || win.isDestroyed()) return
+  if (boardDragging && boardDragStartedAt && Date.now() - boardDragStartedAt > 30000) {
+    boardDragging = false
+  }
+  let inside = boardDragging
+  if (!inside) {
+    try {
+      const p = screen.getCursorScreenPoint()
+      inside = boardContains(p.x, p.y)
+    } catch {
+      inside = false
+    }
+  }
+  if (!win.isVisible()) inside = false
+  const ignore = !inside
+  if (ignore === boardIgnored) return
+  boardIgnored = ignore
+  try {
+    win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined)
+  } catch {
+    /* 窗口正在销毁 */
+  }
+}
+
+/** 板创建/显示后调用：先按当前光标落一次状态，再挂 30ms 轮询 */
+function startBoardInteractiveWatch(): void {
+  boardIgnored = true
+  try {
+    boardWin?.setIgnoreMouseEvents(true, { forward: true })
+  } catch {
+    /* 忽略 */
+  }
+  if (boardWatchdog) return
+  boardWatchdog = setInterval(syncBoardInteractive, 30)
+}
+
+/** 显式进入/退出拖动保持态（部件与分区的 dragStart / dragEnd 调用） */
+export function setBoardDragging(on: boolean): void {
+  boardDragging = on
+  boardDragStartedAt = on ? Date.now() : 0
+  syncBoardInteractive()
+}
 
 function pushBoard(): void {
   if (!boardWin || boardWin.isDestroyed()) return
@@ -402,7 +469,7 @@ function createBoardWindow(): BrowserWindow {
   })
   boardWin = win
   win.webContents.setBackgroundThrottling(false)
-  // 默认整板穿透：只有指针落在卡片矩形上时渲染端才关掉
+  // 初始穿透；真正的可交互范围由 startBoardInteractiveWatch 按光标位置切换
   win.setIgnoreMouseEvents(true, { forward: true })
 
   win.webContents.on('console-message', (_e, level, message) => {
@@ -456,6 +523,7 @@ function createBoardWindow(): BrowserWindow {
     mountWidget(win)
     win.showInactive()
     win.webContents.invalidate()
+    startBoardInteractiveWatch()
   }
   win.on('ready-to-show', showMounted)
   const fallback = setTimeout(showMounted, 3000)
@@ -472,6 +540,7 @@ function ensureBoard(): BrowserWindow | null {
     if (!win.isVisible()) {
       mountWidget(win)
       win.showInactive()
+      startBoardInteractiveWatch()
     }
     return win
   }
@@ -646,7 +715,10 @@ export async function initWidgets(): Promise<void> {
       try {
         const hwnd = hwndOf(boardWin)
         const st = hwndState(hwnd)
-        const abnormal = st.iconic || !st.visible || st.cloaked > 0
+        // 「窗口可见但整层看不到」= 掉到桌面图标层后面了（Win+D / Explorer 重排 z 序）。
+        // 这种状态 visible/cloaked 都是正常的，只能按 z 序相对位置判断，否则就必须重启才恢复。
+        const sunk = st.iconic || !st.visible || st.cloaked > 0 ? false : isBehindDesktopIcons(hwnd)
+        const abnormal = st.iconic || !st.visible || st.cloaked > 0 || sunk
         if (abnormal || shellChanged) {
           clearCache()
           if (st.iconic) boardWin.restore()
@@ -913,6 +985,8 @@ export function dragStart(id: string): { x: number; y: number } | null {
     const c = configs.find((x) => x.id === id)
     if (c) {
       dragOrigins.set(id, { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 })
+      // 拖动期间板必须保持可交互：指针滑出卡片边缘时不能切成穿透，否则拖链中断
+      setBoardDragging(true)
       return { x: c.x ?? 0, y: c.y ?? 0 }
     }
   }
@@ -1002,6 +1076,8 @@ export function dragMove(id: string, x: number, y: number): void {
 export function dragEnd(id: string): void {
   const board = isBoardWidget(id) ? boardWin : null
   if (board && !board.isDestroyed()) {
+    // 松手即交还可交互判定权（落点解算不需要可交互，指针本身还在卡片附近）
+    setBoardDragging(false)
     const c = configs.find((it) => it.id === id)
     if (!c) return
     const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }

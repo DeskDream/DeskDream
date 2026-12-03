@@ -38,6 +38,8 @@
   addEventListener('resize', resize)
   resize()
   function frame(t) {
+    // 先把下一帧排上：任何一帧里抛错都不会让整段动画永久停住
+    requestAnimationFrame(frame)
     const dt = Math.min(50, t - last) / 16.7
     last = t
     const bg = ctx.createLinearGradient(0, 0, w, h)
@@ -63,7 +65,6 @@
       ctx.fill()
     }
     ctx.globalCompositeOperation = 'source-over'
-    requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
 </script>
