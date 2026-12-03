@@ -381,16 +381,18 @@ function leftButtonHeld(): boolean {
 
 /** 屏幕坐标是否落在板上任一卡片/分区矩形内 */
 function boardContains(x: number, y: number): boolean {
-  const hit = (r: { x?: number; y?: number; width?: number; height?: number }): boolean => {
-    const w = r.width ?? 0
-    const h = r.height ?? 0
-    return x >= (r.x ?? 0) && x < (r.x ?? 0) + w && y >= (r.y ?? 0) && y < (r.y ?? 0) + h
-  }
+  // 部件缺省 280×360、分区缺省 560×380（与各自模块的 fenceRect/dims 缺省一致）。
+  // 之前统一 `?? 0`：未缩放过的分区配置里没有 width/height，宽高算成 0，
+  // 命中判定永远失败 → 板永久穿透，分区完全无法交互（打包版首例实测）。
   for (const c of boardItems()) {
-    if (hit(c)) return true
+    const w = c.width ?? 280
+    const h = c.height ?? 360
+    if (x >= (c.x ?? 0) && x < (c.x ?? 0) + w && y >= (c.y ?? 0) && y < (c.y ?? 0) + h) return true
   }
   for (const f of boardFences()) {
-    if (hit(f)) return true
+    const w = f.width ?? 560
+    const h = f.height ?? 380
+    if (x >= (f.x ?? 0) && x < (f.x ?? 0) + w && y >= (f.y ?? 0) && y < (f.y ?? 0) + h) return true
   }
   return false
 }
@@ -410,8 +412,10 @@ function syncBoardInteractive(): void {
     try {
       const p = screen.getCursorScreenPoint()
       inside = boardContains(p.x, p.y)
-    } catch {
+    } catch (err) {
       inside = false
+      // 命中查询异常不应静默（会导致板永久穿透）
+      console.error('[widgets] boardContains failed:', err)
     }
   }
   if (!win.isVisible()) inside = false
@@ -420,8 +424,9 @@ function syncBoardInteractive(): void {
   boardIgnored = ignore
   try {
     win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined)
-  } catch {
-    /* 窗口正在销毁 */
+  } catch (err) {
+    // 状态已翻转但调用失败 = 永久穿透，必须暴露而不是静默吞掉
+    console.error('[widgets] setIgnoreMouseEvents failed:', err)
   }
 }
 

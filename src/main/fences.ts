@@ -165,8 +165,10 @@ export async function setVisible(id: string, visible: boolean): Promise<FenceCon
 }
 
 export async function addFence(): Promise<FenceConfig> {
-  // 新分区默认是空的（不预填桌面文件夹），位置安排在现有窗口之外的空白处
-  const cfg: FenceConfig = { id: newId(), folder: '', style: 'glass' }
+  // 新分区默认是空的（不预填桌面文件夹），位置安排在现有窗口之外的空白处。
+  // width/height 必须显式落盘：命中判定（boardContains）和占位判断都读配置，
+  // 缺省值没写进去的话新分区点不到（可交互面积 = 0）
+  const cfg: FenceConfig = { id: newId(), folder: '', style: 'glass', width: 560, height: 380 }
   const spot = findFreeSpot(cfg.width ?? 560, cfg.height ?? 380)
   cfg.x = spot.x
   cfg.y = spot.y
