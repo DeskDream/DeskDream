@@ -39,6 +39,8 @@ export function repairTransparentSurface(win: BrowserWindow | null | undefined):
 
 /** 每个窗口待执行的修复定时器（重复调度时先清掉旧的，避免堆积） */
 const pendingRepairs = new WeakMap<BrowserWindow, NodeJS.Timeout[]>()
+/** 已经挂过 closed 监听的窗口：重复挂会触发 MaxListenersExceededWarning */
+const closedHooked = new WeakSet<BrowserWindow>()
 
 /**
  * 分几次调度表面修复。
@@ -67,7 +69,10 @@ export function scheduleTransparentRepair(
       }, delay)
     )
   }
-  win.once('closed', () => {
-    timers.forEach((t) => clearTimeout(t))
-  })
+  if (!closedHooked.has(win)) {
+    closedHooked.add(win)
+    win.once('closed', () => {
+      pendingRepairs.get(win)?.forEach((t) => clearTimeout(t))
+    })
+  }
 }

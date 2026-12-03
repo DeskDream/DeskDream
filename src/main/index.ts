@@ -24,7 +24,7 @@ import {
   toggleIslandSummon
 } from './island'
 import { initHotkeys, hotkeyAccel } from './hotkeys'
-import { repairTransparentSurface, scheduleTransparentRepair } from './transparent-surface'
+import { repairTransparentSurface } from './transparent-surface'
 import {
   listPetModels,
   petModelUrl,
@@ -344,7 +344,60 @@ function positionDock(): void {
     return
   }
   win.setBounds(bounds)
-  repairTransparentSurface(win)
+}
+
+/**
+ * Dock 首次上屏。
+ *
+ * 冷启动时这块透明窗的合成表面一定先是白的：窗口显示那一刻，Chromium 提交的
+ * 还是初始底色；等页面画完变全透明后，合成器认为没有新内容可提交，白表面就
+ * 一直挂着（只有 hide 再 show 才会用当前透明帧重建，且隐藏要 ≥300ms）。
+ *
+ * 所以首次显示先把不透明度压到 0：白表面照样会建，但用户看不见。然后轮询采样，
+ * 一旦表面变透明就恢复 opacity 1；仍是白底就 hide→300ms→show 重建一次再试。
+ */
+function revealDock(attempt = 0): void {
+  const win = dockWindow
+  if (!win || win.isDestroyed() || suppressDesktopUI) return
+  if (attempt === 0) {
+    try {
+      win.setOpacity(0)
+    } catch {
+      /* 忽略 */
+    }
+    // showInactive：不抢焦点。Dock 在启动台之后创建，若用 show() 会把
+    // 刚演示弹出的启动台抢到 blur，启动台「闪现即消失」
+    win.showInactive()
+    // 初始整窗穿透；渲染端根据光标位置动态切换（胶囊上/下）
+    setOverlayIgnore('dock', true)
+  }
+  const probe = (): void => {
+    const w = dockWindow
+    if (!w || w.isDestroyed()) return
+    let white = false
+    try {
+      const hwnd = Number(w.getNativeWindowHandle().readBigUInt64LE(0))
+      white = dockSurfaceLooksWhite(w.getBounds(), hwnd)
+    } catch {
+      /* 句柄异常：当作正常，别把 Dock 永久藏起来 */
+    }
+    if (!white || attempt >= 8) {
+      try {
+        w.setOpacity(1)
+      } catch {
+        /* 忽略 */
+      }
+      return
+    }
+    w.hide()
+    console.log('[dock] 首屏表面发白，重建合成表面 x' + (attempt + 1))
+    setTimeout(() => {
+      if (!dockWindow || dockWindow.isDestroyed()) return
+      dockWindow.showInactive()
+      setTimeout(() => revealDock(attempt + 1), 160)
+    }, 320)
+  }
+  setTimeout(probe, attempt === 0 ? 400 : 160)
 }
 
 function createDockWindow(): void {
@@ -377,11 +430,7 @@ function createDockWindow(): void {
 
   dockWindow.on('ready-to-show', () => {
     if (suppressDesktopUI) return // 仅启动台模式下不显示，托盘恢复时再 show
-    // showInactive：不抢焦点。Dock 在启动台之后创建，若用 show() 会把
-    // 刚演示弹出的启动台抢到 blur，启动台「闪现即消失」
-    dockWindow?.showInactive()
-    // 初始整窗穿透；渲染端根据光标位置动态切换（胶囊上/下）
-    setOverlayIgnore('dock', true)
+    revealDock()
   })
   // 重新显示时再声明一次透明底：个别 Windows 合成路径下窗口恢复后会残留白底。
   // 隐藏期间攒下的尺寸也在这里补应用（隐藏态 setBounds 正是白底的触发路径）
@@ -394,11 +443,6 @@ function createDockWindow(): void {
       pendingDockBounds = null
       win.setBounds(pending)
     }
-    // 首次显示同样要修：实测「按最终尺寸新建」并不能保证透明表面正常，
-    // 冷启动时整条 Dock 直接白底（hide/show 一次即恢复），所以只要 show 就重建一次表面。
-    // 再按时间梯度补几次：show 早于首帧上屏，首帧绘制本身会把白表面建回来。
-    repairTransparentSurface(win)
-    scheduleTransparentRepair(win)
   })
   loadRenderer(dockWindow, { page: 'dock' })
 }
@@ -905,10 +949,7 @@ app.whenReady().then(async () => {
         dockHiddenSeen = true
         return
       }
-      if (dockHiddenSeen) {
-        dockHiddenSeen = false
-        repairTransparentSurface(win)
-      }
+      if (dockHiddenSeen) dockHiddenSeen = false
       // 隔一拍（约 2.4s）采样一次，避免频繁 GetPixel
       if (++tick % 2 !== 0) return
       if (!dockSurfaceLooksWhite(win.getBounds(), hwnd)) {
@@ -916,20 +957,17 @@ app.whenReady().then(async () => {
         return
       }
       whiteStreak++
-      if (whiteStreak === 1) {
-        repairTransparentSurface(win)
-        scheduleTransparentRepair(win, [420])
-      } else if (Date.now() - lastHardRebuild > 15000) {
+      if (Date.now() - lastHardRebuild > 12000) {
         lastHardRebuild = Date.now()
         whiteStreak = 0
         console.log('[dock] 表面残留白底，重建合成表面')
+        // 只做 hide→show：改尺寸那套抖动换不掉白表面，反而可能把它再建回来。
+        // 隐藏时长是关键，80ms 太短（DWM 还没释放旧表面，重显会复用同一块白表面）。
         win.hide()
         setTimeout(() => {
-          if (win.isDestroyed()) return
-          win.showInactive()
-          repairTransparentSurface(win)
-          scheduleTransparentRepair(win, [160, 520])
-        }, 80)
+          if (!dockWindow || dockWindow.isDestroyed()) return
+          dockWindow.showInactive()
+        }, 320)
       }
     } catch {
       /* 句柄失效：下一拍再看 */
@@ -1129,7 +1167,6 @@ app.whenReady().then(async () => {
       return
     }
     win.setBounds(restore)
-    repairTransparentSurface(win)
   }
   ipcMain.handle(IPC.dockExpandDrag, (_e, expand: boolean) => {
     if (!dockWindow || dockWindow.isDestroyed()) return
@@ -1140,7 +1177,6 @@ app.whenReady().then(async () => {
       const display = screen.getDisplayNearestPoint({ x: b.x + b.width / 2, y: b.y + b.height / 2 })
       const top = Math.max(display.workArea.y, b.y - 380)
       dockWindow.setBounds({ x: b.x, y: top, width: b.width, height: b.y + b.height - top })
-      repairTransparentSurface(dockWindow)
       if (dockDragTimer) clearTimeout(dockDragTimer)
       dockDragTimer = setTimeout(resetDockExpand, 12000)
     } else {

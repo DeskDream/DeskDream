@@ -88,12 +88,16 @@ export function dockSurfaceLooksWhite(
   const hdc = GetDC(0)
   if (!hdc) return false
   try {
+    let exposed = 0
     for (const y of ys) {
       for (const x of xs) {
-        if (!exposedToDesktop(x, y, dockHwnd)) return false
+        if (!exposedToDesktop(x, y, dockHwnd)) continue
+        exposed++
         if (!isWhite(hdc, x, y)) return false
       }
     }
+    // 采样点大多被应用窗口盖住时无法判断：别硬判白底，否则会把正常状态反复重建
+    if (exposed < 3) return false
     // 排除「壁纸本身就是白的」：窗口上方还有一点不是白，才说明白的是 Dock
     let darkAbove = 0
     for (const x of [bounds.x + 400, bounds.x + bounds.width - 400]) {
