@@ -1007,7 +1007,8 @@ export default function Settings(): React.JSX.Element {
                   <div className="settings-row" key={f.id}>
                     <div className="settings-row-info">
                       <div className="settings-row-name">
-                        {f.title ?? folderLabel(f.folder)}
+                        {/* 与分区卡同名兜底：未命名分区显示「新建分区」而不是空白行 */}
+                        {f.title || folderLabel(f.folder) || t('fence.untitled')}
                         {f.hidden ? t('fence.hiddenSuffix') : ''}
                       </div>
                       <div className="settings-row-desc">{f.folder}</div>
@@ -1032,7 +1033,13 @@ export default function Settings(): React.JSX.Element {
                       <button
                         className="settings-btn danger"
                         onClick={() => {
-                          if (window.confirm(t('fence.remove.confirm', { name: folderLabel(f.folder) }))) {
+                          if (
+                            window.confirm(
+                              t('fence.remove.confirm', {
+                                name: f.title || folderLabel(f.folder) || t('fence.untitled')
+                              })
+                            )
+                          ) {
                             void window.api.removeFence(f.id).then(refreshFences)
                           }
                         }}
