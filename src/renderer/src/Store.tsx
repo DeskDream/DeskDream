@@ -204,31 +204,38 @@ const TAB_META = {
 
 type StoreTab = keyof typeof TAB_META
 
-/** 壁纸格子的实时预览：web 用 iframe、视频用 video、静态用缩略图 */
+/**
+ * 壁纸格子的预览：默认只放一张静态缩略图，指针悬停时才真正跑动态内容。
+ * 之前 6 张动态壁纸同时挂 iframe 跑动画，等于 6 个渲染进程满负荷，
+ * 在集显/远程桌面下只有最先渲染的那张还在动，其余全部冻帧。
+ */
 function WallLivePreview({ wall }: { wall: WallpaperEntry }): React.JSX.Element {
-  if (wall.kind === 'web') {
-    return (
-      <iframe
-        className="wall-live"
-        src={wall.url}
-        title={wall.name}
-        loading="lazy"
-        tabIndex={-1}
-        aria-hidden
-      />
-    )
-  }
-  if (wall.kind === 'video') {
-    return <video className="wall-live" src={wall.url} muted loop autoPlay playsInline preload="metadata" />
-  }
+  const [live, setLive] = useState(false)
+  // 视频没有缩略图时用自带首帧兜底（preload=metadata 不会真的播放）
+  const still = wall.thumb ?? (wall.kind === 'static' ? wall.url : null)
   return (
-    <img
-      className="wall-live"
-      src={wall.thumb ?? wall.url}
-      alt=""
-      draggable={false}
-      loading="lazy"
-    />
+    <div
+      className="wall-stage"
+      onMouseEnter={() => setLive(true)}
+      onMouseLeave={() => setLive(false)}
+    >
+      {still && <img className="wall-live" src={still} alt="" draggable={false} loading="lazy" />}
+      {live && wall.kind === 'web' && (
+        <iframe
+          className="wall-live wall-motion"
+          src={wall.url}
+          title={wall.name}
+          tabIndex={-1}
+          aria-hidden
+        />
+      )}
+      {live && wall.kind === 'video' && (
+        <video className="wall-live wall-motion" src={wall.url} muted loop autoPlay playsInline />
+      )}
+      {!live && wall.kind === 'video' && !still && (
+        <video className="wall-live" src={wall.url} muted playsInline preload="metadata" />
+      )}
+    </div>
   )
 }
 

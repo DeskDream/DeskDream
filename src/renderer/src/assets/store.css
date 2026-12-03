@@ -999,6 +999,21 @@ html.store-page #root {
   pointer-events: none;
 }
 
+/* 悬停才跑动态内容：缩略图常驻，iframe/video 悬停时淡入盖上去 */
+.wall-stage {
+  position: absolute;
+  inset: 0;
+}
+
+.wall-motion {
+  animation: wall-motion-in 160ms ease;
+}
+
+@keyframes wall-motion-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .store-wall-kind {
   position: absolute;
   top: 8px;

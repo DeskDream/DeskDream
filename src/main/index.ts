@@ -367,20 +367,18 @@ function createDockWindow(): void {
   })
   // 重新显示时再声明一次透明底：个别 Windows 合成路径下窗口恢复后会残留白底。
   // 隐藏期间攒下的尺寸也在这里补应用（隐藏态 setBounds 正是白底的触发路径）
-  let dockShownOnce = false
   dockWindow.on('show', () => {
     const win = dockWindow
     if (!win || win.isDestroyed()) return
     win.setBackgroundColor('#00000000')
     const pending = pendingDockBounds
-    const hadPending = !!pending
     if (pending) {
       pendingDockBounds = null
       win.setBounds(pending)
     }
-    // 首次显示时窗口本来就是按目标尺寸新建的，不需要（也不该）抖动
-    if (hadPending || dockShownOnce) repairTransparentSurface(win)
-    dockShownOnce = true
+    // 首次显示同样要修：实测「按最终尺寸新建」并不能保证透明表面正常，
+    // 冷启动时整条 Dock 直接白底（hide/show 一次即恢复），所以只要 show 就重建一次表面。
+    repairTransparentSurface(win)
   })
   loadRenderer(dockWindow, { page: 'dock' })
 }
@@ -751,6 +749,12 @@ app.on('second-instance', (_e, argv) => {
   void handleDdAddArg(argv)
 })
 
+// 开发期调试口：DD_DEBUG_PORT=9222 时开放 CDP，可用外部脚本驱动界面 / 抓图 / 读控制台
+if (process.env.DD_DEBUG_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.DD_DEBUG_PORT)
+  app.commandLine.appendSwitch('remote-allow-origins', '*')
+}
+
 app.whenReady().then(async () => {
   if (shouldQuit) return
   // 开发模式下清掉 HTTP 缓存，避免窗口加载到上一次构建的旧 renderer 代码
@@ -840,7 +844,9 @@ app.whenReady().then(async () => {
   initHotkeys({
     launcher: toggleLauncher,
     'island-summon': toggleIslandSummon,
-    'island-lock': toggleIslandLocked
+    'island-lock': toggleIslandLocked,
+    // 跟随模式容易「关掉后找不到入口」：一键在立绘 / 跟随之间来回切
+    'pet-follow': () => setPetModeInternal(petMode === 'follow' ? 'desktop' : 'follow')
   })
 
   screen.on('display-metrics-changed', () => {
