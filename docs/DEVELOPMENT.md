@@ -133,12 +133,18 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 
 另外在 `assets/widget.css` 补样式。尺寸统一走 `shared/widgets.ts` 的 `WIDGETS` 与 `LAYOUTS`，不要在窗口创建处写死。
 
+**配色是部件的身份证**：小部件**不跟随**「设置 → 通用 → 外观」的主题换色。`widget.css` 末尾
+「v5 · 单部件独立配色」按 `widget--<type>` 给每种部件一整套材质与强调色（浅纸卡 / 暖便签 /
+石墨数据卡 / 彩卡），并统一收敛到 `--w-ink / --w-fill / --w-accent` 等语义令牌。新增部件时
+在这里加一块，定义自己的令牌与内层配色；不要复用别的部件的变量组，也不要去 `themes.css`
+挂主题类——那会让所有卡片被刷成同一个颜色。
+
 > 这 6 处是当前的结构债，后续会收敛为「一个 manifest + 一个组件」的插件协议，内置与第三方共用。新增时请保持 `type` 字符串稳定，方便未来迁移。
 
 ## 7. 主题与样式
 
 - 主题定义在 `src/renderer/src/theme.ts` 的 `THEMES`，通过 `localStorage('dd-theme')` 广播；
-- 一套主题要在 `themes.css`（启动台）、`fence.css`（分区）、`dock.css`（Dock）、`widget.css`（小部件）里分别写覆盖类，新增主题目前要改四个文件；
+- 一套主题要在 `themes.css`（启动台）、`fence.css`（分区）、`dock.css`（Dock）里分别写覆盖类；**小部件不参与主题换肤**（见第 6 节），新增主题不用改 `widget.css`；
 - 自定义主题额外用 `dd-theme-color` / `dd-theme-alpha`；
 - 透明窗口里 `pointer-events: none` 不等于系统级点击穿透，必须配合主进程 `setIgnoreMouseEvents`。
 

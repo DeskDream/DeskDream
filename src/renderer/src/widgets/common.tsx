@@ -53,8 +53,8 @@ export function Chrome({
 }): React.JSX.Element {
   const { size: widgetSize, layout: widgetLayout, type: widgetType } = useWidgetEnv()
   const { open: openMenu, node: menuNode } = useCtxMenu()
-  // 小部件外观与「通用 → 外观」解耦：不跟全局主题换色，固定用自身深色玻璃卡片，
-  // 深浅主题切换时对比度不会被带跑（分区/Dock/启动台仍跟随全局主题）。
+  // 小部件外观与「通用 → 外观」完全解耦：每种部件在 widget.css「v5 单部件独立配色」
+  // 里自带材质与强调色（纸卡 / 暖便签 / 石墨数据卡 / 彩卡），切主题不会把它们刷成一个色。
   // 当前配置（固定 / 实际尺寸）：右键菜单勾选态与操作结果都基于它
   const [cfg, setCfg] = useState<WidgetConfig | null>(null)
   const locked = cfg?.locked === true

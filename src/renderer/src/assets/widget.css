@@ -541,261 +541,6 @@
   background: rgba(148, 163, 184, 0.35);
 }
 
-/* ===== 皮肤变体：与桌面分区（fence.css）完全同款配色 =====
-   注意：小部件目前「不跟随」通用外观主题（卡片固定深色玻璃，见 widgets/common.tsx），
-   这些变体只在显式给小部件指定皮肤时才启用，留给后续「单部件配色」使用。 */
-
-/* 深色实底（霓虹主题映射） */
-.widget-skin-dark {
-  background: #17181f;
-  backdrop-filter: none;
-}
-
-.widget-skin-dark .widget-bar {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-/* 浅色（Fluent / 极简主题映射） */
-.widget-skin-light {
-  background: rgba(248, 250, 252, 0.94);
-  border-color: rgba(15, 23, 42, 0.1);
-}
-
-.widget-skin-light .widget-bar {
-  background: rgba(15, 23, 42, 0.04);
-  border-bottom-color: rgba(15, 23, 42, 0.08);
-}
-
-.widget-skin-light .widget-name {
-  color: #1e293b;
-}
-
-.widget-skin-light .widget-close {
-  color: rgba(30, 41, 59, 0.5);
-}
-
-.widget-skin-light .widget-close:hover {
-  background: rgba(15, 23, 42, 0.1);
-  color: #1e293b;
-}
-
-.widget-skin-light .widget-pin {
-  border-color: rgba(15, 23, 42, 0.16);
-  background: rgba(15, 23, 42, 0.05);
-  color: rgba(30, 41, 59, 0.6);
-}
-
-.widget-skin-light .widget-pin:hover {
-  background: rgba(15, 23, 42, 0.1);
-  color: #1e293b;
-}
-
-.widget-skin-light .widget-pin.on {
-  background: rgba(14, 165, 233, 0.16);
-  border-color: rgba(14, 165, 233, 0.5);
-  color: #0284c7;
-}
-
-.widget-skin-light .cal-nav-btn,
-.widget-skin-light .cal-today-btn {
-  border-color: rgba(15, 23, 42, 0.16);
-  background: rgba(15, 23, 42, 0.05);
-  color: rgba(30, 41, 59, 0.85);
-}
-
-.widget-skin-light .cal-nav-btn:hover,
-.widget-skin-light .cal-today-btn:hover {
-  background: rgba(15, 23, 42, 0.12);
-}
-
-.widget-skin-light .cal-week {
-  color: rgba(30, 41, 59, 0.45);
-}
-
-.widget-skin-light .cal-solar {
-  color: rgba(30, 41, 59, 0.85);
-}
-
-.widget-skin-light .cal-lunar {
-  color: rgba(30, 41, 59, 0.45);
-}
-
-.widget-skin-light .cal-day.festival .cal-lunar {
-  color: #e11d48;
-}
-
-.widget-skin-light .cal-detail {
-  border-top-color: rgba(15, 23, 42, 0.08);
-}
-
-.widget-skin-light .cal-detail-head {
-  color: #1e293b;
-}
-
-.widget-skin-light .cal-detail-lunar {
-  color: rgba(30, 41, 59, 0.5);
-}
-
-.widget-skin-light .cal-reminder-item {
-  background: rgba(15, 23, 42, 0.04);
-  color: rgba(30, 41, 59, 0.85);
-}
-
-.widget-skin-light .cal-reminder-del {
-  color: rgba(30, 41, 59, 0.4);
-}
-
-.widget-skin-light .cal-reminder-input,
-.widget-skin-light .cal-reminder-time {
-  border-color: rgba(15, 23, 42, 0.16);
-  background: rgba(15, 23, 42, 0.04);
-  color: rgba(30, 41, 59, 0.9);
-  color-scheme: light;
-}
-
-.widget-skin-light .cal-reminder-input::placeholder {
-  color: rgba(30, 41, 59, 0.35);
-}
-
-.widget-skin-light .cal-reminder-input:focus {
-  border-color: rgba(14, 165, 233, 0.6);
-}
-
-.widget-skin-light .memo-text {
-  color: rgba(30, 41, 59, 0.9);
-}
-
-.widget-skin-light .memo-text::placeholder {
-  color: rgba(30, 41, 59, 0.35);
-}
-
-.widget-skin-light .memo-foot {
-  color: rgba(30, 41, 59, 0.4);
-}
-
-.widget-skin-light .memo-loading {
-  color: rgba(30, 41, 59, 0.5);
-}
-
-/* 活力渐变（彩虹主题映射） */
-.widget-skin-vivid {
-  background: linear-gradient(135deg, rgba(236, 72, 153, 0.82), rgba(124, 58, 237, 0.82), rgba(59, 130, 246, 0.82));
-  border-color: rgba(255, 255, 255, 0.35);
-}
-
-.widget-skin-vivid .widget-bar {
-  background: rgba(255, 255, 255, 0.12);
-  border-bottom-color: rgba(255, 255, 255, 0.2);
-}
-
-.widget-skin-vivid .cal-day.today {
-  background: #fff;
-  color: #7c3aed;
-}
-
-/* 自定义主题（颜色/透明度由 CSS 变量下发，与分区 fence--custom 同源） */
-.widget-skin-custom {
-  background: rgba(var(--sk-rgb, 16, 18, 26), var(--sk-a, 0.86));
-  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.16);
-}
-
-.widget-skin-custom .widget-bar {
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.06);
-  border-bottom-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.1);
-}
-
-.widget-skin-custom .widget-name {
-  color: var(--sk-fg, #fff);
-}
-
-.widget-skin-custom .widget-close,
-.widget-skin-custom .widget-pin {
-  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.14);
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.06);
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.55);
-}
-
-.widget-skin-custom .widget-close:hover,
-.widget-skin-custom .widget-pin:hover {
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.14);
-  color: var(--sk-fg, #fff);
-}
-
-.widget-skin-custom .widget-pin.on {
-  background: rgba(14, 165, 233, 0.24);
-  border-color: rgba(56, 189, 239, 0.6);
-  color: #7dd3fc;
-}
-
-.widget-skin-custom .cal-nav-btn,
-.widget-skin-custom .cal-today-btn {
-  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.15);
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.06);
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.85);
-}
-
-.widget-skin-custom .cal-nav-btn:hover,
-.widget-skin-custom .cal-today-btn:hover {
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.14);
-}
-
-.widget-skin-custom .cal-week {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.45);
-}
-
-.widget-skin-custom .cal-solar {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.85);
-}
-
-.widget-skin-custom .cal-lunar {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.42);
-}
-
-.widget-skin-custom .cal-detail {
-  border-top-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.1);
-}
-
-.widget-skin-custom .cal-detail-head {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.9);
-}
-
-.widget-skin-custom .cal-detail-lunar {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.5);
-}
-
-.widget-skin-custom .cal-reminder-item {
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.05);
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.85);
-}
-
-.widget-skin-custom .cal-reminder-del {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.4);
-}
-
-.widget-skin-custom .cal-reminder-input,
-.widget-skin-custom .cal-reminder-time {
-  border-color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.14);
-  background: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.06);
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.9);
-}
-
-.widget-skin-custom .cal-reminder-input::placeholder {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.3);
-}
-
-.widget-skin-custom .memo-text {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.92);
-}
-
-.widget-skin-custom .memo-text::placeholder {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.35);
-}
-
-.widget-skin-custom .memo-foot,
-.widget-skin-custom .memo-loading {
-  color: rgba(var(--sk-fg-rgb, 255, 255, 255), 0.4);
-}
-
 /* ===== 右下角调节手柄：悬停显示，拖拽改窗口大小（transparent 窗口边缘拖拽不可靠） ===== */
 
 .widget-resize {
@@ -832,440 +577,6 @@
   border-right: 2.5px solid currentColor;
   border-bottom: 2.5px solid currentColor;
   border-radius: 1px;
-}
-
-/* ===== 主题专属配色（widget-th-{主题id}，覆盖在皮肤变体之上；与 fence-th-* 同源） ===== */
-
-/* 奶油晨光：暖奶油面板 + 焦糖棕文字（叠在 widget-skin-light 上） */
-.widget-th-fluent {
-  background: linear-gradient(160deg, rgba(253, 246, 236, 0.97), rgba(242, 220, 192, 0.97));
-  border-color: rgba(160, 110, 50, 0.28);
-}
-
-.widget-th-fluent .widget-bar {
-  background: rgba(160, 110, 50, 0.07);
-  border-bottom-color: rgba(160, 110, 50, 0.14);
-}
-
-.widget-th-fluent .widget-grip {
-  background: #c2711d;
-}
-
-.widget-th-fluent .widget-name {
-  color: #4a3421;
-}
-
-.widget-th-fluent .widget-close {
-  color: rgba(74, 52, 33, 0.5);
-}
-
-.widget-th-fluent .widget-close:hover {
-  background: rgba(160, 110, 50, 0.14);
-  color: #4a3421;
-}
-
-.widget-th-fluent .widget-pin {
-  border-color: rgba(160, 110, 50, 0.26);
-  background: rgba(160, 110, 50, 0.06);
-  color: rgba(74, 52, 33, 0.6);
-}
-
-.widget-th-fluent .widget-pin:hover {
-  background: rgba(160, 110, 50, 0.14);
-  color: #4a3421;
-}
-
-.widget-th-fluent .widget-pin.on {
-  background: rgba(194, 113, 29, 0.18);
-  border-color: rgba(194, 113, 29, 0.55);
-  color: #a85f12;
-}
-
-.widget-th-fluent .cal-nav-btn,
-.widget-th-fluent .cal-today-btn {
-  border-color: rgba(160, 110, 50, 0.24);
-  background: rgba(160, 110, 50, 0.06);
-  color: rgba(74, 52, 33, 0.85);
-}
-
-.widget-th-fluent .cal-nav-btn:hover,
-.widget-th-fluent .cal-today-btn:hover {
-  background: rgba(160, 110, 50, 0.14);
-}
-
-.widget-th-fluent .cal-week {
-  color: rgba(74, 52, 33, 0.45);
-}
-
-.widget-th-fluent .cal-solar {
-  color: rgba(74, 52, 33, 0.88);
-}
-
-.widget-th-fluent .cal-lunar {
-  color: rgba(74, 52, 33, 0.45);
-}
-
-.widget-th-fluent .cal-day.today {
-  background: #c2711d;
-}
-
-.widget-th-fluent .cal-day.selected {
-  outline-color: rgba(194, 113, 29, 0.75);
-}
-
-.widget-th-fluent .cal-detail {
-  border-top-color: rgba(160, 110, 50, 0.14);
-}
-
-.widget-th-fluent .cal-detail-head {
-  color: #4a3421;
-}
-
-.widget-th-fluent .cal-detail-lunar {
-  color: rgba(74, 52, 33, 0.5);
-}
-
-.widget-th-fluent .cal-reminder-item {
-  background: rgba(160, 110, 50, 0.06);
-  color: rgba(74, 52, 33, 0.85);
-}
-
-.widget-th-fluent .cal-reminder-del {
-  color: rgba(74, 52, 33, 0.4);
-}
-
-.widget-th-fluent .cal-reminder-input,
-.widget-th-fluent .cal-reminder-time {
-  border-color: rgba(160, 110, 50, 0.24);
-  background: rgba(160, 110, 50, 0.05);
-  color: rgba(74, 52, 33, 0.9);
-  color-scheme: light;
-}
-
-.widget-th-fluent .cal-reminder-input:focus {
-  border-color: rgba(194, 113, 29, 0.6);
-}
-
-.widget-th-fluent .cal-reminder-save {
-  border-color: rgba(194, 113, 29, 0.55);
-  background: rgba(194, 113, 29, 0.16);
-  color: #a85f12;
-}
-
-.widget-th-fluent .cal-reminder-save:not(:disabled):hover {
-  background: rgba(194, 113, 29, 0.3);
-}
-
-.widget-th-fluent .memo-text {
-  color: rgba(74, 52, 33, 0.9);
-}
-
-.widget-th-fluent .memo-text::placeholder {
-  color: rgba(74, 52, 33, 0.35);
-}
-
-.widget-th-fluent .memo-foot {
-  color: rgba(74, 52, 33, 0.4);
-}
-
-.widget-th-fluent .memo-loading {
-  color: rgba(74, 52, 33, 0.5);
-}
-
-.widget-th-fluent .widget-resize {
-  color: rgba(74, 52, 33, 0.7);
-}
-
-/* 极简单色：纸感灰、去彩色（叠在 widget-skin-light 上，强调色全部转黑灰） */
-.widget-th-mono {
-  background: rgba(247, 246, 243, 0.96);
-  border-color: rgba(26, 26, 24, 0.16);
-}
-
-.widget-th-mono .widget-bar {
-  background: rgba(26, 26, 24, 0.05);
-  border-bottom-color: rgba(26, 26, 24, 0.1);
-}
-
-.widget-th-mono .widget-grip {
-  background: #1a1a18;
-}
-
-.widget-th-mono .widget-name {
-  color: #1a1a18;
-}
-
-.widget-th-mono .widget-close {
-  color: rgba(26, 26, 24, 0.5);
-}
-
-.widget-th-mono .widget-close:hover {
-  background: rgba(26, 26, 24, 0.12);
-  color: #1a1a18;
-}
-
-.widget-th-mono .widget-pin {
-  border-color: rgba(26, 26, 24, 0.2);
-  background: rgba(26, 26, 24, 0.05);
-  color: rgba(26, 26, 24, 0.6);
-}
-
-.widget-th-mono .widget-pin:hover {
-  background: rgba(26, 26, 24, 0.12);
-  color: #1a1a18;
-}
-
-.widget-th-mono .widget-pin.on {
-  background: rgba(26, 26, 24, 0.14);
-  border-color: rgba(26, 26, 24, 0.55);
-  color: #1a1a18;
-}
-
-.widget-th-mono .cal-nav-btn,
-.widget-th-mono .cal-today-btn {
-  border-color: rgba(26, 26, 24, 0.2);
-  background: rgba(26, 26, 24, 0.05);
-  color: rgba(26, 26, 24, 0.85);
-}
-
-.widget-th-mono .cal-nav-btn:hover,
-.widget-th-mono .cal-today-btn:hover {
-  background: rgba(26, 26, 24, 0.12);
-}
-
-.widget-th-mono .cal-week {
-  color: rgba(26, 26, 24, 0.45);
-}
-
-.widget-th-mono .cal-solar {
-  color: rgba(26, 26, 24, 0.88);
-}
-
-.widget-th-mono .cal-lunar {
-  color: rgba(26, 26, 24, 0.45);
-}
-
-.widget-th-mono .cal-day.today {
-  background: #1a1a18;
-}
-
-.widget-th-mono .cal-day.selected {
-  outline-color: rgba(26, 26, 24, 0.75);
-}
-
-.widget-th-mono .cal-detail {
-  border-top-color: rgba(26, 26, 24, 0.1);
-}
-
-.widget-th-mono .cal-detail-head {
-  color: #1a1a18;
-}
-
-.widget-th-mono .cal-detail-lunar {
-  color: rgba(26, 26, 24, 0.5);
-}
-
-.widget-th-mono .cal-reminder-item {
-  background: rgba(26, 26, 24, 0.05);
-  color: rgba(26, 26, 24, 0.85);
-}
-
-.widget-th-mono .cal-reminder-del {
-  color: rgba(26, 26, 24, 0.4);
-}
-
-.widget-th-mono .cal-reminder-input,
-.widget-th-mono .cal-reminder-time {
-  border-color: rgba(26, 26, 24, 0.2);
-  background: rgba(26, 26, 24, 0.04);
-  color: rgba(26, 26, 24, 0.9);
-  color-scheme: light;
-}
-
-.widget-th-mono .cal-reminder-input:focus {
-  border-color: rgba(26, 26, 24, 0.6);
-}
-
-.widget-th-mono .cal-reminder-save {
-  border-color: rgba(26, 26, 24, 0.5);
-  background: rgba(26, 26, 24, 0.1);
-  color: #1a1a18;
-}
-
-.widget-th-mono .cal-reminder-save:not(:disabled):hover {
-  background: rgba(26, 26, 24, 0.22);
-}
-
-.widget-th-mono .memo-text {
-  color: rgba(26, 26, 24, 0.9);
-}
-
-.widget-th-mono .memo-text::placeholder {
-  color: rgba(26, 26, 24, 0.35);
-}
-
-.widget-th-mono .memo-foot {
-  color: rgba(26, 26, 24, 0.4);
-}
-
-.widget-th-mono .memo-loading {
-  color: rgba(26, 26, 24, 0.5);
-}
-
-.widget-th-mono .widget-resize {
-  color: rgba(26, 26, 24, 0.65);
-}
-
-/* 静谧紫夜：暗紫微光面板（叠在 widget-skin-dark 上） */
-.widget-th-neon {
-  background: #0d0a1c;
-  border-color: rgba(167, 139, 250, 0.28);
-}
-
-.widget-th-neon .widget-bar {
-  background: rgba(138, 92, 246, 0.08);
-  border-bottom-color: rgba(167, 139, 250, 0.16);
-}
-
-.widget-th-neon .widget-grip {
-  background: #a78bfa;
-  box-shadow: 0 0 8px rgba(138, 92, 246, 0.7);
-}
-
-.widget-th-neon .widget-name {
-  color: rgba(226, 218, 245, 0.9);
-}
-
-.widget-th-neon .widget-close {
-  color: rgba(167, 139, 250, 0.55);
-}
-
-.widget-th-neon .widget-close:hover {
-  background: rgba(138, 92, 246, 0.16);
-  color: #e2daf5;
-}
-
-.widget-th-neon .widget-pin {
-  border-color: rgba(167, 139, 250, 0.3);
-  background: rgba(138, 92, 246, 0.1);
-  color: rgba(196, 181, 253, 0.7);
-}
-
-.widget-th-neon .widget-pin:hover {
-  background: rgba(138, 92, 246, 0.2);
-  color: #e2daf5;
-}
-
-.widget-th-neon .widget-pin.on {
-  background: rgba(138, 92, 246, 0.3);
-  border-color: rgba(167, 139, 250, 0.7);
-  color: #c4b5fd;
-}
-
-.widget-th-neon .cal-nav-btn,
-.widget-th-neon .cal-today-btn {
-  border-color: rgba(167, 139, 250, 0.3);
-  background: rgba(138, 92, 246, 0.1);
-  color: rgba(226, 218, 245, 0.85);
-}
-
-.widget-th-neon .cal-nav-btn:hover,
-.widget-th-neon .cal-today-btn:hover {
-  background: rgba(138, 92, 246, 0.2);
-}
-
-.widget-th-neon .cal-week {
-  color: rgba(167, 139, 250, 0.5);
-}
-
-.widget-th-neon .cal-solar {
-  color: rgba(226, 218, 245, 0.88);
-}
-
-.widget-th-neon .cal-lunar {
-  color: rgba(167, 139, 250, 0.55);
-}
-
-.widget-th-neon .cal-day.today {
-  background: #a78bfa;
-}
-
-.widget-th-neon .cal-day.today .cal-solar {
-  color: #1a1030;
-}
-
-.widget-th-neon .cal-day.today .cal-lunar {
-  color: rgba(26, 16, 48, 0.75);
-}
-
-.widget-th-neon .cal-day.selected {
-  outline-color: rgba(167, 139, 250, 0.75);
-}
-
-.widget-th-neon .cal-detail {
-  border-top-color: rgba(167, 139, 250, 0.14);
-}
-
-.widget-th-neon .cal-detail-head {
-  color: rgba(226, 218, 245, 0.9);
-}
-
-.widget-th-neon .cal-detail-lunar {
-  color: rgba(167, 139, 250, 0.55);
-}
-
-.widget-th-neon .cal-reminder-item {
-  background: rgba(138, 92, 246, 0.08);
-  color: rgba(226, 218, 245, 0.85);
-}
-
-.widget-th-neon .cal-reminder-del {
-  color: rgba(167, 139, 250, 0.5);
-}
-
-.widget-th-neon .cal-reminder-input,
-.widget-th-neon .cal-reminder-time {
-  border-color: rgba(167, 139, 250, 0.28);
-  background: rgba(138, 92, 246, 0.08);
-  color: rgba(226, 218, 245, 0.9);
-}
-
-.widget-th-neon .cal-reminder-input::placeholder {
-  color: rgba(167, 139, 250, 0.4);
-}
-
-.widget-th-neon .cal-reminder-input:focus {
-  border-color: rgba(167, 139, 250, 0.6);
-}
-
-.widget-th-neon .cal-reminder-save {
-  border-color: rgba(167, 139, 250, 0.55);
-  background: rgba(138, 92, 246, 0.22);
-  color: #c4b5fd;
-}
-
-.widget-th-neon .cal-reminder-save:not(:disabled):hover {
-  background: rgba(138, 92, 246, 0.4);
-}
-
-.widget-th-neon .memo-text {
-  color: rgba(226, 218, 245, 0.9);
-}
-
-.widget-th-neon .memo-text::placeholder {
-  color: rgba(167, 139, 250, 0.4);
-}
-
-.widget-th-neon .memo-foot {
-  color: rgba(167, 139, 250, 0.45);
-}
-
-.widget-th-neon .memo-loading {
-  color: rgba(167, 139, 250, 0.55);
-}
-
-.widget-th-neon .widget-resize {
-  color: rgba(196, 181, 253, 0.7);
 }
 
 /* ===== 天气 ===== */
@@ -1548,70 +859,14 @@
   color: rgba(255, 255, 255, 0.9);
 }
 
-.widget-skin-light .wx-loc-btn,
-.widget-th-fluent .wx-loc-btn,
-.widget-th-mono .wx-loc-btn {
-  color: rgba(45, 40, 32, 0.6);
-}
 
-/* 浅色主题适配（奶油晨光 / 极简配色 / light 皮肤共用） */
-.widget-skin-light .wx,
-.widget-th-fluent .wx,
-.widget-th-mono .wx {
-  color: rgba(45, 40, 32, 0.92);
-}
 
-.widget-skin-light .wx-btn,
-.widget-th-fluent .wx-btn,
-.widget-th-mono .wx-btn,
-.widget-skin-light .wx-search-go,
-.widget-th-fluent .wx-search-go,
-.widget-th-mono .wx-search-go {
-  border-color: rgba(60, 50, 35, 0.22);
-  background: rgba(60, 50, 35, 0.06);
-}
 
-.widget-skin-light .wx-btn:hover,
-.widget-th-fluent .wx-btn:hover,
-.widget-th-mono .wx-btn:hover,
-.widget-skin-light .wx-search-go:hover,
-.widget-th-fluent .wx-search-go:hover,
-.widget-th-mono .wx-search-go:hover {
-  background: rgba(60, 50, 35, 0.14);
-}
 
-.widget-skin-light .wx-search-input,
-.widget-th-fluent .wx-search-input,
-.widget-th-mono .wx-search-input {
-  border-color: rgba(60, 50, 35, 0.24);
-  background: rgba(255, 255, 255, 0.5);
-  color: rgba(45, 40, 32, 0.92);
-  color-scheme: light;
-}
 
-.widget-skin-light .wx-search-item,
-.widget-th-fluent .wx-search-item,
-.widget-th-mono .wx-search-item {
-  color: rgba(45, 40, 32, 0.85);
-}
 
-.widget-skin-light .wx-search-item:hover,
-.widget-th-fluent .wx-search-item:hover,
-.widget-th-mono .wx-search-item:hover {
-  background: rgba(60, 50, 35, 0.1);
-}
 
-.widget-skin-light .wx-fc,
-.widget-th-fluent .wx-fc,
-.widget-th-mono .wx-fc {
-  border-top-color: rgba(60, 50, 35, 0.14);
-}
 
-.widget-skin-light .wx-meta .wx-stale,
-.widget-th-fluent .wx-meta .wx-stale,
-.widget-th-mono .wx-meta .wx-stale {
-  color: rgba(194, 88, 20, 0.95);
-}
 
 /* ===== 系统监控 ===== */
 
@@ -1818,136 +1073,15 @@
   border-color: rgba(56, 189, 239, 0.6);
 }
 
-/* 浅色主题适配（监控 + 倒计时） */
-.widget-skin-light .mon,
-.widget-th-fluent .mon,
-.widget-th-mono .mon,
-.widget-skin-light .cd,
-.widget-th-fluent .cd,
-.widget-th-mono .cd {
-  color: rgba(45, 40, 32, 0.92);
-}
 
-.widget-skin-light .mon-bar,
-.widget-th-fluent .mon-bar,
-.widget-th-mono .mon-bar {
-  background: rgba(60, 50, 35, 0.12);
-}
 
-.widget-skin-light .mon-spark i,
-.widget-th-fluent .mon-spark i,
-.widget-th-mono .mon-spark i {
-  background: linear-gradient(to top, rgba(56, 189, 239, 0.25), rgba(14, 116, 144, 0.8));
-}
 
-.widget-skin-light .cd-btn,
-.widget-th-fluent .cd-btn,
-.widget-th-mono .cd-btn {
-  border-color: rgba(60, 50, 35, 0.22);
-  background: rgba(60, 50, 35, 0.06);
-  color: rgba(45, 40, 32, 0.85);
-}
 
-.widget-skin-light .cd-btn:hover,
-.widget-th-fluent .cd-btn:hover,
-.widget-th-mono .cd-btn:hover {
-  background: rgba(60, 50, 35, 0.14);
-}
 
-.widget-skin-light .cd-btn.primary,
-.widget-th-fluent .cd-btn.primary,
-.widget-th-mono .cd-btn.primary {
-  background: rgba(14, 116, 144, 0.12);
-  border-color: rgba(14, 116, 144, 0.45);
-  color: #0e7490;
-}
 
-.widget-skin-light .cd-btn.primary:hover,
-.widget-th-fluent .cd-btn.primary:hover,
-.widget-th-mono .cd-btn.primary:hover {
-  background: rgba(14, 116, 144, 0.22);
-}
 
-.widget-skin-light .cd-btn.danger,
-.widget-th-fluent .cd-btn.danger,
-.widget-th-mono .cd-btn.danger {
-  color: rgba(194, 60, 60, 0.9);
-  border-color: rgba(194, 60, 60, 0.35);
-}
 
-.widget-skin-light .cd-input,
-.widget-th-fluent .cd-input,
-.widget-th-mono .cd-input {
-  border-color: rgba(60, 50, 35, 0.24);
-  background: rgba(255, 255, 255, 0.5);
-  color: rgba(45, 40, 32, 0.92);
-  color-scheme: light;
-}
 
-.widget-skin-light .cd-days,
-.widget-th-fluent .cd-days,
-.widget-th-mono .cd-days {
-  color: #0e7490;
-}
-
-/* ===== 彩虹活力主题（widget-th-vivid）：白字配色微调，面板渐变由 widget-skin-vivid 提供 ===== */
-
-.widget-th-vivid .widget-bar {
-  background: rgba(255, 255, 255, 0.12);
-  border-bottom-color: rgba(255, 255, 255, 0.2);
-}
-
-.widget-th-vivid .widget-title {
-  color: #fff;
-}
-
-.widget-th-vivid .widget-btn {
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.widget-th-vivid .widget-btn:hover {
-  color: #fff;
-}
-
-.widget-th-vivid .cal-day {
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.widget-th-vivid .cal-day.today {
-  background: #fff;
-  color: #7c3aed;
-}
-
-.widget-th-vivid .cal-day.dim {
-  color: rgba(255, 255, 255, 0.3);
-}
-
-.widget-th-vivid .memo-item,
-.widget-th-vivid .cd-box {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.18);
-}
-
-.widget-th-vivid .wx-temp,
-.widget-th-vivid .wx-city,
-.widget-th-vivid .mon-val,
-.widget-th-vivid .cd-num {
-  color: #fff;
-}
-
-.widget-th-vivid .wx-desc,
-.widget-th-vivid .mon-label,
-.widget-th-vivid .cd-label {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.widget-th-vivid .mon-bar {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-.widget-th-vivid .mon-bar i {
-  background: linear-gradient(90deg, #ffb86b, #ff5f9e, #38bdf8);
-}
 
 /* ===== 音频频谱 ===== */
 .spec {
@@ -2348,345 +1482,68 @@
   background: rgba(127, 127, 127, 0.18);
 }
 
-/* ===== 默认主题（暗夜磨砂）下的按部件材质 =====
-   参考 iOS 小组件：材质跟着内容属性走，深浅纸卡/彩色卡与深色数据卡混排，
-   在壁纸上层次分明。只在 glass 皮肤生效——用户切换到其他主题时保持统一换肤。 */
 
-/* —— 纸卡：日历 / 待办 / 监控 / 剪贴板 —— */
-.widget-skin-glass.widget--calendar,
-.widget-skin-glass.widget--todo,
-.widget-skin-glass.widget--monitor,
-.widget-skin-glass.widget--clipboard {
-  background: linear-gradient(168deg, rgba(253, 254, 255, 0.97), rgba(238, 243, 251, 0.95));
-  border-color: rgba(15, 23, 42, 0.12);
-  color: #1e293b;
-}
 
-/* 浅底卡片悬停条：换浅色 scrim，避免顶部一条黑 */
-.widget-skin-glass.widget--calendar:hover .widget-bar,
-.widget-skin-glass.widget--todo:hover .widget-bar,
-.widget-skin-glass.widget--monitor:hover .widget-bar,
-.widget-skin-glass.widget--clipboard:hover .widget-bar,
-.widget-skin-glass.widget--memo:hover .widget-bar,
-.widget-skin-glass.widget--notifications:hover .widget-bar {
-  background: linear-gradient(180deg, rgba(15, 23, 42, 0.1), rgba(15, 23, 42, 0));
-}
 
-.widget-skin-glass.widget--calendar .widget-name,
-.widget-skin-glass.widget--todo .widget-name,
-.widget-skin-glass.widget--monitor .widget-name,
-.widget-skin-glass.widget--clipboard .widget-name {
-  color: #1e293b;
-}
 
-.widget-skin-glass.widget--calendar .widget-close,
-.widget-skin-glass.widget--todo .widget-close,
-.widget-skin-glass.widget--monitor .widget-close,
-.widget-skin-glass.widget--clipboard .widget-close,
-.widget-skin-glass.widget--memo .widget-close,
-.widget-skin-glass.widget--notifications .widget-close {
-  color: rgba(30, 41, 59, 0.5);
-}
 
-.widget-skin-glass.widget--calendar .widget-close:hover,
-.widget-skin-glass.widget--todo .widget-close:hover,
-.widget-skin-glass.widget--monitor .widget-close:hover,
-.widget-skin-glass.widget--clipboard .widget-close:hover,
-.widget-skin-glass.widget--memo .widget-close:hover,
-.widget-skin-glass.widget--notifications .widget-close:hover {
-  background: rgba(15, 23, 42, 0.1);
-  color: #1e293b;
-}
 
-.widget-skin-glass.widget--calendar .widget-pin,
-.widget-skin-glass.widget--todo .widget-pin,
-.widget-skin-glass.widget--monitor .widget-pin,
-.widget-skin-glass.widget--clipboard .widget-pin,
-.widget-skin-glass.widget--memo .widget-pin,
-.widget-skin-glass.widget--notifications .widget-pin {
-  border-color: transparent;
-  background: rgba(15, 23, 42, 0.05);
-  color: rgba(30, 41, 59, 0.6);
-}
 
-.widget-skin-glass.widget--calendar .widget-pin:hover,
-.widget-skin-glass.widget--todo .widget-pin:hover,
-.widget-skin-glass.widget--monitor .widget-pin:hover,
-.widget-skin-glass.widget--clipboard .widget-pin:hover,
-.widget-skin-glass.widget--memo .widget-pin:hover,
-.widget-skin-glass.widget--notifications .widget-pin:hover {
-  background: rgba(15, 23, 42, 0.12);
-  color: #1e293b;
-}
 
-.widget-skin-glass.widget--calendar .widget-pin.on,
-.widget-skin-glass.widget--todo .widget-pin.on,
-.widget-skin-glass.widget--monitor .widget-pin.on,
-.widget-skin-glass.widget--clipboard .widget-pin.on,
-.widget-skin-glass.widget--memo .widget-pin.on,
-.widget-skin-glass.widget--notifications .widget-pin.on {
-  background: rgba(14, 165, 233, 0.16);
-  border-color: transparent;
-  color: #0284c7;
-}
 
-/* 日历内部：深色字（与 widget-skin-light 同款覆盖，作用域改到白纸卡） */
-.widget-skin-glass.widget--calendar .cal-nav-btn,
-.widget-skin-glass.widget--calendar .cal-today-btn {
-  border-color: transparent;
-  background: rgba(15, 23, 42, 0.06);
-  color: rgba(30, 41, 59, 0.85);
-}
 
-.widget-skin-glass.widget--calendar .cal-nav-btn:hover,
-.widget-skin-glass.widget--calendar .cal-today-btn:hover {
-  background: rgba(15, 23, 42, 0.11);
-}
 
-.widget-skin-glass.widget--calendar .cal-week {
-  color: rgba(30, 41, 59, 0.45);
-}
 
-.widget-skin-glass.widget--calendar .cal-solar {
-  color: rgba(30, 41, 59, 0.85);
-}
 
-.widget-skin-glass.widget--calendar .cal-lunar {
-  color: rgba(30, 41, 59, 0.45);
-}
 
-.widget-skin-glass.widget--calendar .cal-day.festival .cal-lunar {
-  color: #e11d48;
-}
 
-/* 今天（蓝底）/选中日必须压过上面的浅色覆盖，保持白字 */
-.widget-skin-glass.widget--calendar .cal-day.today .cal-solar {
-  color: #fff;
-  font-weight: 600;
-}
 
-.widget-skin-glass.widget--calendar .cal-day.today .cal-lunar {
-  color: rgba(255, 255, 255, 0.85);
-}
 
-.widget-skin-glass.widget--calendar .cal-day.festival.today .cal-lunar {
-  color: #fff;
-}
 
-.widget-skin-glass.widget--calendar .cal-detail {
-  border-top-color: rgba(15, 23, 42, 0.08);
-}
 
-.widget-skin-glass.widget--calendar .cal-detail-head {
-  color: #1e293b;
-}
 
-.widget-skin-glass.widget--calendar .cal-detail-lunar {
-  color: rgba(30, 41, 59, 0.5);
-}
 
-.widget-skin-glass.widget--calendar .cal-reminder-item {
-  background: rgba(15, 23, 42, 0.04);
-  color: rgba(30, 41, 59, 0.85);
-}
 
-.widget-skin-glass.widget--calendar .cal-reminder-del {
-  color: rgba(30, 41, 59, 0.4);
-}
 
-.widget-skin-glass.widget--calendar .cal-reminder-input,
-.widget-skin-glass.widget--calendar .cal-reminder-time {
-  border-color: rgba(15, 23, 42, 0.16);
-  background: rgba(15, 23, 42, 0.04);
-  color: rgba(30, 41, 59, 0.9);
-  color-scheme: light;
-}
 
-.widget-skin-glass.widget--calendar .cal-reminder-input::placeholder {
-  color: rgba(30, 41, 59, 0.35);
-}
 
-.widget-skin-glass.widget--calendar .cal-reminder-input:focus {
-  border-color: rgba(14, 165, 233, 0.6);
-}
 
-/* 待办内部：白卡深色元素 */
-.widget-skin-glass.widget--todo .todo-input,
-.widget-skin-glass.widget--todo .todo-date {
-  border-color: rgba(15, 23, 42, 0.18);
-}
 
-.widget-skin-glass.widget--todo .todo-date {
-  color-scheme: light;
-}
 
-.widget-skin-glass.widget--todo .todo-item {
-  background: rgba(15, 23, 42, 0.05);
-}
 
-.widget-skin-glass.widget--todo .todo-check {
-  border-color: rgba(15, 23, 42, 0.35);
-}
 
-/* 监控内部：白卡深色元素 */
-.widget-skin-glass.widget--monitor .mon {
-  color: #1e293b;
-}
 
-.widget-skin-glass.widget--monitor .mon-bar {
-  background: rgba(15, 23, 42, 0.1);
-}
 
-.widget-skin-glass.widget--monitor .mon-spark i {
-  background: linear-gradient(to top, rgba(56, 189, 239, 0.35), rgba(14, 116, 144, 0.85));
-}
 
-/* 剪贴板内部：白卡深色元素 */
-.widget-skin-glass.widget--clipboard .clip-clear {
-  border-color: rgba(15, 23, 42, 0.18);
-}
 
-.widget-skin-glass.widget--clipboard .clip-item {
-  background: rgba(15, 23, 42, 0.05);
-}
 
-.widget-skin-glass.widget--clipboard .clip-item:hover {
-  background: rgba(14, 165, 233, 0.12);
-}
 
-/* —— 暖便签：备忘录 —— */
-.widget-skin-glass.widget--memo {
-  background: linear-gradient(170deg, rgba(253, 249, 240, 0.97), rgba(248, 239, 224, 0.95));
-  border-color: rgba(92, 72, 46, 0.16);
-  color: #4a4032;
-}
 
-.widget-skin-glass.widget--memo .widget-name {
-  color: #4a4032;
-}
 
-.widget-skin-glass.widget--memo .widget-close {
-  color: rgba(74, 64, 50, 0.5);
-}
 
-.widget-skin-glass.widget--memo .widget-close:hover {
-  background: rgba(92, 72, 46, 0.12);
-  color: #3d362a;
-}
 
-.widget-skin-glass.widget--memo .widget-pin {
-  border-color: rgba(92, 72, 46, 0.2);
-  background: rgba(92, 72, 46, 0.06);
-  color: rgba(74, 64, 50, 0.6);
-}
 
-.widget-skin-glass.widget--memo .widget-pin:hover {
-  background: rgba(92, 72, 46, 0.14);
-  color: #3d362a;
-}
 
-.widget-skin-glass.widget--memo .memo-text {
-  color: #3d362a;
-}
 
-.widget-skin-glass.widget--memo .memo-text::placeholder {
-  color: rgba(61, 54, 42, 0.38);
-}
 
-.widget-skin-glass.widget--memo .memo-foot {
-  color: rgba(74, 64, 50, 0.45);
-}
 
-.widget-skin-glass.widget--memo .memo-loading {
-  color: rgba(74, 64, 50, 0.5);
-}
 
-/* —— 天空卡：天气 —— */
-.widget-skin-glass.widget--weather {
-  background: linear-gradient(165deg, #2b63d9, #3f86f2 48%, #66b8f7);
-  border-color: rgba(255, 255, 255, 0.3);
-}
 
-.widget-skin-glass.widget--weather .widget-name {
-  color: #fff;
-}
 
-/* —— 紫霞卡：倒计时 —— */
-.widget-skin-glass.widget--countdown {
-  background: linear-gradient(170deg, #5b21b6, #7c3aed 55%, #a78bfa);
-  border-color: rgba(255, 255, 255, 0.28);
-}
 
-.widget-skin-glass.widget--countdown .cd-days {
-  color: #fff;
-}
 
-.widget-skin-glass.widget--countdown .cd-days.past {
-  color: rgba(237, 233, 254, 0.6);
-}
 
-.widget-skin-glass.widget--countdown .cd-btn.primary {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.45);
-  color: #fff;
-}
 
-.widget-skin-glass.widget--countdown .cd-btn.primary:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
 
-.widget-skin-glass.widget--countdown .cd-input:focus {
-  border-color: rgba(255, 255, 255, 0.6);
-}
 
-/* —— 声波卡：频谱（深夜紫，衬托紫→蓝音柱） —— */
-.widget-skin-glass.widget--spectrum {
-  background: linear-gradient(165deg, #181b3d 0%, #2a2160 55%, #491d8f 100%);
-  border-color: rgba(167, 139, 250, 0.32);
-}
 
-.widget-skin-glass.widget--spectrum .widget-name {
-  color: #fff;
-}
 
-/* —— 雾紫卡：通知中心 —— */
-.widget-skin-glass.widget--notifications {
-  background: linear-gradient(168deg, rgba(247, 246, 255, 0.96), rgba(232, 230, 249, 0.94));
-  border-color: rgba(67, 56, 202, 0.16);
-  color: #383360;
-}
 
-.widget-skin-glass.widget--notifications .widget-name {
-  color: #383360;
-}
 
-.widget-skin-glass.widget--notifications .widget-close {
-  color: rgba(56, 51, 96, 0.5);
-}
 
-.widget-skin-glass.widget--notifications .widget-close:hover {
-  background: rgba(67, 56, 202, 0.1);
-  color: #312e5e;
-}
 
-.widget-skin-glass.widget--notifications .widget-pin {
-  border-color: rgba(67, 56, 202, 0.2);
-  background: rgba(67, 56, 202, 0.06);
-  color: rgba(56, 51, 96, 0.6);
-}
 
-.widget-skin-glass.widget--notifications .widget-pin:hover {
-  background: rgba(67, 56, 202, 0.14);
-  color: #312e5e;
-}
 
-.widget-skin-glass.widget--notifications .clip-item {
-  background: rgba(67, 56, 202, 0.06);
-}
-
-.widget-skin-glass.widget--notifications .clip-item:hover {
-  background: rgba(67, 56, 202, 0.12);
-}
 
 /* —— 空状态：柔和大图标（摘要行太长时用 flex 列排） —— */
 .todo-empty,
@@ -2710,14 +1567,6 @@
   margin-bottom: 6px;
 }
 
-/* 白卡上的缩放手柄用深色，避免白色看不见 */
-.widget-skin-glass.widget--calendar .widget-resize,
-.widget-skin-glass.widget--todo .widget-resize,
-.widget-skin-glass.widget--monitor .widget-resize,
-.widget-skin-glass.widget--clipboard .widget-resize,
-.widget-skin-glass.widget--notifications .widget-resize {
-  color: rgba(30, 41, 59, 0.55);
-}
 
 /* ==========================================================================
    图块外壳 v3：卡下名称标签 + 悬停 chrome 浮层（对标 itab.link 新标签页）
@@ -3122,15 +1971,6 @@
   padding: 12px;
 }
 
-/* ==========================================================================
-   v4 内容层：iOS 小组件式排版层级（eyebrow / hero / caption）
-   目标：焦点信息一眼可读、纵向撑满卡片、空态不再像半成品
-   ========================================================================== */
-
-/* 玻璃皮肤下各卡均为不透明材质，关掉整窗 backdrop-filter，省掉 9 个透明窗的实时模糊 */
-.widget-skin-glass {
-  backdrop-filter: none;
-}
 
 /* 操作条移到卡下 22px 名称条：不再遮挡卡内右上角的控件 */
 .w-frame .widget-bar {
@@ -3281,11 +2121,6 @@
   box-shadow: 0 16px 32px -12px rgba(2, 6, 23, 0.5);
   z-index: 12;
   flex-shrink: 0;
-}
-.widget-skin-glass .cal-detail,
-.widget-skin-light .cal-detail {
-  background: rgba(255, 255, 255, 0.98);
-  color: #1e293b;
 }
 .cal-detail-close {
   position: absolute;
@@ -3541,12 +2376,6 @@
   margin-bottom: 2px;
 }
 
-/* 浅色皮肤下倒计时按钮沿用深色文字 */
-.widget-skin-light .cd .cd-ops .cd-btn {
-  background: rgba(15, 23, 42, 0.06);
-  border-color: rgba(15, 23, 42, 0.16);
-  color: rgba(30, 41, 59, 0.85);
-}
 
 /* ================= 待办 ================= */
 .todo {
@@ -3974,16 +2803,6 @@
   margin-bottom: auto;
 }
 
-/* 彩色卡上的空态文字/按钮提高对比 */
-.widget-skin-glass.widget--countdown .mini-empty-btn {
-  background: rgba(255, 255, 255, 0.22);
-}
-.widget-skin-glass.widget--countdown .mini-empty-btn:hover {
-  background: rgba(255, 255, 255, 0.32);
-}
-.widget-skin-glass.widget--spectrum .mini-empty-text {
-  opacity: 0.72;
-}
 
 /* ---------- v5.2 名称条/操作条严格落在 16px 行距内，不压下一排卡片 ---------- */
 .w-frame .w-label {
@@ -4120,20 +2939,6 @@
   --sw-blur: blur(6px);
 }
 
-/* 深色皮肤：同构深色磨砂 */
-.widget-skin-glass .searchw,
-.widget-skin-dark .searchw,
-.widget-skin-vivid .searchw,
-.widget-skin-custom .searchw {
-  --sw-bg: rgba(22, 24, 32, 0.5);
-  --sw-border: rgba(255, 255, 255, 0.16);
-  --sw-text: rgba(255, 255, 255, 0.92);
-  --sw-ph: rgba(255, 255, 255, 0.42);
-  --sw-ico: rgba(255, 255, 255, 0.6);
-  --sw-ico-hover-bg: rgba(255, 255, 255, 0.1);
-  --sw-hover: rgba(255, 255, 255, 0.14);
-  --sw-sug: rgba(22, 24, 32, 0.5);
-}
 
 .search-bar {
   flex-shrink: 0;
@@ -4155,12 +2960,6 @@
   border-color: rgba(0, 0, 0, 0.24);
 }
 
-.widget-skin-glass .search-bar:focus-within,
-.widget-skin-dark .search-bar:focus-within,
-.widget-skin-vivid .search-bar:focus-within,
-.widget-skin-custom .search-bar:focus-within {
-  border-color: rgba(255, 255, 255, 0.28);
-}
 
 /* 左：引擎切换（iTab 为纯 chevron 按钮） */
 /* 左：引擎切换（iTab 同款：当前引擎徽标 + chevron，点开选择菜单） */
@@ -4396,4 +3195,494 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+   v5 · 单部件独立配色（iTab 式「每个部件都是独立设计」）
+   —— 小部件永不跟随「设置 → 通用 → 外观」的主题色。
+   —— 每种部件自带材质、墨色与强调色：浅纸卡（日历/待办/剪贴板/通知）、
+      暖便签（备忘录）、石墨数据卡（监控）、彩卡（天气/倒计时/频谱）。
+   —— 同一套 22px 圆角 + 发丝边 + 顶部内高光，保证「同一族作品」的气质。
+   ========================================================================== */
+
+/* 语义令牌：默认值＝深色卡；各 type 块覆盖成自己的配色 */
+.widget {
+  --w-ink: rgba(255, 255, 255, 0.92);
+  --w-ink-2: rgba(255, 255, 255, 0.62);
+  --w-ink-3: rgba(255, 255, 255, 0.42);
+  --w-fill: rgba(255, 255, 255, 0.09);
+  --w-fill-2: rgba(255, 255, 255, 0.16);
+  --w-line: rgba(255, 255, 255, 0.16);
+  --w-accent: #38bdef;
+  --w-accent-ink: #7dd3fc;
+  --w-accent-fill: rgba(56, 189, 239, 0.2);
+  color: var(--w-ink);
+  /* 每种卡都是不透明材质，整窗实时模糊纯属浪费 GPU（轻量化优先） */
+  backdrop-filter: none;
+}
+
+/* 通用 chrome 全部读令牌：换一张卡只需换一组变量 */
+.widget .widget-name {
+  color: var(--w-ink);
+}
+.widget .widget-close {
+  color: var(--w-ink-3);
+}
+.widget .widget-close:hover {
+  background: var(--w-fill-2);
+  color: var(--w-ink);
+}
+.widget .widget-pin {
+  border-color: transparent;
+  background: var(--w-fill);
+  color: var(--w-ink-2);
+}
+.widget .widget-pin:hover {
+  background: var(--w-fill-2);
+  color: var(--w-ink);
+}
+.widget .widget-pin.on {
+  background: var(--w-accent-fill);
+  border-color: transparent;
+  color: var(--w-accent-ink);
+}
+.widget .widget-lock.on {
+  background: rgba(245, 158, 11, 0.2);
+  color: #d97706;
+}
+.widget .widget-resize {
+  color: var(--w-ink-3);
+}
+
+/* —— 日历 · 冷白玻璃 + 靛蓝 —— */
+.widget--calendar {
+  --w-ink: #17233f;
+  --w-ink-2: rgba(23, 35, 63, 0.62);
+  --w-ink-3: rgba(23, 35, 63, 0.42);
+  --w-fill: rgba(23, 35, 63, 0.06);
+  --w-fill-2: rgba(23, 35, 63, 0.12);
+  --w-line: rgba(23, 35, 63, 0.1);
+  --w-accent: #4f6bed;
+  --w-accent-ink: #3b55d9;
+  --w-accent-fill: rgba(79, 107, 237, 0.14);
+  background:
+    radial-gradient(120% 70% at 0% 0%, rgba(79, 107, 237, 0.1), transparent 58%),
+    linear-gradient(168deg, #fdfeff, #eaeff9);
+  border-color: rgba(23, 35, 63, 0.1);
+  color-scheme: light;
+}
+
+.widget--calendar .cal-nav-btn,
+.widget--calendar .cal-today-btn {
+  border-color: transparent;
+  background: var(--w-fill);
+  color: var(--w-ink-2);
+}
+.widget--calendar .cal-nav-btn:hover,
+.widget--calendar .cal-today-btn:hover {
+  background: var(--w-fill-2);
+  color: var(--w-ink);
+}
+.widget--calendar .cal-week {
+  color: var(--w-ink-3);
+}
+.widget--calendar .cal-solar {
+  color: var(--w-ink);
+}
+.widget--calendar .cal-lunar {
+  color: var(--w-ink-3);
+}
+.widget--calendar .cal-day.festival .cal-lunar {
+  color: #e11d48;
+}
+.widget--calendar .cal-day.today {
+  background: var(--w-accent);
+}
+.widget--calendar .cal-day.today .cal-solar {
+  color: #fff;
+  font-weight: 600;
+}
+.widget--calendar .cal-day.today .cal-lunar {
+  color: rgba(255, 255, 255, 0.85);
+}
+.widget--calendar .cal-day.festival.today .cal-lunar {
+  color: #fff;
+}
+.widget--calendar .cal-day.selected {
+  outline-color: var(--w-accent);
+}
+.widget--calendar .cal-detail {
+  border-top-color: var(--w-line);
+}
+.widget--calendar .cal-detail-head {
+  color: var(--w-ink);
+}
+.widget--calendar .cal-detail-lunar {
+  color: var(--w-ink-3);
+}
+.widget--calendar .cal-reminder-item {
+  background: var(--w-fill);
+  color: var(--w-ink-2);
+}
+.widget--calendar .cal-reminder-del {
+  color: var(--w-ink-3);
+}
+.widget--calendar .cal-reminder-input,
+.widget--calendar .cal-reminder-time {
+  border-color: rgba(23, 35, 63, 0.16);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--w-ink);
+  color-scheme: light;
+}
+.widget--calendar .cal-reminder-input::placeholder {
+  color: var(--w-ink-3);
+}
+.widget--calendar .cal-reminder-input:focus {
+  border-color: var(--w-accent);
+}
+
+/* —— 待办 · 薄荷乳白 + 青绿 —— */
+.widget--todo {
+  --w-ink: #12332d;
+  --w-ink-2: rgba(18, 51, 45, 0.62);
+  --w-ink-3: rgba(18, 51, 45, 0.42);
+  --w-fill: rgba(15, 118, 110, 0.07);
+  --w-fill-2: rgba(15, 118, 110, 0.13);
+  --w-line: rgba(15, 118, 110, 0.14);
+  --w-accent: #0f9d8f;
+  --w-accent-ink: #0b7a70;
+  --w-accent-fill: rgba(15, 157, 143, 0.16);
+  background:
+    radial-gradient(120% 70% at 0% 0%, rgba(15, 157, 143, 0.12), transparent 58%),
+    linear-gradient(168deg, #fbfefc, #e4f5ee);
+  border-color: rgba(15, 118, 110, 0.12);
+  color-scheme: light;
+}
+
+.widget--todo .todo-input,
+.widget--todo .todo-date {
+  border-color: rgba(15, 118, 110, 0.22);
+}
+.widget--todo .todo-date {
+  color-scheme: light;
+}
+.widget--todo .todo-item {
+  background: var(--w-fill);
+}
+.widget--todo .todo-check {
+  border-color: rgba(15, 118, 110, 0.4);
+  color: #fff;
+}
+.widget--todo .todo-item.done .todo-check {
+  background: var(--w-accent);
+  border-color: var(--w-accent);
+}
+.widget--todo .todo-add-btn {
+  background: var(--w-accent);
+  color: #fff;
+}
+.widget--todo .todo-days {
+  background: var(--w-accent-fill);
+  color: var(--w-accent-ink);
+}
+.widget--todo .todo-days.urgent {
+  background: rgba(225, 29, 72, 0.14);
+  color: #dc2626;
+}
+
+/* —— 备忘录 · 暖砂便签 + 焦糖 —— */
+.widget--memo {
+  --w-ink: #4a4032;
+  --w-ink-2: rgba(74, 64, 50, 0.62);
+  --w-ink-3: rgba(74, 64, 50, 0.42);
+  --w-fill: rgba(120, 88, 40, 0.07);
+  --w-fill-2: rgba(120, 88, 40, 0.14);
+  --w-line: rgba(120, 88, 40, 0.16);
+  --w-accent: #c08a2e;
+  --w-accent-ink: #9a6b1c;
+  --w-accent-fill: rgba(192, 138, 46, 0.18);
+  background:
+    radial-gradient(120% 70% at 0% 0%, rgba(214, 158, 78, 0.16), transparent 60%),
+    linear-gradient(170deg, #fffdf6, #f7edd9);
+  border-color: rgba(120, 88, 40, 0.14);
+  color-scheme: light;
+}
+
+.widget--memo .memo-text {
+  color: var(--w-ink);
+}
+.widget--memo .memo-text::placeholder {
+  color: var(--w-ink-3);
+}
+.widget--memo .memo-foot,
+.widget--memo .memo-loading {
+  color: var(--w-ink-3);
+}
+.widget--memo .memo-tool:hover {
+  background: var(--w-fill-2);
+}
+
+/* —— 剪贴板 · 雾青灰 + 深青 —— */
+.widget--clipboard {
+  --w-ink: #10333b;
+  --w-ink-2: rgba(16, 51, 59, 0.62);
+  --w-ink-3: rgba(16, 51, 59, 0.42);
+  --w-fill: rgba(14, 116, 144, 0.07);
+  --w-fill-2: rgba(14, 116, 144, 0.13);
+  --w-line: rgba(14, 116, 144, 0.14);
+  --w-accent: #0e7490;
+  --w-accent-ink: #0b5e75;
+  --w-accent-fill: rgba(14, 116, 144, 0.14);
+  background:
+    radial-gradient(120% 70% at 0% 0%, rgba(14, 116, 144, 0.1), transparent 58%),
+    linear-gradient(168deg, #f7fbfc, #e4eef1);
+  border-color: rgba(14, 116, 144, 0.12);
+  color-scheme: light;
+}
+
+.widget--clipboard .clip-item {
+  background: var(--w-fill);
+}
+.widget--clipboard .clip-item:hover {
+  background: var(--w-fill-2);
+}
+.widget--clipboard .clip-clear {
+  border-color: rgba(14, 116, 144, 0.22);
+}
+
+/* —— 通知中心 · 雾紫 + 靛 —— */
+.widget--notifications {
+  --w-ink: #34305c;
+  --w-ink-2: rgba(52, 48, 92, 0.62);
+  --w-ink-3: rgba(52, 48, 92, 0.42);
+  --w-fill: rgba(79, 70, 229, 0.07);
+  --w-fill-2: rgba(79, 70, 229, 0.13);
+  --w-line: rgba(79, 70, 229, 0.14);
+  --w-accent: #6366f1;
+  --w-accent-ink: #4f46e5;
+  --w-accent-fill: rgba(99, 102, 241, 0.16);
+  background:
+    radial-gradient(120% 70% at 0% 0%, rgba(99, 102, 241, 0.13), transparent 58%),
+    linear-gradient(168deg, #faf9ff, #e9e6f8);
+  border-color: rgba(79, 70, 229, 0.14);
+  color-scheme: light;
+}
+
+.widget--notifications .clip-item {
+  background: var(--w-fill);
+}
+.widget--notifications .clip-item:hover {
+  background: var(--w-fill-2);
+}
+.widget--notifications .notif-body {
+  opacity: 0.62;
+}
+
+/* 浅纸卡上的移除确认：跟着纸卡走，别盖一层黑 */
+.widget--calendar .widget-confirm,
+.widget--todo .widget-confirm,
+.widget--memo .widget-confirm,
+.widget--clipboard .widget-confirm,
+.widget--notifications .widget-confirm {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(10px) saturate(1.1);
+}
+.widget--calendar .widget-confirm-msg,
+.widget--todo .widget-confirm-msg,
+.widget--memo .widget-confirm-msg,
+.widget--clipboard .widget-confirm-msg,
+.widget--notifications .widget-confirm-msg {
+  color: var(--w-ink);
+}
+.widget--calendar .widget-confirm-sub,
+.widget--todo .widget-confirm-sub,
+.widget--memo .widget-confirm-sub,
+.widget--clipboard .widget-confirm-sub,
+.widget--notifications .widget-confirm-sub {
+  color: var(--w-ink-2);
+}
+.widget--calendar .widget-confirm-cancel,
+.widget--todo .widget-confirm-cancel,
+.widget--memo .widget-confirm-cancel,
+.widget--clipboard .widget-confirm-cancel,
+.widget--notifications .widget-confirm-cancel {
+  border-color: rgba(0, 0, 0, 0.12);
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--w-ink);
+}
+.widget--calendar .widget-confirm-cancel:hover,
+.widget--todo .widget-confirm-cancel:hover,
+.widget--memo .widget-confirm-cancel:hover,
+.widget--clipboard .widget-confirm-cancel:hover,
+.widget--notifications .widget-confirm-cancel:hover {
+  background: rgba(0, 0, 0, 0.1);
+}
+
+/* —— 系统监控 · 石墨数据卡 + 青 —— */
+.widget--monitor {
+  --w-ink: #e6eef8;
+  --w-ink-2: rgba(230, 238, 248, 0.66);
+  --w-ink-3: rgba(230, 238, 248, 0.44);
+  --w-fill: rgba(255, 255, 255, 0.07);
+  --w-fill-2: rgba(255, 255, 255, 0.14);
+  --w-line: rgba(120, 200, 255, 0.16);
+  --w-accent: #22d3ee;
+  --w-accent-ink: #67e8f9;
+  --w-accent-fill: rgba(34, 211, 238, 0.18);
+  background:
+    radial-gradient(130% 80% at 100% 0%, rgba(34, 211, 238, 0.16), transparent 55%),
+    radial-gradient(90% 60% at 0% 100%, rgba(139, 92, 246, 0.14), transparent 60%),
+    linear-gradient(165deg, #1b2230, #131926 55%, #0d1220);
+  border-color: rgba(120, 200, 255, 0.14);
+}
+
+.widget--monitor .mon {
+  color: var(--w-ink);
+}
+.widget--monitor .mon-bar {
+  background: rgba(255, 255, 255, 0.1);
+}
+.widget--monitor .mon-bar-fill.cpu {
+  background: linear-gradient(90deg, #22d3ee, #38bdf8);
+}
+.widget--monitor .mon-bar-fill.mem {
+  background: linear-gradient(90deg, #a78bfa, #f472b6);
+}
+.widget--monitor .mon-spark i {
+  background: linear-gradient(to top, rgba(34, 211, 238, 0.35), rgba(34, 211, 238, 0.95));
+}
+
+/* —— 天气 · 天空渐变 —— */
+.widget--weather {
+  --w-ink: #fff;
+  --w-ink-2: rgba(255, 255, 255, 0.78);
+  --w-ink-3: rgba(255, 255, 255, 0.55);
+  --w-fill: rgba(255, 255, 255, 0.14);
+  --w-fill-2: rgba(255, 255, 255, 0.24);
+  --w-accent: #fff;
+  --w-accent-ink: #fff;
+  --w-accent-fill: rgba(255, 255, 255, 0.28);
+  background:
+    radial-gradient(120% 80% at 85% 0%, rgba(255, 255, 255, 0.28), transparent 55%),
+    linear-gradient(165deg, #2b63d9, #3f86f2 48%, #6fbdf8);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* —— 倒计时 · 紫霞渐变 —— */
+.widget--countdown {
+  --w-ink: #fff;
+  --w-ink-2: rgba(255, 255, 255, 0.78);
+  --w-ink-3: rgba(255, 255, 255, 0.52);
+  --w-fill: rgba(255, 255, 255, 0.14);
+  --w-fill-2: rgba(255, 255, 255, 0.24);
+  --w-accent: #fff;
+  --w-accent-ink: #fff;
+  --w-accent-fill: rgba(255, 255, 255, 0.3);
+  background:
+    radial-gradient(120% 80% at 90% 0%, rgba(255, 255, 255, 0.22), transparent 55%),
+    linear-gradient(170deg, #5b21b6, #7c3aed 55%, #a78bfa);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.widget--countdown .cd-days {
+  color: #fff;
+}
+.widget--countdown .cd-days.past {
+  color: rgba(237, 233, 254, 0.62);
+}
+.widget--countdown .cd-btn {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.widget--countdown .cd-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.widget--countdown .cd-btn.primary {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: #fff;
+}
+.widget--countdown .cd-input:focus {
+  border-color: rgba(255, 255, 255, 0.6);
+}
+
+/* —— 频谱 · 深夜紫（衬托紫→蓝音柱） —— */
+.widget--spectrum {
+  --w-ink: #fff;
+  --w-ink-2: rgba(255, 255, 255, 0.7);
+  --w-ink-3: rgba(255, 255, 255, 0.5);
+  --w-fill: rgba(255, 255, 255, 0.12);
+  --w-fill-2: rgba(255, 255, 255, 0.22);
+  --w-accent: #a78bfa;
+  --w-accent-ink: #c4b5fd;
+  --w-accent-fill: rgba(167, 139, 250, 0.26);
+  background:
+    radial-gradient(120% 80% at 50% 110%, rgba(139, 92, 246, 0.5), transparent 60%),
+    linear-gradient(165deg, #181b3d 0%, #2a2160 55%, #491d8f 100%);
+  border-color: rgba(167, 139, 250, 0.32);
+}
+
+/* —— 浅纸卡可读性校准 ——
+   深色卡上「白字 + 低透明度」是层次，换到纸卡上同样的透明度会发灰，
+   所以纸卡按深墨色重新给一档更实的次级文字。 */
+.widget--calendar .mini-eyebrow,
+.widget--todo .mini-eyebrow,
+.widget--memo .mini-eyebrow,
+.widget--clipboard .mini-eyebrow,
+.widget--notifications .mini-eyebrow {
+  opacity: 0.78;
+}
+.widget--calendar .mini-cap,
+.widget--todo .mini-cap,
+.widget--memo .mini-cap,
+.widget--clipboard .mini-cap,
+.widget--notifications .mini-cap {
+  opacity: 0.7;
+}
+.widget--calendar .mini-cap.dim,
+.widget--todo .mini-cap.dim,
+.widget--memo .mini-cap.dim,
+.widget--clipboard .mini-cap.dim,
+.widget--notifications .mini-cap.dim {
+  opacity: 0.52;
+}
+
+.widget--clipboard .clip-title,
+.widget--notifications .clip-title {
+  opacity: 0.82;
+}
+.widget--clipboard .clip-note,
+.widget--notifications .clip-note {
+  opacity: 0.5;
+}
+.widget--clipboard .clip-time {
+  opacity: 0.45;
+}
+.widget--clipboard .clip-empty span,
+.widget--todo .todo-empty,
+.widget--todo .todo-loading {
+  opacity: 0.62;
+}
+.widget--clipboard .clip-empty span.empty-sub {
+  opacity: 0.48;
+}
+.widget--clipboard .empty-ico,
+.widget--todo .empty-ico {
+  opacity: 0.42;
+}
+.widget--notifications .notif-body {
+  opacity: 0.72;
+}
+.widget--notifications .notif-time {
+  opacity: 0.6;
+}
+.widget--notifications .mini-clip-preview.sub {
+  opacity: 0.68;
+}
+.widget--clipboard .mini-clip-preview.sub {
+  opacity: 0.68;
+}
+.widget--notifications .notif-del {
+  color: var(--w-ink-3);
 }
