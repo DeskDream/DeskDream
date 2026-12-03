@@ -59,6 +59,8 @@ import {
   widgetMeta
 } from '../shared/widgets'
 import type { WidgetLayout } from '../shared/widgets'
+import { WIDGET_LABEL } from '../shared/labels'
+import { t } from './i18n'
 
 export type { WidgetData } from '../shared/types'
 
@@ -816,7 +818,7 @@ export async function addWidget(
   const cfg: WidgetConfig = {
     id: newId(),
     type,
-    name: meta.name,
+    name: WIDGET_LABEL[type] ? t(WIDGET_LABEL[type]) : meta.name,
     layout: l,
     width: dims.width,
     height: dims.height,
@@ -850,10 +852,10 @@ export async function removeWidget(id: string, opts?: { confirm?: boolean }): Pr
   if (c && opts?.confirm !== false && (await widgetHasData(id))) {
     const box = {
       type: 'warning' as const,
-      title: '移除小部件',
-      message: `「${c.name}」里还有内容`,
-      detail: '移除后内容会一并删除，且无法恢复。',
-      buttons: ['取消', '移除'],
+      title: t('dlg.widgetRemoveTitle'),
+      message: t('dlg.widgetRemoveMsg', { name: c.name }),
+      detail: t('widget.confirm.sub'),
+      buttons: [t('common.cancel'), t('common.remove')],
       defaultId: 0,
       cancelId: 0,
       noLink: true
@@ -883,16 +885,16 @@ export async function removeWidget(id: string, opts?: { confirm?: boolean }): Pr
 export async function importHtmlWidget(): Promise<WidgetConfig | null> {
   const { dialog } = await import('electron')
   const res = await dialog.showOpenDialog({
-    title: '导入 HTML 小部件',
+    title: t('dlg.importHtmlTitle'),
     properties: ['openFile'],
-    filters: [{ name: 'HTML 小部件', extensions: ['html', 'htm'] }]
+    filters: [{ name: t('dlg.filterHtml'), extensions: ['html', 'htm'] }]
   })
   if (res.canceled || res.filePaths.length === 0) return null
   const src = res.filePaths[0]
   await load()
   await mkdir(widgetsDir(), { recursive: true })
   const base = src.split(/[\\/]+/).filter(Boolean).pop() ?? 'widget.html'
-  const name = base.replace(/\.(html?|HTML?)$/i, '') || '自定义小部件'
+  const name = base.replace(/\.(html?|HTML?)$/i, '') || t('dlg.customWidgetName')
   const file = 'imported-' + randomBytes(4).toString('hex') + '.html'
   await copyFile(src, join(widgetsDir(), file))
   const spot = findFreeSpot(300, 320)
@@ -995,8 +997,11 @@ export async function renameWidget(id: string, name: string): Promise<WidgetConf
   await load()
   const c = configs.find((x) => x.id === id)
   if (!c) return undefined
-  const t = String(name ?? '').trim().slice(0, 24)
-  c.name = t || widgetMeta(c.type)?.name || c.name
+  const next = String(name ?? '').trim().slice(0, 24)
+  const fallback = WIDGET_LABEL[c.type]
+    ? t(WIDGET_LABEL[c.type])
+    : (widgetMeta(c.type)?.name ?? c.name)
+  c.name = next || fallback
   await save()
   if (isBoardWidget(id)) pushBoard()
   return { ...c }
@@ -1223,11 +1228,11 @@ export async function exportMemo(id: string): Promise<boolean> {
   const win = windows.get(id)
   const text = await loadMemoText(id)
   const opts = {
-    title: '导出备忘录',
-    defaultPath: '备忘录.txt',
+    title: t('dlg.memoExportTitle'),
+    defaultPath: t('dlg.memoExportName'),
     filters: [
-      { name: '文本文件', extensions: ['txt'] },
-      { name: '全部文件', extensions: ['*'] }
+      { name: t('dlg.filterText'), extensions: ['txt'] },
+      { name: t('dlg.filterAll'), extensions: ['*'] }
     ]
   }
   const res =
@@ -1242,11 +1247,11 @@ export async function importMemo(id: string): Promise<boolean> {
   const { dialog } = await import('electron')
   const win = windows.get(id)
   const opts = {
-    title: '导入备忘录',
+    title: t('dlg.memoImportTitle'),
     properties: ['openFile'] as ('openFile')[],
     filters: [
-      { name: '文本文件', extensions: ['txt', 'md'] },
-      { name: '全部文件', extensions: ['*'] }
+      { name: t('dlg.filterText'), extensions: ['txt', 'md'] },
+      { name: t('dlg.filterAll'), extensions: ['*'] }
     ]
   }
   const res =
@@ -1335,8 +1340,11 @@ export function initReminderChecker(): void {
           firedReminders.add(key)
           persistFired()
           const n = new Notification({
-            title: 'DeskDream 提醒',
-            body: date === today ? r.text : `${date} 的提醒：${r.text}`,
+            title: t('notify.reminder.title'),
+            body:
+              date === today
+                ? t('notify.reminder.bodyToday', { text: r.text })
+                : t('notify.reminder.body', { date, text: r.text }),
             silent: false
           })
           n.on('click', () => {

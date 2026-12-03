@@ -2,6 +2,12 @@
 export const IPC = {
   // app
   appInfo: 'app:info',
+  // locale（界面语言：读取 / 切换 / 变更广播）
+  localeGet: 'locale:get',
+  localeSet: 'locale:set',
+  localeChanged: 'locale:changed',
+  // ambient（桌宠桌面感知：前台应用 / 系统空闲）
+  ambientGet: 'ambient:get',
   // apps
   appsAddDropped: 'apps:add-dropped',
   appsFocus: 'apps:focus',

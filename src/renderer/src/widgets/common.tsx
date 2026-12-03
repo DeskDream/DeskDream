@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useT } from '../i18n'
+import type { MsgKey } from '../../../shared/locales'
 import { prewarmCtxMenu, useCtxMenu, type MenuItem } from '../ContextMenu'
 import { IconClose, IconLock, IconSliders } from '../Icons'
 import { LAYOUTS, nearestLayout, type WidgetLayout, type WidgetSize } from '../../../shared/widgets'
@@ -30,11 +32,11 @@ export function useWidgetEnv(): WidgetEnv {
 const DRAG_THRESHOLD = 4
 
 /** 搜索框专属宽度档位：高度固定为一条搜索条（58px），右键菜单按宽度切换 */
-export const SEARCH_WIDTHS = [
-  { w: 300, label: '窄' },
-  { w: 380, label: '标准' },
-  { w: 480, label: '宽' },
-  { w: 600, label: '超宽' }
+export const SEARCH_WIDTHS: { w: number; label: MsgKey }[] = [
+  { w: 300, label: 'widget.width.narrow' },
+  { w: 380, label: 'widget.width.standard' },
+  { w: 480, label: 'widget.width.wide' },
+  { w: 600, label: 'widget.width.xwide' }
 ]
 
 export function Chrome({
@@ -51,6 +53,7 @@ export function Chrome({
   bare?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
+  const t = useT()
   const { size: widgetSize, layout: widgetLayout, type: widgetType } = useWidgetEnv()
   const { open: openMenu, node: menuNode } = useCtxMenu()
   // 小部件外观与「通用 → 外观」完全解耦：每种部件在 widget.css「v5 单部件独立配色」
@@ -272,7 +275,7 @@ export function Chrome({
         const isSearch = widgetType === 'search'
         const layoutItems: MenuItem[] = isSearch
           ? SEARCH_WIDTHS.map<MenuItem>((s) => ({
-              label: s.label,
+              label: t(s.label),
               checked: Math.abs((cfg?.width ?? 0) - s.w) < 12,
               onClick: () => {
                 void window.api.widgetResize(id, s.w, 78)
@@ -285,12 +288,12 @@ export function Chrome({
               onClick: () => applyLayout(l.id)
             }))
         const items: MenuItem[] = [
-          { header: true, label: isSearch ? '宽度' : '布局' },
+          { header: true, label: isSearch ? t('widget.menu.width') : t('widget.menu.layout') },
           ...layoutItems,
           { separator: true, label: '' },
-          { label: '小部件设置…', icon: 'sliders', onClick: () => openSettings(e) },
+          { label: t('widget.menu.settings'), icon: 'sliders', onClick: () => openSettings(e) },
           {
-            label: locked ? '取消固定（允许拖动）' : '固定位置（禁止拖动）',
+            label: locked ? t('widget.menu.unpin') : t('widget.menu.pin'),
             icon: 'lock',
             checked: locked,
             onClick: toggleLocked
@@ -298,7 +301,7 @@ export function Chrome({
         ]
         items.push(
           { separator: true, label: '' },
-          { label: '移除小部件', icon: 'trash', danger: true, onClick: requestClose }
+          { label: t('widget.menu.remove'), icon: 'trash', danger: true, onClick: requestClose }
         )
         openMenu(e, items)
       }}
@@ -319,40 +322,40 @@ export function Chrome({
             onPointerDown={onResizePointerDown}
             onPointerMove={onResizePointerMove}
             onPointerUp={onResizePointerUp}
-            title="拖拽调整大小"
+            title={t('widget.resize.title')}
           />
         )}
         {confirming && (
           <div className="widget-confirm">
-            <div className="widget-confirm-msg">「{label}」里还有内容</div>
-            <div className="widget-confirm-sub">移除后内容会一并删除，且无法恢复。</div>
+            <div className="widget-confirm-msg">{t('widget.confirm.title', { name: label })}</div>
+            <div className="widget-confirm-sub">{t('widget.confirm.sub')}</div>
             <div className="widget-confirm-actions">
               <button className="widget-confirm-cancel" onClick={() => setConfirming(false)}>
-                取消
+                {t('common.cancel')}
               </button>
               <button
                 className="widget-confirm-ok"
                 onClick={() => void window.api.removeWidget(id, true)}
               >
-                移除
+                {t('common.remove')}
               </button>
             </div>
           </div>
         )}
       </div>
       {/* 悬停操作条落在卡下名称条里：不遮挡卡内控件；顺序与分区一致：设置 → 固定 → 关闭 */}
-      <div className="widget-bar" title={locked ? '已固定 · 右键取消固定' : '拖动移动 · 右键菜单'}>
-        <button className="widget-pin" onClick={openSettings} title="小部件设置：布局 / 名称 / 固定">
+      <div className="widget-bar" title={locked ? t('widget.bar.locked') : t('widget.bar.drag')}>
+        <button className="widget-pin" onClick={openSettings} title={t('widget.pin.title')}>
           <IconSliders size={13} />
         </button>
         <button
           className={`widget-pin widget-lock${locked ? ' on' : ''}`}
           onClick={toggleLocked}
-          title={locked ? '已固定位置：点击解除固定' : '固定位置：锁定后不可拖动'}
+          title={locked ? t('widget.lock.on') : t('widget.lock.off')}
         >
           <IconLock size={12} filled={locked} />
         </button>
-        <button className="widget-close" onClick={requestClose} title="移除小部件">
+        <button className="widget-close" onClick={requestClose} title={t('widget.close.title')}>
           <IconClose size={12} />
         </button>
       </div>

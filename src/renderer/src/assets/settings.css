@@ -1164,3 +1164,9 @@ html.settings-page #root {
   font-size: 11px;
   color: rgba(255, 255, 255, 0.28);
 }
+
+/* 多语言兜底：德语/日语这类长词不应把导航撑成两行 */
+.settings-nav-item {
+  white-space: nowrap;
+  overflow: hidden;
+}

@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { Chrome, useToday, useWidgetEnv } from './common'
 import { IconExport, IconImport } from '../Icons'
+import { useLocale, useT } from '../i18n'
 export function MemoWidget(): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const { id, size: widgetSize } = useWidgetEnv()
   const [text, setText] = useState<string | null>(null) // null = 加载中
   const saveTimer = useRef(0)
@@ -69,17 +72,17 @@ export function MemoWidget(): React.JSX.Element {
 
   if (widgetSize === 'mini') {
     return (
-      <Chrome id={id} name="备忘录" focusOnTap>
+      <Chrome id={id} name={t('widget.memo.title')} focusOnTap>
         <div className="mini mini--memo">
           <div className="mini-row">
-            <span className="mini-eyebrow">备忘录</span>
+            <span className="mini-eyebrow">{t('widget.memo.title')}</span>
             <span className="mini-eyebrow dim">
-              {today.getMonth() + 1}月{today.getDate()}日
+              {new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric' }).format(today)}
             </span>
           </div>
           {text === null ? (
             <div className="mini-empty">
-              <span className="mini-empty-text">加载中…</span>
+              <span className="mini-empty-text">{t('common.loadingShort')}</span>
             </div>
           ) : (
             <textarea
@@ -87,7 +90,7 @@ export function MemoWidget(): React.JSX.Element {
               value={text}
               onChange={(e) => onChange(e.target.value)}
               onBlur={flush}
-              placeholder="记点什么…"
+              placeholder={t('widget.memo.placeholder')}
               spellCheck={false}
             />
           )}
@@ -97,21 +100,27 @@ export function MemoWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={id} name="备忘录" focusOnTap>
+    <Chrome id={id} name={t('widget.memo.title')} focusOnTap>
       {text === null ? (
-        <div className="memo-loading">加载中…</div>
+        <div className="memo-loading">{t('common.loadingShort')}</div>
       ) : (
         <div className="memo">
           <div className="memo-head">
-            <span className="memo-title">备忘录</span>
-            <span className="memo-status">{saved ? '已保存' : '保存中…'}</span>
-            <button className="memo-tool" onClick={doImport} title="导入 .txt / .md 文件替换内容">
+            <span className="memo-title">{t('widget.memo.title')}</span>
+            <span className="memo-status">
+              {saved ? t('widget.memo.saved') : t('widget.memo.saving')}
+            </span>
+            <button
+              className="memo-tool"
+              onClick={doImport}
+              title={t('widget.memo.import')}
+            >
               <IconImport size={13} />
             </button>
             <button
               className="memo-tool"
               onClick={() => void window.api.memoExport(id)}
-              title="导出为 .txt 文件"
+              title={t('widget.memo.export')}
             >
               <IconExport size={13} />
             </button>
@@ -121,7 +130,7 @@ export function MemoWidget(): React.JSX.Element {
             value={text}
             onChange={(e) => onChange(e.target.value)}
             onBlur={flush}
-            placeholder="记点什么…"
+            placeholder={t('widget.memo.placeholder')}
             spellCheck={false}
           />
         </div>

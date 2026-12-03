@@ -1,5 +1,5 @@
 import { IPC } from '../shared/ipc'
-import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
+import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, powerMonitor, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor } from './apps'
@@ -61,6 +61,8 @@ import {
 import { loadRenderer } from './load'
 import { loadJson, saveJson } from './json-store'
 import { configAll, configSet, initConfig } from './local-config'
+import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
+import { foregroundApp } from './running'
 import type { PetMode } from '../shared/types'
 
 // 自定义协议（桌宠模型 + 壁纸包）必须在 app ready 前注册，
@@ -235,8 +237,8 @@ function notifyFollowHint(): void {
   try {
     if (!Notification.isSupported()) return
     new Notification({
-      title: '桌宠跟随中',
-      body: '按 Alt+P 切回桌面立绘；也可以在控制中心「桌宠」或托盘菜单里取消跟随。'
+      title: mt('notify.petFollow.title'),
+      body: mt('notify.petFollow.body', { hotkey: hotkeyAccel('pet-follow') })
     }).show()
   } catch {
     /* 通知被系统策略禁用时忽略 */
@@ -658,51 +660,73 @@ function buildTrayMenu(): Menu {
   const items: Electron.MenuItemConstructorOptions[] = []
   // 启动台功能关闭时（Dock 按钮/热键都已停用）托盘入口一并隐藏
   if (ddConfig.launcherEnabled) {
-    items.push({ label: `打开启动台 (${hotkeyAccel('launcher') || '未设置'})`, click: () => showLauncher() })
+    const accel = hotkeyAccel('launcher')
+    items.push({
+      label: accel ? `${mt('tray.showLauncher')} (${accel})` : mt('tray.showLauncher'),
+      click: () => showLauncher()
+    })
   }
   // 「恢复桌面组件」只在开机仅启动台模式下才有意义
   if (suppressDesktopUI) {
     items.push({
-      label: '显示 Dock 与桌面（当前仅启动台）',
+      label: mt('tray.showDesktopFromLauncher'),
       click: () => restoreDesktopUI()
     })
   }
   // 窗口入口收敛为控制中心；编辑 Dock、新建分区等操作都在控制中心里
   items.push(
-    { label: '控制中心…', click: () => createSettingsWindow() },
+    { label: `${mt('tray.settings')}…`, click: () => createSettingsWindow() },
     {
-      label: getIslandVisible() ? '隐藏灵动岛' : '显示灵动岛',
+      label: getIslandVisible() ? mt('tray.hideIsland') : mt('tray.showIsland'),
       click: () => setIslandVisible(!getIslandVisible())
     }
   )
   // 跟随模式下桌宠整窗穿透、右键点不到，托盘这里必须有一条直达的退出项
   if (petMode === 'follow') {
     items.push({
-      label: '取消桌宠跟随（回到立绘）',
+      label: mt('tray.cancelFollow'),
       click: () => setPetModeInternal('desktop')
     })
   }
-  items.push(
-    {
-      // 桌宠形态：迷你跟随模式整窗穿透无法右键，这里是唯一的常驻切回入口
-      label: '桌宠形态',
-      submenu: [
-        { label: '桌面立绘', type: 'radio', checked: petMode === 'desktop', click: () => setPetModeInternal('desktop') },
-        { label: '迷你跟随鼠标（Alt+P）', type: 'radio', checked: petMode === 'follow', click: () => setPetModeInternal('follow') },
-        { label: '悬浮球', type: 'radio', checked: petMode === 'ball', click: () => setPetModeInternal('ball') },
-        { label: '边缘挂件', type: 'radio', checked: petMode === 'edge', click: () => setPetModeInternal('edge') }
-      ]
-    }
-  )
+  items.push({
+    // 桌宠形态：迷你跟随模式整窗穿透无法右键，这里是唯一的常驻切回入口
+    label: mt('tray.petForm'),
+    submenu: [
+      {
+        label: mt('tray.petDesktop'),
+        type: 'radio',
+        checked: petMode === 'desktop',
+        click: () => setPetModeInternal('desktop')
+      },
+      {
+        label: `${mt('tray.petFollow')} (${hotkeyAccel('pet-follow')})`,
+        type: 'radio',
+        checked: petMode === 'follow',
+        click: () => setPetModeInternal('follow')
+      },
+      {
+        label: mt('tray.petBall'),
+        type: 'radio',
+        checked: petMode === 'ball',
+        click: () => setPetModeInternal('ball')
+      },
+      {
+        label: mt('tray.petEdge'),
+        type: 'radio',
+        checked: petMode === 'edge',
+        click: () => setPetModeInternal('edge')
+      }
+    ]
+  })
   const wall = currentWallpaper()
   // 没有壁纸时不显示壁纸条目（避免常驻一句「未启用」占位）
   if (wall.id) {
     items.push({
-      label: wall.paused ? '恢复壁纸' : '暂停壁纸',
+      label: wall.paused ? mt('tray.resumeWallpaper') : mt('tray.pauseWallpaper'),
       click: () => setWallpaperPaused(!currentWallpaper().paused)
     })
   }
-  items.push({ type: 'separator' }, { label: '退出 Desk Dream', click: () => app.quit() })
+  items.push({ type: 'separator' }, { label: mt('tray.quit'), click: () => app.quit() })
   return Menu.buildFromTemplate(items)
 }
 
@@ -836,6 +860,8 @@ app.whenReady().then(async () => {
     await session.defaultSession.clearCache()
   }
   initConfig()
+  // 语言在配置之后初始化：没存过时跟随系统显示语言，并写回配置供渲染端读取
+  initMainI18n()
   console.log('[load] packaged=', app.isPackaged, 'rendererUrl=', process.env['ELECTRON_RENDERER_URL'] ?? '(none)')
   handlePetModelProtocol()
   handleWallpaperProtocol()
@@ -1106,6 +1132,22 @@ app.whenReady().then(async () => {
     platform: `${process.platform} ${process.arch}`
   }))
 
+  // ===== 桌宠桌面感知：前台应用 + 系统空闲（20s 轮询一次，开销可忽略） =====
+  ipcMain.handle(IPC.ambientGet, () => {
+    const fg = foregroundApp()
+    return { ...fg, idle: powerMonitor.getSystemIdleTime() }
+  })
+
+  // ===== 界面语言 =====
+  ipcMain.handle(IPC.localeGet, () => mainLocale())
+  ipcMain.on(IPC.localeSet, (_e, raw: unknown) => {
+    const next = setMainLocale(raw)
+    // 所有窗口一起换语言：Dock / 灵动岛 / 桌宠 / 启动台都是独立窗口
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.localeChanged, next)
+    }
+  })
+
   // 系统右键菜单集成（文件/文件夹 → 添加到 Desk Dream 分区）
   ipcMain.handle(IPC.shellGetIntegrated, () => getShellIntegrated())
   ipcMain.handle(IPC.shellSetIntegrated, (_e, on: boolean) => setShellIntegrated(!!on))
@@ -1229,8 +1271,8 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.petImportModel, async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const opts: Electron.OpenDialogOptions = {
-      title: '选择桌宠模型文件夹（Live2D / MMD）',
-      buttonLabel: '导入',
+      title: mt('dlg.petModelFolder'),
+      buttonLabel: mt('common.import'),
       properties: ['openDirectory']
     }
     const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
@@ -1240,7 +1282,7 @@ app.whenReady().then(async () => {
       if (!root) {
         return {
           ok: false,
-          error: '所选文件夹里没有模型入口（.model3.json / .pmx / .pmd），请选择模型根目录或其上一级文件夹'
+          error: mt('dlg.noModelEntry')
         }
       }
       let lastPct = -1
@@ -1256,7 +1298,7 @@ app.whenReady().then(async () => {
       petWindow?.webContents.send(IPC.petModelsChanged)
       return { ok: true, model: petModelPayload(m) }
     } catch (err) {
-      return { ok: false, error: `导入失败：${String(err)}` }
+      return { ok: false, error: mt('dlg.importFailed', { err: String(err) }) }
     }
   })
 
@@ -1264,9 +1306,9 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.petImportMotion, async (e, id: string) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const opts: Electron.OpenDialogOptions = {
-      title: '选择 MMD 动作（.vmd，或只含动作的 zip / rar）',
-      buttonLabel: '添加',
-      filters: [{ name: 'MMD 动作', extensions: ['vmd', 'zip', 'rar'] }],
+      title: mt('dlg.pickMotion'),
+      buttonLabel: mt('common.add'),
+      filters: [{ name: mt('dlg.filterMotion'), extensions: ['vmd', 'zip', 'rar'] }],
       properties: ['openFile', 'multiSelections']
     }
     const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
@@ -1284,9 +1326,9 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.petImportArchive, async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)
     const opts: Electron.OpenDialogOptions = {
-      title: '选择桌宠模型压缩包',
-      buttonLabel: '导入',
-      filters: [{ name: '模型压缩包', extensions: ['zip', 'rar'] }],
+      title: mt('dlg.pickArchive'),
+      buttonLabel: mt('common.import'),
+      filters: [{ name: mt('store.modelArchive'), extensions: ['zip', 'rar'] }],
       properties: ['openFile']
     }
     const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
@@ -1312,7 +1354,7 @@ app.whenReady().then(async () => {
       petWindow?.webContents.send(IPC.petModelsChanged)
       return { ok: true, model: petModelPayload(m) }
     } catch (err) {
-      return { ok: false, error: `导入失败：${String(err)}` }
+      return { ok: false, error: mt('dlg.importFailed', { err: String(err) }) }
     }
   })
 
@@ -1353,7 +1395,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.appsPick, async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
     const res = await dialog.showOpenDialog(win as BrowserWindow, {
-      title: '选择要添加的应用或文件',
+      title: mt('dlg.pickApp'),
       properties: ['openFile', 'multiSelections', 'dontAddToRecent']
     })
     if (res.canceled || res.filePaths.length === 0) return null

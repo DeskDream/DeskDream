@@ -23,6 +23,10 @@ declare global {
       getLauncherEnabled: () => Promise<boolean>
       setLauncherEnabled: (on: boolean) => Promise<boolean>
       onLauncherEnabledChanged: (cb: (enabled: boolean) => void) => () => void
+      getAmbient: () => Promise<{ exe: string; title: string; idle: number }>
+      getLocale: () => Promise<string>
+      setLocale: (locale: string) => void
+      onLocaleChanged: (cb: (locale: string) => void) => () => void
       getDesktopSuppressed: () => Promise<boolean>
       setDesktopSuppressed: (on: boolean) => Promise<boolean>
       openDockEditor: () => void

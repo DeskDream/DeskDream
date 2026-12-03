@@ -169,6 +169,25 @@ function scanWindowTitles(): string[] {
 }
 
 /** 当前运行中的进程 exe 路径（小写），带 2.5s 缓存 */
+/**
+ * 当前前台窗口的进程名与标题（桌宠「桌面感知」用）。
+ * 只读、失败即返回空：拿不到前台应用时桌宠退回普通待机，不影响任何功能。
+ */
+export function foregroundApp(): { exe: string; title: string } {
+  try {
+    const hwnd = Number(GetForegroundWindow())
+    if (!hwnd) return { exe: '', title: '' }
+    const full = exeOfWindow(hwnd) ?? ''
+    const base = full.split(/[\\/]/).pop() ?? ''
+    return {
+      exe: base.replace(/\.exe$/i, '').toLowerCase(),
+      title: titleOfWindow(hwnd).slice(0, 120)
+    }
+  } catch {
+    return { exe: '', title: '' }
+  }
+}
+
 export function listRunningExes(): string[] {
   const now = Date.now()
   if (cache && now - cacheAt < CACHE_MS) return cache

@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { Chrome, fmtNotifTime, useWidgetEnv, miniText } from './common'
 import { IconBell } from '../Icons'
+import { useT } from '../i18n'
 import type { NotifItem } from '../../../shared/types'
 // ===== 通知中心小部件（灵动岛推送留档，点击复制内容） =====
 
 export function NotificationsWidget(): React.JSX.Element {
+  const t = useT()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const [items, setItems] = useState<NotifItem[]>([])
   const [copied, setCopied] = useState(0)
@@ -29,30 +31,36 @@ export function NotificationsWidget(): React.JSX.Element {
   if (widgetSize === 'mini') {
     const latest = items[0]
     return (
-      <Chrome id={widgetId} name="通知中心">
+      <Chrome id={widgetId} name={t('widget.notif.title')}>
         <div
           className={`mini mini--notif${latest ? '' : ' mini--empty'}`}
           onClick={latest ? () => copy(latest) : undefined}
-          title={latest ? '点击复制最近一条' : undefined}
+          title={latest ? t('widget.notif.copyLatest') : undefined}
         >
           <div className="mini-row">
-            <span className="mini-eyebrow">通知</span>
+            <span className="mini-eyebrow">{t('widget.notif.short')}</span>
             <span className="mini-eyebrow dim">
-              {copied ? '已复制' : latest ? fmtNotifTime(latest.ts) : ''}
+              {copied
+                ? t('widget.notif.copied')
+                : latest
+                  ? fmtNotifTime(latest.ts)
+                  : ''}
             </span>
           </div>
           {latest ? (
             <>
-              <div className="mini-clip-preview">{miniText(latest.title) || '通知'}</div>
+              <div className="mini-clip-preview">
+                {miniText(latest.title) || t('widget.notif.short')}
+              </div>
               {latest.body && <div className="mini-clip-preview sub">{miniText(latest.body)}</div>}
-              <div className="mini-cap dim">{items.length} 条</div>
+              <div className="mini-cap dim">{t('widget.notif.count', { count: items.length })}</div>
             </>
           ) : (
             <div className="mini-empty">
               <div className="mini-empty-ico">
                 <IconBell size={18} />
               </div>
-              <span className="mini-empty-text">暂无通知</span>
+              <span className="mini-empty-text">{t('widget.notif.empty')}</span>
             </div>
           )}
         </div>
@@ -61,25 +69,32 @@ export function NotificationsWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="通知中心">
+    <Chrome id={widgetId} name={t('widget.notif.title')}>
       <div className="clip">
         <div className="clip-head">
-          <span className="clip-title">通知</span>
-          <span className="clip-note">{items.length ? `${items.length} 条` : ''}</span>
+          <span className="clip-title">{t('widget.notif.short')}</span>
+          <span className="clip-note">
+            {items.length ? t('widget.notif.count', { count: items.length }) : ''}
+          </span>
           <button className="clip-clear" onClick={() => void window.api.notificationClearHistory()}>
-            清空
+            {t('widget.notif.clear')}
           </button>
         </div>
         {items.length === 0 ? (
           <div className="clip-empty">
             <IconBell size={28} className="empty-ico" />
-            <span>暂无通知</span>
-            <span className="empty-sub">灵动岛的消息会存档在这里</span>
+            <span>{t('widget.notif.empty')}</span>
+            <span className="empty-sub">{t('widget.notif.emptySub')}</span>
           </div>
         ) : (
           <div className="clip-list">
             {items.map((it) => (
-              <div key={it.id} className="clip-item notif-item" onClick={() => copy(it)} title="点击复制内容">
+              <div
+                key={it.id}
+                className="clip-item notif-item"
+                onClick={() => copy(it)}
+                title={t('widget.notif.copy')}
+              >
                 <span className="notif-main">
                   <span className="notif-head">
                     <span className="notif-title">{it.title}</span>
@@ -87,10 +102,12 @@ export function NotificationsWidget(): React.JSX.Element {
                   </span>
                   {it.body && <span className="notif-body">{it.body}</span>}
                 </span>
-                <span className={`clip-tip${copied === it.id ? ' show' : ''}`}>已复制</span>
+                <span className={`clip-tip${copied === it.id ? ' show' : ''}`}>
+                  {t('widget.notif.copied')}
+                </span>
                 <button
                   className="notif-del"
-                  title="删除这条"
+                  title={t('widget.notif.delete')}
                   onClick={(e) => {
                     e.stopPropagation()
                     void window.api.notificationDelete(it.id)

@@ -2,6 +2,7 @@ import { app, protocol } from 'electron'
 import { basename, dirname, join, sep } from 'path'
 import { readdir, readFile, stat, mkdir, copyFile, rm } from 'fs/promises'
 import { existsSync, rmSync } from 'fs'
+import { t } from './i18n'
 
 /** 桌宠模型类型：live2d=pixi 渲染；image=分帧图片；mmd=PMX/PMD(+VMD) */
 export type PetModelKind = 'live2d' | 'image' | 'mmd'
@@ -252,7 +253,7 @@ export async function importPetModelDir(
 ): Promise<PetModelInfo> {
   const root = join(app.getPath('userData'), 'pet-models')
   const src = srcDir.replace(/[\\/]+$/, '')
-  if (src === root || src.startsWith(root + sep)) throw new Error('不能导入应用自己的模型目录')
+  if (src === root || src.startsWith(root + sep)) throw new Error(t('err.petSelfDir'))
   await mkdir(root, { recursive: true })
   const base = (nameHint || basename(src)).replace(/[\\/:*?"<>|]/g, '').trim() || 'model'
   let id = base
@@ -271,13 +272,13 @@ export async function importPetModelDir(
     onProgress?.(done, total)
   }
   const found = (await scanRoot(root, false)).find((m) => m.id === id)
-  if (!found) throw new Error('导入后未识别到模型（支持 Live2D / MMD）')
+  if (!found) throw new Error(t('err.petNotFoundAfter'))
   return found
 }
 
 /** 删除用户导入的模型（只动 userData 副本；内置 / 置顶模型不可删） */
 export async function deletePetModel(id: string): Promise<boolean> {
-  if (PINNED_MODELS.includes(id)) throw new Error('默认模型不可删除')
+  if (PINNED_MODELS.includes(id)) throw new Error(t('err.petPinned'))
   const root = join(app.getPath('userData'), 'pet-models')
   const dir = join(root, id)
   if (!dir.startsWith(root + sep) || !existsSync(dir)) return false

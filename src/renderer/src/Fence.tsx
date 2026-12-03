@@ -3,6 +3,7 @@ import { prewarmCtxMenu, useCtxMenu, type MenuItem } from './ContextMenu'
 import { useSkinTheme } from './useSkinTheme'
 import { themeDef } from './theme'
 import { IconClose, IconLock } from './Icons'
+import { useT } from './i18n'
 import type { FenceConfig, FenceFile } from '../../shared/types'
 
 export default function Fence({
@@ -11,6 +12,7 @@ export default function Fence({
   id?: string
   embedded?: boolean
 }): React.JSX.Element {
+  const t = useT()
   const [cfg, setCfg] = useState<FenceConfig | null>(null)
   // 皮肤跟随系统设置的全局主题（含自定义颜色/透明度）
   const theme = useSkinTheme()
@@ -86,17 +88,23 @@ export default function Fence({
     if (!cfg) return
     const items: MenuItem[] = [
       {
-        label: adding ? '正在提取图标…' : '添加文件 / 程序…',
+        label: adding ? t('fence.extracting') : t('fence.addItems'),
         icon: 'plus',
         onClick: () => {
           if (!adding) addInputRef.current?.click()
         }
       },
-      { label: '重命名…', icon: 'edit', onClick: () => startRename() },
+      { label: t('fence.rename'), icon: 'edit', onClick: () => startRename() },
       ...(hasFolder
-        ? [{ label: '打开文件夹', icon: 'folder' as const, onClick: () => void window.api.openFile(cfg.folder) }]
+        ? [
+            {
+              label: t('fence.openFolder'),
+              icon: 'folder' as const,
+              onClick: () => void window.api.openFile(cfg.folder)
+            }
+          ]
         : []),
-      { label: cfg.folder ? '换文件夹…' : '选择文件夹…', icon: 'folder', onClick: () => {
+      { label: cfg.folder ? t('fence.changeFolder') : t('fence.pickFolder'), icon: 'folder', onClick: () => {
           void window.api.pickFenceFolder(cfg.id).then((f) => {
             if (f) {
               setCfg({ ...cfg, folder: f })
@@ -106,12 +114,12 @@ export default function Fence({
         }
       },
       { separator: true, label: '' },
-      { header: true, label: '网格布局' },
+      { header: true, label: t('fence.grid') },
       ...[
-        { n: 0, label: '自适应（按宽度自动换行）' },
-        { n: 2, label: '大格子（2 列）' },
-        { n: 3, label: '标准（3 列）' },
-        { n: 5, label: '紧凑（5 列）' }
+        { n: 0, label: t('fence.gridAuto') },
+        { n: 2, label: t('fence.gridL') },
+        { n: 3, label: t('fence.gridM') },
+        { n: 5, label: t('fence.gridS') }
       ].map<MenuItem>(({ n, label }) => ({
         label,
         layout: n === 0 ? { cols: 3, rows: 2, flex: true } : { cols: n, rows: 2 },
@@ -124,13 +132,18 @@ export default function Fence({
       })),
       { separator: true, label: '' },
       {
-        label: cfg.locked ? '取消固定（允许拖动）' : '固定位置（禁止拖动）',
+        label: cfg.locked ? t('fence.unlock') : t('fence.lock'),
         icon: 'lock',
         checked: cfg.locked,
         onClick: toggleLocked
       },
-      { label: '新建分区', icon: 'plus', onClick: () => void window.api.addFence() },
-      { label: '删除分区', icon: 'trash', danger: true, onClick: () => void window.api.removeFence(cfg.id) }
+      { label: t('fence.new'), icon: 'plus', onClick: () => void window.api.addFence() },
+      {
+        label: t('fence.delete'),
+        icon: 'trash',
+        danger: true,
+        onClick: () => void window.api.removeFence(cfg.id)
+      }
     ]
     openMenu(e, items)
   }
@@ -319,11 +332,11 @@ export default function Fence({
     (e: React.MouseEvent): void => {
       if (!cfg) return
       openMenu(e, [
-        { label: '打开', onClick: () => void window.api.openFile(target) },
-        { label: '打开所在位置', onClick: () => void window.api.showInFolder(target) },
+        { label: t('common.open'), onClick: () => void window.api.openFile(target) },
+        { label: t('fence.menuReveal'), onClick: () => void window.api.showInFolder(target) },
         { separator: true, label: '' },
         {
-          label: '从此分区移除（保留文件）',
+          label: t('fence.menuRemoveItem'),
           danger: true,
           onClick: () => {
             void window.api.removeFenceItem(cfg.id, itemId).then((c) => {
@@ -378,9 +391,9 @@ export default function Fence({
         />
         <div className="fence-body">
           {loading ? (
-            <div className="fence-empty">加载中…</div>
+            <div className="fence-empty">{t('common.loadingShort')}</div>
           ) : totalCount === 0 ? (
-            <div className="fence-empty">空分区 · 把文件拖进来，或右键「添加文件 / 程序」</div>
+            <div className="fence-empty">{t('fence.emptyBody')}</div>
           ) : (
             <>
               {customItems.map((it) => (
@@ -389,7 +402,7 @@ export default function Fence({
                   className="fence-file fence-custom"
                   onDoubleClick={() => void window.api.openFile(it.target)}
                   onContextMenu={itemMenu(it.id, it.target)}
-                  title={`${it.name}\n双击打开 · 右键移除（保留源文件）`}
+                  title={t('fence.itemTip', { name: it.name })}
                 >
                   {it.icon ? (
                     <img className="file-icon" src={it.icon} alt="" draggable={false} />
@@ -421,15 +434,18 @@ export default function Fence({
         {confirmingClose && (
           <div className="widget-confirm">
             <div className="widget-confirm-msg">
-              「{cfg?.title || folderLabel || '新建分区'}」里还有 {totalCount} 项
+              {t('fence.confirmTitle', {
+                name: cfg?.title || folderLabel || t('fence.untitled'),
+                count: totalCount
+              })}
             </div>
-            <div className="widget-confirm-sub">关闭后分区会隐藏，可在「设置 · 桌面分区」里重新显示。</div>
+            <div className="widget-confirm-sub">{t('fence.confirmSub')}</div>
             <div className="widget-confirm-actions">
               <button className="widget-confirm-cancel" onClick={() => setConfirmingClose(false)}>
-                取消
+                {t('common.cancel')}
               </button>
               <button className="widget-confirm-ok" onClick={hideFence}>
-                关闭
+                {t('common.close')}
               </button>
             </div>
           </div>
@@ -440,22 +456,25 @@ export default function Fence({
           onPointerDown={onResizePointerDown}
           onPointerMove={onResizePointerMove}
           onPointerUp={onResizePointerUp}
-          title="拖拽调整大小"
+          title={t('widget.resize.title')}
         />
       </div>
       {/* 操作条与小部件同款：悬停淡入的深色胶囊，顺序一致：固定 → 关闭 */}
-      <div className="fence-bar" title={cfg?.locked ? '已固定 · 右键菜单' : '拖动移动 · 右键菜单'}>
+      <div
+        className="fence-bar"
+        title={cfg?.locked ? t('fence.barLocked') : t('fence.barDrag')}
+      >
         <button
           className={`fence-pin fence-lock${cfg?.locked ? ' on' : ''}`}
           onClick={toggleLocked}
-          title={cfg?.locked ? '已固定位置：点击解除固定' : '固定位置：锁定后不可拖动'}
+          title={cfg?.locked ? t('widget.lock.on') : t('widget.lock.off')}
         >
           <IconLock size={12} filled={!!cfg?.locked} />
         </button>
         <button
           className="fence-pin fence-close"
           onClick={requestClose}
-          title="关闭分区（隐藏显示，可在控制面板重新打开）"
+          title={t('fence.closeTip')}
         >
           <IconClose size={12} />
         </button>
@@ -478,8 +497,12 @@ export default function Fence({
           />
         ) : (
           <>
-            <span className="fence-label-name">{cfg?.title || folderLabel || '新建分区'}</span>
-            {!loading && <span className="fence-label-count">{totalCount} 项</span>}
+            <span className="fence-label-name">
+              {cfg?.title || folderLabel || t('fence.untitled')}
+            </span>
+            {!loading && (
+              <span className="fence-label-count">{t('fence.count', { count: totalCount })}</span>
+            )}
           </>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Chrome, useWidgetEnv } from './common'
 import { IconChevronDown, IconSearch } from '../Icons'
+import { useT, type MsgKey } from '../i18n'
 
 // ===== 智能搜索小部件：iTab 同款搜索框（浅色磨砂胶囊 + chevron 引擎切换 + 放大镜提交） =====
 
@@ -11,12 +12,14 @@ interface Engine {
   badge: string
   color: string
   url: (q: string) => string
+  /** 需要本地化的引擎名（品牌名一般不翻，百度按语言区分） */
+  nameKey?: MsgKey
 }
 
 const ENGINES: Engine[] = [
   { id: 'bing', name: 'Bing', badge: 'B', color: '#0f6cbd', url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}` },
   { id: 'google', name: 'Google', badge: 'G', color: '#4285f4', url: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}` },
-  { id: 'baidu', name: '百度', badge: '百', color: '#2932e1', url: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}` }
+  { id: 'baidu', name: 'Baidu', nameKey: 'widget.search.engineBaidu', badge: '百', color: '#2932e1', url: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}` }
 ]
 
 const ENGINE_KEY = 'dd-search-engine'
@@ -27,9 +30,11 @@ function loadEngineId(): string {
 }
 
 export function SearchWidget(): React.JSX.Element {
+  const t = useT()
   const { id: widgetId } = useWidgetEnv()
   const [engineId, setEngineId] = useState<string>(loadEngineId)
   const engine = ENGINES.find((e) => e.id === engineId) ?? ENGINES[0]
+  const engName = (e: Engine): string => (e.nameKey ? t(e.nameKey) : e.name)
   const [q, setQ] = useState('')
   const [sugs, setSugs] = useState<string[]>([])
   const [active, setActive] = useState(-1)
@@ -100,13 +105,13 @@ export function SearchWidget(): React.JSX.Element {
   const typed = q.trim().length > 0
 
   return (
-    <Chrome id={widgetId} name="智能搜索" focusOnTap bare>
+    <Chrome id={widgetId} name={t('widget.search.title')} focusOnTap bare>
       <div className="searchw" onPointerDown={() => inputRef.current?.focus()}>
         <div className="search-bar">
           <button
             className="search-engine"
             onClick={() => setPickerOpen((v) => !v)}
-            title={`搜索引擎：${engine.name}（点击选择）`}
+            title={t('widget.search.engineTip', { name: engName(engine) })}
           >
             <span className="search-engine-badge" style={{ background: engine.color }}>
               {engine.badge}
@@ -119,7 +124,7 @@ export function SearchWidget(): React.JSX.Element {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="输入搜索内容"
+            placeholder={t('widget.search.placeholder')}
             spellCheck={false}
           />
           {q && (
@@ -129,12 +134,16 @@ export function SearchWidget(): React.JSX.Element {
                 setQ('')
                 inputRef.current?.focus()
               }}
-              title="清空"
+              title={t('common.clear')}
             >
               ×
             </button>
           )}
-          <button className="search-go" onClick={() => go()} title={`用 ${engine.name} 搜索`}>
+          <button
+            className="search-go"
+            onClick={() => go()}
+            title={t('widget.search.goWith', { name: engName(engine) })}
+          >
             <IconSearch size={17} />
           </button>
         </div>
@@ -149,7 +158,7 @@ export function SearchWidget(): React.JSX.Element {
                 <span className="search-engine-badge" style={{ background: en.color }}>
                   {en.badge}
                 </span>
-                <span className="search-menu-name">{en.name}</span>
+                <span className="search-menu-name">{engName(en)}</span>
                 {en.id === engine.id && <span className="search-menu-check">✓</span>}
               </button>
             ))}
@@ -171,7 +180,9 @@ export function SearchWidget(): React.JSX.Element {
                 </button>
               ))
             ) : (
-              <div className="search-tip">停顿一下出现联想词 · 回车直接用 {engine.name} 搜索</div>
+              <div className="search-tip">
+                {t('widget.search.tip', { name: engName(engine) })}
+              </div>
             )}
           </div>
         )}

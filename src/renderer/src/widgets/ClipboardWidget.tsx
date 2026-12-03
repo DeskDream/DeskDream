@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { Chrome, fmtNotifTime, useWidgetEnv, miniText } from './common'
 import { IconClipboard } from '../Icons'
+import { useT } from '../i18n'
 // ===== 剪贴板历史小部件（主进程历史中心推送，点击再复制） =====
 
 export function ClipboardWidget(): React.JSX.Element {
+  const t = useT()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const [items, setItems] = useState<{ text: string; ts: number }[]>([])
   // 按文本而非 ts 标记「已复制」：主进程轮询会把该条移到顶部并刷新 ts，按 ts 会导致提示闪没
@@ -29,29 +31,31 @@ export function ClipboardWidget(): React.JSX.Element {
   if (widgetSize === 'mini') {
     const latest = items[0]
     return (
-      <Chrome id={widgetId} name="剪贴板历史">
+      <Chrome id={widgetId} name={t('widget.clip.title')}>
         <div
           className={`mini mini--clip${latest ? '' : ' mini--empty'}`}
           onClick={latest ? () => copy(latest) : undefined}
-          title={latest ? '点击复制最近一条' : undefined}
+          title={latest ? t('widget.notif.copyLatest') : undefined}
         >
           <div className="mini-row">
-            <span className="mini-eyebrow">剪贴板</span>
+            <span className="mini-eyebrow">{t('widget.clip.short')}</span>
             <span className="mini-eyebrow dim">
-              {copied ? '已复制' : latest ? fmtNotifTime(latest.ts) : ''}
+              {copied ? t('common.copied') : latest ? fmtNotifTime(latest.ts) : ''}
             </span>
           </div>
           {latest ? (
             <>
-              <div className="mini-clip-preview">{miniText(latest.text) || '空白内容'}</div>
-              <div className="mini-cap dim">{items.length} 条</div>
+              <div className="mini-clip-preview">
+                {miniText(latest.text) || t('widget.clip.blank')}
+              </div>
+              <div className="mini-cap dim">{t('common.items', { count: items.length })}</div>
             </>
           ) : (
             <div className="mini-empty">
               <div className="mini-empty-ico">
                 <IconClipboard size={18} />
               </div>
-              <span className="mini-empty-text">暂无剪贴记录</span>
+              <span className="mini-empty-text">{t('widget.clip.empty')}</span>
             </div>
           )}
         </div>
@@ -60,31 +64,35 @@ export function ClipboardWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="剪贴板历史">
+    <Chrome id={widgetId} name={t('widget.clip.title')}>
       <div className="clip">
         <div className="clip-head">
-          <span className="clip-title">剪贴板</span>
-          <span className="clip-note">{items.length ? `${items.length} 条` : ''}</span>
+          <span className="clip-title">{t('widget.clip.short')}</span>
+          <span className="clip-note">
+            {items.length ? t('common.items', { count: items.length }) : ''}
+          </span>
           <button className="clip-clear" onClick={() => void window.api.clipboardClearHistory()}>
-            清空
+            {t('common.clear')}
           </button>
         </div>
         {items.length === 0 ? (
           <div className="clip-empty">
             <IconClipboard size={28} className="empty-ico" />
-            <span>复制的内容会出现在这里</span>
-            <span className="empty-sub">点击任意一条即可重新复制</span>
+            <span>{t('widget.clip.emptyTitle')}</span>
+            <span className="empty-sub">{t('widget.clip.emptySub')}</span>
           </div>
         ) : (
           <div className="clip-list">
             {items.map((it) => (
-              <div key={it.ts} className="clip-item" onClick={() => copy(it)} title="点击复制">
+              <div key={it.ts} className="clip-item" onClick={() => copy(it)} title={t('widget.clip.copy')}>
                 <span className="clip-text">{it.text}</span>
                 <span className="clip-time">
                   {new Date(it.ts).getHours().toString().padStart(2, '0')}:
                   {new Date(it.ts).getMinutes().toString().padStart(2, '0')}
                 </span>
-                <span className={`clip-tip${copied && copied === it.text ? ' show' : ''}`}>已复制</span>
+                <span className={`clip-tip${copied && copied === it.text ? ' show' : ''}`}>
+                  {t('common.copied')}
+                </span>
               </div>
             ))}
           </div>

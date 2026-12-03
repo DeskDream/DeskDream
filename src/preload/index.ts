@@ -33,6 +33,19 @@ const api = {
     ipcRenderer.on(IPC.launcherEnabledChanged, listener)
     return () => ipcRenderer.removeListener(IPC.launcherEnabledChanged, listener)
   },
+  /** 桌宠桌面感知：前台应用与系统空闲秒数 */
+  getAmbient: (): Promise<{ exe: string; title: string; idle: number }> =>
+    ipcRenderer.invoke(IPC.ambientGet),
+  /** 界面语言：当前值 / 切换 / 其它窗口切换后的广播 */
+  getLocale: (): Promise<string> => ipcRenderer.invoke(IPC.localeGet),
+  setLocale: (locale: string): void => {
+    ipcRenderer.send(IPC.localeSet, locale)
+  },
+  onLocaleChanged: (cb: (locale: string) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, locale: string): void => cb(locale)
+    ipcRenderer.on(IPC.localeChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.localeChanged, listener)
+  },
   /** 控制中心总览「桌面」开关：分区 + 小部件整体隐藏/显示（会话级） */
   getDesktopSuppressed: (): Promise<boolean> => ipcRenderer.invoke(IPC.desktopGetSuppressed),
   setDesktopSuppressed: (on: boolean): Promise<boolean> =>

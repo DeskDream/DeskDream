@@ -138,6 +138,16 @@ export interface TodoItem {
   date?: string
 }
 
+/** 桌宠「桌面感知」的一次采样：前台进程名、窗口标题、系统空闲秒数 */
+export interface AmbientInfo {
+  /** 前台应用可执行文件名（小写、不含 .exe），拿不到为空 */
+  exe: string
+  /** 前台窗口标题（截断 120 字） */
+  title: string
+  /** 系统空闲秒数（无键盘鼠标输入） */
+  idle: number
+}
+
 /** 桌宠形态：desktop=桌面立绘 / follow=迷你跟随光标 / ball=悬浮球 / edge=屏幕边缘挂件 */
 export type PetMode = 'desktop' | 'follow' | 'ball' | 'edge'
 

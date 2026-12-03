@@ -9,6 +9,7 @@ import { copyFile, mkdir, mkdtemp, readdir, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, extname, join, sep } from 'path'
 import { importPetModelDir, listPetModels, modelDir, type PetModelInfo } from './pet-models'
+import { t } from './i18n'
 
 interface Extractor {
   cmd: string
@@ -45,7 +46,7 @@ function runExtractor(cmd: string, args: string[]): Promise<void> {
     child.on('error', reject)
     child.on('close', (code) => {
       if (code === 0) resolve()
-      else reject(new Error(err.trim() || `解压进程退出码 ${code}`))
+      else reject(new Error(err.trim() || t('err.petUnzipCode', { code: String(code) })))
     })
   })
 }
@@ -77,13 +78,13 @@ async function findPetRoot(dir: string, depth: number): Promise<string | null> {
 /** 按扩展名选择解压工具并解压到指定目录（zip / rar） */
 async function extractArchive(file: string, dest: string): Promise<void> {
   const ext = extname(file).toLowerCase()
-  if (ext !== '.zip' && ext !== '.rar') throw new Error('只支持 .zip / .rar 压缩包')
+  if (ext !== '.zip' && ext !== '.rar') throw new Error(t('err.petZipOnly'))
   const tool = findExtractor(ext)
   if (!tool) {
     throw new Error(
       ext === '.rar'
-        ? '系统未找到 rar 解压工具，请安装 7-Zip、Bandizip 或 WinRAR 后重试'
-        : '系统未找到可用的解压工具'
+        ? t('err.petNoRarTool')
+        : t('err.petNoTool')
     )
   }
   await runExtractor(tool.cmd, tool.args(file, dest))
@@ -112,10 +113,10 @@ async function findVmd(dir: string, depth: number): Promise<string[]> {
  */
 export async function importPetMotions(id: string, files: string[]): Promise<number> {
   const model = (await listPetModels()).find((m) => m.id === id)
-  if (!model) throw new Error('模型不存在')
-  if (model.kind !== 'mmd') throw new Error('只有 MMD 模型支持追加 VMD 动作')
+  if (!model) throw new Error(t('err.petNoModel'))
+  if (model.kind !== 'mmd') throw new Error(t('err.petMmdOnly'))
   const dir = modelDir(id)
-  if (!dir) throw new Error('模型目录不存在')
+  if (!dir) throw new Error(t('err.petNoDir'))
   const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-motion-'))
   try {
     const vmdFiles: string[] = []
@@ -129,7 +130,7 @@ export async function importPetMotions(id: string, files: string[]): Promise<num
         vmdFiles.push(...(await findVmd(sub, 6)))
       }
     }
-    if (!vmdFiles.length) throw new Error('没有找到 .vmd 动作文件')
+    if (!vmdFiles.length) throw new Error(t('err.petNoVmd'))
     const dest = join(dir, 'motions')
     await mkdir(dest, { recursive: true })
     let added = 0
@@ -159,7 +160,7 @@ export async function importPetArchive(
     onStage?.('extract')
     await extractArchive(file, tmp)
     const root = await findPetRoot(tmp, 4)
-    if (!root) throw new Error('压缩包里没有找到模型（.model3.json / .pmx / .pmd），请确认模型完整')
+    if (!root) throw new Error(t('err.petNoModelInZip'))
     // 压缩包直接解到根时用压缩包名，否则沿用模型子目录名
     const nameHint = root === tmp ? basename(file, extname(file)) : undefined
     return await importPetModelDir(root, onCopy, nameHint)

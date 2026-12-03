@@ -20,6 +20,9 @@ import {
   type WebEntry
 } from './webEntries'
 
+import { useT } from './i18n'
+import type { MsgKey } from '../../shared/locales'
+
 export type ThemeId = string
 
 /** 启动台图标大小档位：小 / 标准 / 大 / 特大（localStorage 记忆） */
@@ -27,12 +30,12 @@ const LAUNCHER_SIZE_KEY = 'dd-launcher-size'
 type LauncherSize = 's' | 'm' | 'l' | 'xl'
 const LAUNCHER_SIZES: Record<
   LauncherSize,
-  { label: string; page: number; icon: number }
+  { label: MsgKey; page: number; icon: number }
 > = {
-  s: { label: '小', page: 45, icon: 60 },
-  m: { label: '标准', page: 35, icon: 84 },
-  l: { label: '大', page: 25, icon: 118 },
-  xl: { label: '特大', page: 20, icon: 148 }
+  s: { label: 'launcher.size.s', page: 45, icon: 60 },
+  m: { label: 'launcher.size.m', page: 35, icon: 84 },
+  l: { label: 'launcher.size.l', page: 25, icon: 118 },
+  xl: { label: 'launcher.size.xl', page: 20, icon: 148 }
 }
 const loadLauncherSize = (): LauncherSize => {
   const v = localStorage.getItem(LAUNCHER_SIZE_KEY) as LauncherSize | null
@@ -72,6 +75,7 @@ function AppIcon({ item, size }: { item: Entry; size: number }): React.JSX.Eleme
 }
 
 export default function App(): React.JSX.Element {
+  const t = useT()
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(0)
   const [activeIdx, setActiveIdx] = useState(-1)
@@ -310,7 +314,7 @@ export default function App(): React.JSX.Element {
         setDraftIcon(icon)
         setEditErr('')
       })
-      .catch(() => setEditErr('图片读取失败，请换一张 PNG/JPG/BMP 图片'))
+      .catch(() => setEditErr(t('launcher.err.image')))
   }
 
   const onEditIconFile = (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -322,12 +326,12 @@ export default function App(): React.JSX.Element {
   const addWeb = async (): Promise<void> => {
     const raw = addUrl.trim()
     if (!raw) {
-      setAddErr('请输入网址')
+      setAddErr(t('launcher.err.urlEmpty'))
       return
     }
     const url = normalizeInputUrl(raw)
     if (!/^https?:\/\//i.test(url)) {
-      setAddErr('网址格式不对')
+      setAddErr(t('launcher.err.urlBad'))
       return
     }
     setAddBusy(true)
@@ -342,7 +346,7 @@ export default function App(): React.JSX.Element {
       setAddUrl('')
       setAddName('')
     } catch {
-      setAddErr('添加失败，请重试')
+      setAddErr(t('launcher.err.addFailed'))
     } finally {
       setAddBusy(false)
     }
@@ -355,10 +359,10 @@ export default function App(): React.JSX.Element {
       openMenu(
         e,
         [
-          { label: '打开网页', onClick: () => launchItem(item) },
-          { label: '重命名 · 换图标…', onClick: () => openEdit(item) },
+          { label: t('dock.menu.openWeb'), onClick: () => launchItem(item) },
+          { label: t('launcher.menu.rename'), onClick: () => openEdit(item) },
           { separator: true, label: '' },
-          { label: '删除网页', danger: true, onClick: () => deleteEntry(item) }
+          { label: t('launcher.menu.deleteWeb'), danger: true, onClick: () => deleteEntry(item) }
         ],
         { refocusOnPick: true }
       )
@@ -366,11 +370,11 @@ export default function App(): React.JSX.Element {
       openMenu(
         e,
         [
-          { label: '打开', onClick: () => launchItem(item) },
-          { label: '重命名 · 换图标…', onClick: () => openEdit(item) },
+          { label: t('launcher.menu.open'), onClick: () => launchItem(item) },
+          { label: t('launcher.menu.rename'), onClick: () => openEdit(item) },
           { separator: true, label: '' },
-          { label: '从启动台移除（保留源文件）', danger: true, onClick: () => deleteEntry(item) },
-          { label: '打开文件位置', onClick: () => void window.api.showInFolder(item.target ?? '') }
+          { label: t('launcher.menu.remove'), danger: true, onClick: () => deleteEntry(item) },
+          { label: t('dock.menu.reveal'), onClick: () => void window.api.showInFolder(item.target ?? '') }
         ],
         { refocusOnPick: true }
       )
@@ -426,9 +430,9 @@ export default function App(): React.JSX.Element {
     openMenu(
       e,
       [
-        { header: true, label: '图标大小' },
+        { header: true, label: t('launcher.iconSize') },
         ...(['s', 'm', 'l', 'xl'] as LauncherSize[]).map((k) => ({
-          label: LAUNCHER_SIZES[k].label,
+          label: t(LAUNCHER_SIZES[k].label),
           checked: lgSize === k,
           onClick: () => changeSize(k)
         }))
@@ -467,32 +471,32 @@ export default function App(): React.JSX.Element {
       {/* 添加应用 / 网页 / 图标大小入口（启动台条目完全由用户添加；主题在系统设置里改） */}
       <button
         className="add-web-chip size-chip"
-        title="图标大小"
+        title={t('launcher.iconSize')}
         onClick={sizeMenu}
       >
         <IconGrid size={14} />
       </button>
       <button
         className="add-web-chip add-app-chip"
-        title="添加应用（exe / 快捷方式 / 任意文件，自动提取图标）"
+        title={t('launcher.addApp.title')}
         onClick={() => void addApps()}
         disabled={picking}
       >
-        {picking ? '添加中…' : (
+        {picking ? t('launcher.adding') : (
           <>
-            <IconPlus size={13} /> 应用
+            <IconPlus size={13} /> {t('launcher.addApp')}
           </>
         )}
       </button>
       <button
         className="add-web-chip"
-        title="添加网页快捷方式（自动获取网站图标）"
+        title={t('launcher.addWeb.title')}
         onClick={() => {
           setAddErr('')
           setAddOpen(true)
         }}
       >
-        <IconPlus size={13} /> 网页
+        <IconPlus size={13} /> {t('launcher.addWeb')}
       </button>
 
       <div className="search-wrap">
@@ -500,7 +504,7 @@ export default function App(): React.JSX.Element {
         <input
           ref={searchRef}
           className="search"
-          placeholder="搜索应用与网页…"
+          placeholder={t('launcher.search.placeholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           spellCheck={false}
@@ -510,14 +514,14 @@ export default function App(): React.JSX.Element {
       {query.trim() ? (
         <div className="grid">
           {(filtered ?? []).map((item, i) => renderTile(item, i))}
-          {filtered?.length === 0 && <div className="empty">没有找到「{query}」</div>}
+          {filtered?.length === 0 && <div className="empty">{t('launcher.search.empty', { query })}</div>}
         </div>
       ) : (
         <>
           <div className="grid">
             {(pages[safePage] ?? []).map((a, i) => renderTile(a, i))}
             {allItems.length === 0 && (
-              <div className="empty">启动台是空的 · 点右上角「应用」加程序，「网页」加网址</div>
+              <div className="empty">{t('launcher.emptyGrid')}</div>
             )}
           </div>
           {pages.length > 1 && (
@@ -535,7 +539,7 @@ export default function App(): React.JSX.Element {
       )}
 
       <div className="hint">
-        点击启动 · 右键移除 / 改名换图标 · {launcherHotkey || '未设置热键'} 唤起 · 点空白处 / Esc 收起
+        {t('launcher.footer', { hotkey: launcherHotkey || t('common.none') })}
       </div>
 
       {/* ===== 重命名 / 换图标弹窗（支持拖拽 / Ctrl+V 粘贴图片换图标） ===== */}
@@ -556,7 +560,9 @@ export default function App(): React.JSX.Element {
               if (f) draftFromImageFile(f)
             }}
           >
-            <div className="lm-title">{editing.isWeb ? '编辑网页' : '编辑应用'}</div>
+            <div className="lm-title">
+              {editing.isWeb ? t('launcher.edit.web') : t('launcher.edit.app')}
+            </div>
             <div className="lm-edit-row">
               {(() => {
                 const original = editing.isWeb
@@ -573,21 +579,21 @@ export default function App(): React.JSX.Element {
                 className="lm-input"
                 value={draftName}
                 onChange={(e) => setDraftName(e.target.value)}
-                placeholder="显示名称"
+                placeholder={t('launcher.field.name')}
                 maxLength={24}
                 autoFocus
               />
             </div>
             <div className="lm-ops">
               <button className="lm-btn" onClick={pickEditIcon}>
-                更换图标…
+                {t('launcher.changeIcon')}
               </button>
               <button className="lm-btn danger" onClick={() => deleteEntry({ id: editing.key, name: draftName, isWeb: editing.isWeb })}>
-                {editing.isWeb ? '删除网页' : '从启动台移除'}
+                {editing.isWeb ? t('launcher.menu.deleteWeb') : t('launcher.menu.remove')}
               </button>
               <span className="lm-gap" />
               <button className="lm-btn primary" onClick={saveEdit}>
-                保存
+                {t('common.save')}
               </button>
             </div>
             {editErr && <div className="lm-err">{editErr}</div>}
@@ -606,10 +612,10 @@ export default function App(): React.JSX.Element {
       {addOpen && (
         <div className="lm-backdrop" onMouseDown={() => !addBusy && setAddOpen(false)}>
           <div className="lm-card" onMouseDown={(e) => e.stopPropagation()}>
-            <div className="lm-title">添加网页</div>
+            <div className="lm-title">{t('launcher.dialog.addWeb')}</div>
             <input
               className="lm-input lm-mb"
-              placeholder="网址，如 bilibili.com"
+              placeholder={t('launcher.field.url')}
               value={addUrl}
               onChange={(e) => setAddUrl(e.target.value)}
               onKeyDown={(e) => {
@@ -620,7 +626,7 @@ export default function App(): React.JSX.Element {
             />
             <input
               className="lm-input lm-mb"
-              placeholder="名称（留空用域名）"
+              placeholder={t('launcher.field.nameOptional')}
               value={addName}
               onChange={(e) => setAddName(e.target.value)}
               maxLength={24}
@@ -631,12 +637,12 @@ export default function App(): React.JSX.Element {
             />
             <div className="lm-ops">
               <button className="lm-btn primary" onClick={() => void addWeb()} disabled={addBusy}>
-                {addBusy ? '获取图标中…' : '添加'}
+                {addBusy ? t('launcher.fetchingIcon') : t('launcher.add')}
               </button>
               <button className="lm-btn" onClick={() => setAddOpen(false)} disabled={addBusy}>
-                取消
+                {t('common.cancel')}
               </button>
-              <span className="lm-tip">网站图标会自动获取，添加后同时出现在启动台和 Dock 编辑器</span>
+              <span className="lm-tip">{t('launcher.addWeb.tip')}</span>
             </div>
             {addErr && <div className="lm-err">{addErr}</div>}
           </div>

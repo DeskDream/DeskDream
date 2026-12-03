@@ -1,6 +1,7 @@
 import { StrictMode, type ComponentType } from 'react'
 import ReactDOM from 'react-dom/client'
 import { hydrateConfig } from './configStore'
+import { initI18n } from './i18n'
 import './assets/main.css'
 import './assets/themes.css'
 import './assets/dock.css'
@@ -43,6 +44,8 @@ async function boot(): Promise<void> {
   if (page) document.documentElement.classList.add(`${page}-page`)
   // 右键菜单页不读配置，跳过可省一次 IPC，让菜单更快出现
   if (page !== 'menu') await hydrateConfig()
+  // 语言在渲染前定好，避免首帧闪一下中文再切
+  initI18n()
 
   let Root: PageComponent
   try {

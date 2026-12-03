@@ -23,7 +23,8 @@ import {
   IconPuzzle,
   IconWind
 } from './Icons'
-import { widgetMeta } from '../../shared/widgets'
+import { useLocale, useT, type MsgKey } from './i18n'
+import { WIDGET_LABEL } from './widgetLabels'
 import type {
   NotifItem,
   TodoItem,
@@ -67,15 +68,21 @@ function daysUntil(date: string): number | null {
   return Math.round((t.getTime() - today0.getTime()) / 86400000)
 }
 
-function daysText(date: string): string {
+/** 倒数日文案：需要 t，所以由调用方传入（各编辑器组件内已有 useT） */
+function daysText(
+  date: string,
+  t: (key: MsgKey, vars?: Record<string, string | number>) => string
+): string {
   const d = daysUntil(date)
   if (d === null) return date
-  return d === 0 ? '今天' : d > 0 ? `${d} 天后` : `${-d} 天前`
+  if (d === 0) return t('common.today')
+  return d > 0 ? t('widget.todo.daysAfter', { days: d }) : t('widget.todo.daysAgo', { days: -d })
 }
 
 // ===== 内容区：备忘录 =====
 
 function MemoEditor({ id }: { id: string }): React.JSX.Element {
+  const t = useT()
   const [text, setText] = useState<string | null>(null)
   const [saved, setSaved] = useState(true)
   const textRef = useRef('')
@@ -143,25 +150,25 @@ function MemoEditor({ id }: { id: string }): React.JSX.Element {
   return (
     <div className="wset-memo">
       {text === null ? (
-        <div className="wset-empty">加载中…</div>
+        <div className="wset-empty">{t('common.loadingShort')}</div>
       ) : (
         <textarea
           className="wset-textarea"
           value={text}
           onChange={(e) => onChange(e.target.value)}
           onBlur={flush}
-          placeholder="记点什么…"
+          placeholder={t('widget.memo.placeholder')}
           spellCheck={false}
         />
       )}
       <div className="wset-memo-foot">
-        <span>{saved ? '已保存' : '保存中…'}</span>
+        <span>{saved ? t('widget.memo.saved') : t('widget.memo.saving')}</span>
         <span className="wset-mini-ops">
           <button className="wset-mini-btn" onClick={() => void doImport()}>
-            导入
+            {t('common.import')}
           </button>
           <button className="wset-mini-btn" onClick={() => void window.api.memoExport(id)}>
-            导出
+            {t('common.export')}
           </button>
         </span>
       </div>
@@ -172,6 +179,7 @@ function MemoEditor({ id }: { id: string }): React.JSX.Element {
 // ===== 内容区：天气城市 =====
 
 function WeatherEditor({ id }: { id: string }): React.JSX.Element {
+  const t = useT()
   const [loc, setLoc] = useState<WidgetWeatherLoc | null>(null)
   const rawRef = useRef<WidgetData>({})
   const [query, setQuery] = useState('')
@@ -213,7 +221,11 @@ function WeatherEditor({ id }: { id: string }): React.JSX.Element {
       const lat = Number(g.latitude)
       const lon = Number(g.longitude)
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('bad geo')
-      const name = (await window.api.weatherReverse(lat, lon).catch(() => null)) || g.city || g.region || '当前位置'
+      const name =
+        (await window.api.weatherReverse(lat, lon).catch(() => null)) ||
+        g.city ||
+        g.region ||
+        t('widget.wx.here')
       save({ name, lat, lon })
     } catch {
       /* 定位失败保持原城市 */
@@ -238,9 +250,9 @@ function WeatherEditor({ id }: { id: string }): React.JSX.Element {
     <div className="wset-wx">
       <div className="wset-city">
         <IconMapPin size={15} className="wset-city-pin" />
-        <span className="wset-city-name">{loc?.name ?? '未设置城市'}</span>
+        <span className="wset-city-name">{loc?.name ?? t('wset.wx.noCity')}</span>
         <button className="wset-mini-btn" onClick={() => void detect()} disabled={busy}>
-          {busy ? '定位中…' : '使用当前位置'}
+          {busy ? t('widget.wx.locating') : t('widget.wx.useCurrent')}
         </button>
       </div>
       <div className="wset-field">
@@ -252,10 +264,10 @@ function WeatherEditor({ id }: { id: string }): React.JSX.Element {
             setSearched(false)
           }}
           onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Enter' && void search()}
-          placeholder="搜索城市，如：杭州"
+          placeholder={t('wset.wx.searchPlaceholder')}
         />
         <button className="wset-mini-btn solid" onClick={() => void search()} disabled={!query.trim()}>
-          搜索
+          {t('widget.wx.search')}
         </button>
       </div>
       {(results.length > 0 || (searched && query.trim())) && (
@@ -265,7 +277,7 @@ function WeatherEditor({ id }: { id: string }): React.JSX.Element {
               {r.name}
             </button>
           ))}
-          {results.length === 0 && <div className="wset-empty">没有找到该城市</div>}
+          {results.length === 0 && <div className="wset-empty">{t('widget.wx.notFound')}</div>}
         </div>
       )}
     </div>
@@ -275,6 +287,7 @@ function WeatherEditor({ id }: { id: string }): React.JSX.Element {
 // ===== 内容区：待办 =====
 
 function TodoEditor({ id }: { id: string }): React.JSX.Element {
+  const t = useT()
   const [items, setItems] = useState<TodoItem[] | null>(null)
   const [text, setText] = useState('')
   const [date, setDate] = useState('')
@@ -311,12 +324,12 @@ function TodoEditor({ id }: { id: string }): React.JSX.Element {
 
   const add = (): void => {
     if (items === null) return
-    const t = text.trim()
-    if (!t) return
+    const label = text.trim()
+    if (!label) return
     const used = new Set(items.map((it) => it.id))
     let nid = Date.now()
     while (used.has(nid)) nid++
-    persist([...items, { id: nid, text: t, done: false, date: date || undefined }])
+    persist([...items, { id: nid, text: label, done: false, date: date || undefined }])
     setText('')
     setDate('')
   }
@@ -339,7 +352,7 @@ function TodoEditor({ id }: { id: string }): React.JSX.Element {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Enter' && add()}
-          placeholder="添加待办…"
+          placeholder={t('widget.todo.addPlaceholder')}
           maxLength={60}
         />
         <input
@@ -347,20 +360,25 @@ function TodoEditor({ id }: { id: string }): React.JSX.Element {
           type="date"
           value={date}
           onChange={(e) => setDate(e.target.value)}
-          title="可选：倒数日"
+          title={t('widget.todo.dateTip')}
         />
-        <button className="wset-add-btn" onClick={add} disabled={!text.trim() || items === null} title="添加">
+        <button
+          className="wset-add-btn"
+          onClick={add}
+          disabled={!text.trim() || items === null}
+          title={t('common.add')}
+        >
           <IconPlus size={13} />
         </button>
       </div>
       {items === null ? (
-        <div className="wset-empty">加载中…</div>
+        <div className="wset-empty">{t('common.loadingShort')}</div>
       ) : items.length === 0 ? (
-        <div className="wset-empty">还没有待办</div>
+        <div className="wset-empty">{t('widget.todo.emptyTitle')}</div>
       ) : (
         <>
           <div className="wset-sub-row">
-            {pending} 项未完成 · 共 {items.length} 项
+            {t('wset.todo.pending', { pending, total: items.length })}
           </div>
           <div className="wset-list">
             {items.map((it) => (
@@ -370,9 +388,11 @@ function TodoEditor({ id }: { id: string }): React.JSX.Element {
                 </button>
                 <span className="wset-li-main">
                   <span className="wset-li-title">{it.text}</span>
-                  {it.date && <span className="wset-li-sub">{daysText(it.date)}</span>}
+                  {it.date && (
+                    <span className="wset-li-sub">{daysText(it.date, t)}</span>
+                  )}
                 </span>
-                <button className="wset-li-btn" onClick={() => remove(it.id)} title="删除">
+                <button className="wset-li-btn" onClick={() => remove(it.id)} title={t('common.delete')}>
                   <IconClose size={10} />
                 </button>
               </div>
@@ -387,6 +407,7 @@ function TodoEditor({ id }: { id: string }): React.JSX.Element {
 // ===== 内容区：日历提醒 =====
 
 function CalendarEditor({ id }: { id: string }): React.JSX.Element {
+  const t = useT()
   const [rem, setRem] = useState<Record<string, WidgetReminder> | null>(null)
   const [date, setDate] = useState(todayStr())
   const [time, setTime] = useState('')
@@ -423,9 +444,12 @@ function CalendarEditor({ id }: { id: string }): React.JSX.Element {
   }
 
   const add = (): void => {
-    const t = text.trim()
-    if (!rem || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !t) return
-    persist({ ...rem, [date]: { text: t, time: /^\d{1,2}:\d{2}$/.test(time) ? time : undefined } })
+    const label = text.trim()
+    if (!rem || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !label) return
+    persist({
+      ...rem,
+      [date]: { text: label, time: /^\d{1,2}:\d{2}$/.test(time) ? time : undefined }
+    })
     setText('')
     setTime('')
   }
@@ -443,23 +467,34 @@ function CalendarEditor({ id }: { id: string }): React.JSX.Element {
     <div>
       <div className="wset-field">
         <input className="wset-input wset-input--date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-        <input className="wset-input wset-input--time" type="time" value={time} onChange={(e) => setTime(e.target.value)} title="提醒时间（默认 09:00）" />
+        <input
+          className="wset-input wset-input--time"
+          type="time"
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
+          title={t('wset.cal.timeTip')}
+        />
         <input
           className="wset-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Enter' && add()}
-          placeholder="提醒内容"
+          placeholder={t('wset.cal.placeholder')}
           maxLength={40}
         />
-        <button className="wset-add-btn" onClick={add} disabled={!text.trim() || !rem} title="添加提醒">
+        <button
+          className="wset-add-btn"
+          onClick={add}
+          disabled={!text.trim() || !rem}
+          title={t('wset.cal.addTip')}
+        >
           <IconPlus size={13} />
         </button>
       </div>
       {rem === null ? (
-        <div className="wset-empty">加载中…</div>
+        <div className="wset-empty">{t('common.loadingShort')}</div>
       ) : entries.length === 0 ? (
-        <div className="wset-empty">还没有日期提醒</div>
+        <div className="wset-empty">{t('wset.cal.empty')}</div>
       ) : (
         <div className="wset-list">
           {entries.map(([d, r]) => (
@@ -470,7 +505,11 @@ function CalendarEditor({ id }: { id: string }): React.JSX.Element {
                   {d} · {r.time || '09:00'}
                 </span>
               </span>
-              <button className="wset-li-btn" onClick={() => remove(d)} title="删除提醒">
+              <button
+                className="wset-li-btn"
+                onClick={() => remove(d)}
+                title={t('widget.cal.reminderRemove')}
+              >
                 <IconClose size={10} />
               </button>
             </div>
@@ -484,6 +523,7 @@ function CalendarEditor({ id }: { id: string }): React.JSX.Element {
 // ===== 内容区：倒计时 =====
 
 function CountdownEditor({ id }: { id: string }): React.JSX.Element {
+  const t = useT()
   const [ev, setEv] = useState<{ name: string; date: string } | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [name, setName] = useState('')
@@ -534,13 +574,13 @@ function CountdownEditor({ id }: { id: string }): React.JSX.Element {
           className="wset-input"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="名称，如：生日"
+          placeholder={t('widget.cd.name')}
           maxLength={20}
         />
         <input className="wset-input wset-input--date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </div>
       <div className="wset-sub-row">
-        {ev ? `${ev.name} · ${daysText(ev.date)}` : '还没有设置倒计时'}
+        {ev ? `${ev.name} · ${daysText(ev.date, t)}` : t('wset.cd.none')}
         <span className="wset-mini-ops">
           {ev && (
             <button
@@ -551,7 +591,7 @@ function CountdownEditor({ id }: { id: string }): React.JSX.Element {
                 setDate('')
               }}
             >
-              清除
+              {t('wset.cd.clear')}
             </button>
           )}
           <button
@@ -559,7 +599,7 @@ function CountdownEditor({ id }: { id: string }): React.JSX.Element {
             onClick={save}
             disabled={!loaded || !name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)}
           >
-            保存
+            {t('common.save')}
           </button>
         </span>
       </div>
@@ -570,6 +610,8 @@ function CountdownEditor({ id }: { id: string }): React.JSX.Element {
 // ===== 内容区：剪贴板 / 通知 =====
 
 function ClipboardPanel(): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const [items, setItems] = useState<{ text: string; ts: number }[]>([])
   const [copied, setCopied] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -584,9 +626,9 @@ function ClipboardPanel(): React.JSX.Element {
     return () => off()
   }, [])
 
-  const copy = (t: string): void => {
-    window.api.clipboardWrite(t)
-    setCopied(t)
+  const copy = (text: string): void => {
+    window.api.clipboardWrite(text)
+    setCopied(text)
     window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setCopied(''), 1200)
   }
@@ -594,27 +636,34 @@ function ClipboardPanel(): React.JSX.Element {
   return (
     <div>
       {items.length === 0 ? (
-        <div className="wset-empty">复制的内容会出现在这里</div>
+        <div className="wset-empty">{t('widget.clip.emptyTitle')}</div>
       ) : (
         <div className="wset-list">
           {items.map((it) => (
-            <div key={it.ts} className="wset-li wset-li--click" onClick={() => copy(it.text)} title="点击复制">
+            <div
+              key={it.ts}
+              className="wset-li wset-li--click"
+              onClick={() => copy(it.text)}
+              title={t('widget.clip.copy')}
+            >
               <span className="wset-li-main">
                 <span className="wset-li-title" title={it.text}>
                   {it.text}
                 </span>
                 <span className="wset-li-sub">
-                  {new Date(it.ts).toLocaleString('zh-CN', { hour12: false })}
+                  {new Date(it.ts).toLocaleString(locale, { hour12: false })}
                 </span>
               </span>
-              <span className={`wset-tip${copied === it.text ? ' show' : ''}`}>已复制</span>
+              <span className={`wset-tip${copied === it.text ? ' show' : ''}`}>
+                {t('common.copied')}
+              </span>
             </div>
           ))}
         </div>
       )}
       {items.length > 0 && (
         <div className="wset-sub-row">
-          <span>{items.length} 条记录 · 点击复制</span>
+          <span>{t('wset.records', { count: items.length })}</span>
           <button
             className="wset-mini-btn danger"
             onClick={() => {
@@ -627,7 +676,7 @@ function ClipboardPanel(): React.JSX.Element {
               void window.api.clipboardClearHistory()
             }}
           >
-            {confirming ? '确认清空' : '清空'}
+            {confirming ? t('wset.confirmClear') : t('common.clear')}
           </button>
         </div>
       )}
@@ -636,6 +685,8 @@ function ClipboardPanel(): React.JSX.Element {
 }
 
 function NoticePanel(): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const [items, setItems] = useState<NotifItem[]>([])
   const [copied, setCopied] = useState(0)
   const [confirming, setConfirming] = useState(false)
@@ -660,22 +711,29 @@ function NoticePanel(): React.JSX.Element {
   return (
     <div>
       {items.length === 0 ? (
-        <div className="wset-empty">灵动岛的消息会存档在这里</div>
+        <div className="wset-empty">{t('widget.notif.emptySub')}</div>
       ) : (
         <div className="wset-list">
           {items.map((it) => (
-            <div key={it.id} className="wset-li wset-li--click" onClick={() => copy(it)} title="点击复制内容">
+            <div
+              key={it.id}
+              className="wset-li wset-li--click"
+              onClick={() => copy(it)}
+              title={t('widget.notif.copy')}
+            >
               <span className="wset-li-main">
                 <span className="wset-li-title">{it.title}</span>
                 <span className="wset-li-sub">
-                  {new Date(it.ts).toLocaleString('zh-CN', { hour12: false })}
+                  {new Date(it.ts).toLocaleString(locale, { hour12: false })}
                   {it.body ? ` · ${it.body}` : ''}
                 </span>
               </span>
-              <span className={`wset-tip${copied === it.id ? ' show' : ''}`}>已复制</span>
+              <span className={`wset-tip${copied === it.id ? ' show' : ''}`}>
+                {t('common.copied')}
+              </span>
               <button
                 className="wset-del"
-                title="删除这条"
+                title={t('widget.notif.delete')}
                 onClick={(e) => {
                   e.stopPropagation()
                   void window.api.notificationDelete(it.id)
@@ -689,7 +747,7 @@ function NoticePanel(): React.JSX.Element {
       )}
       {items.length > 0 && (
         <div className="wset-sub-row">
-          <span>{items.length} 条记录 · 点击复制内容</span>
+          <span>{t('wset.recordsNotif', { count: items.length })}</span>
           <button
             className="wset-mini-btn danger"
             onClick={() => {
@@ -702,7 +760,7 @@ function NoticePanel(): React.JSX.Element {
               void window.api.notificationClearHistory()
             }}
           >
-            {confirming ? '确认清空' : '清空'}
+            {confirming ? t('wset.confirmClear') : t('common.clear')}
           </button>
         </div>
       )}
@@ -710,15 +768,16 @@ function NoticePanel(): React.JSX.Element {
   )
 }
 
-const INFO_TEXT: Record<string, string> = {
-  monitor: '系统监控无需内容设置，卡片会实时展示 CPU、内存与网络曲线。',
-  spectrum: '音频频谱无需内容设置。在卡片上点「开始」，允许共享系统音频即可。',
-  'custom-html': '网页内容来自导入的 HTML 文件，需要换页面时在商店重新导入。'
+const INFO_KEY: Record<string, MsgKey> = {
+  monitor: 'wset.info.monitor',
+  spectrum: 'wset.info.spectrum',
+  'custom-html': 'wset.info.customHtml'
 }
 
 // ===== 主面板 =====
 
 export default function WidgetSettings(): React.JSX.Element {
+  const t = useT()
   const [cfg, setCfg] = useState<WidgetConfig | null>(null)
   const [draft, setDraft] = useState('')
   const [confirming, setConfirming] = useState(false)
@@ -771,12 +830,12 @@ export default function WidgetSettings(): React.JSX.Element {
 
   const commitName = (): void => {
     if (!cfg) return
-    const t = draft.trim()
-    if (!t || t === cfg.name) {
+    const next = draft.trim()
+    if (!next || next === cfg.name) {
       setDraft(cfg.name)
       return
     }
-    void window.api.widgetRename(cfg.id, t).then((c) => {
+    void window.api.widgetRename(cfg.id, next).then((c) => {
       if (c) {
         setCfg(c)
         setDraft(c.name)
@@ -814,7 +873,7 @@ export default function WidgetSettings(): React.JSX.Element {
   if (!cfg) return <div className="wset-page" />
 
   const Icon = TYPE_ICONS[cfg.type] ?? IconPuzzle
-  const typeName = cfg.type === 'custom-html' ? '自定义网页' : (widgetMeta(cfg.type)?.name ?? cfg.type)
+  const typeName = WIDGET_LABEL[cfg.type] ? t(WIDGET_LABEL[cfg.type]) : cfg.type
   const displayName = draft || cfg.name
   const sizeText = `${cfg.width ?? 0} × ${cfg.height ?? 0}`
 
@@ -842,7 +901,11 @@ export default function WidgetSettings(): React.JSX.Element {
       content = <NoticePanel />
       break
     default:
-      content = <div className="wset-hint">{INFO_TEXT[cfg.type] ?? '该小部件没有可编辑的内容。'}</div>
+      content = (
+        <div className="wset-hint">
+          {INFO_KEY[cfg.type] ? t(INFO_KEY[cfg.type]) : t('wset.noContent')}
+        </div>
+      )
   }
 
   return (
@@ -856,17 +919,21 @@ export default function WidgetSettings(): React.JSX.Element {
             <div className="wset-title">{displayName}</div>
             <div className="wset-sub">{displayName === typeName ? sizeText : `${typeName} · ${sizeText}`}</div>
           </div>
-          <button className="wset-close" onClick={() => window.api.widgetSettingsClose()} title="关闭 (Esc)">
+          <button
+            className="wset-close"
+            onClick={() => window.api.widgetSettingsClose()}
+            title={t('wset.closeTip')}
+          >
             <IconClose size={13} />
           </button>
         </header>
 
         <div className="wset-body">
           <div className="wset-body-in" ref={bodyInRef}>
-            <div className="wset-sec">内容</div>
+            <div className="wset-sec">{t('wset.content')}</div>
             {content}
 
-            <div className="wset-sec">名称</div>
+            <div className="wset-sec">{t('wset.name')}</div>
             <input
               className="wset-input"
               value={draft}
@@ -880,33 +947,35 @@ export default function WidgetSettings(): React.JSX.Element {
               }}
             />
 
-            <div className="wset-sec">行为</div>
+            <div className="wset-sec">{t('wset.behavior')}</div>
             <button className="wset-row" onClick={toggleLocked}>
               <span className="wset-row-info">
-                <span className="wset-row-name">固定位置</span>
-                <span className="wset-row-desc">锁定后不能拖动，避免误碰</span>
+                <span className="wset-row-name">{t('wset.lockName')}</span>
+                <span className="wset-row-desc">{t('wset.lockDesc')}</span>
               </span>
               <span className={`wset-switch${cfg.locked ? ' on' : ''}`}>
                 <i />
               </span>
             </button>
 
-            <div className="wset-sec">管理</div>
+            <div className="wset-sec">{t('wset.manage')}</div>
             {confirming ? (
               <div className="wset-confirm">
-                <div className="wset-confirm-msg">「{cfg.name}」里还有内容，移除后一并删除。</div>
+                <div className="wset-confirm-msg">
+                  {t('wset.confirmMsg', { name: cfg.name })}
+                </div>
                 <div className="wset-confirm-ops">
                   <button className="wset-btn" onClick={() => setConfirming(false)}>
-                    取消
+                    {t('common.cancel')}
                   </button>
                   <button className="wset-btn danger-solid" onClick={removeNow}>
-                    移除
+                    {t('common.remove')}
                   </button>
                 </div>
               </div>
             ) : (
               <button className="wset-remove" onClick={requestRemove}>
-                移除小部件
+                {t('wset.remove')}
               </button>
             )}
           </div>

@@ -5,6 +5,7 @@
  * 窗口常驻鼠标穿透，主进程轮询光标坐标驱动命中判定与展开。
  */
 import React, { useEffect, useRef, useState } from 'react'
+import { useLocale, useT } from './i18n'
 import './assets/island.css'
 import { saveConfig } from './configStore'
 import {
@@ -196,6 +197,8 @@ function useArtAccent(art: string | undefined): string | null {
 }
 
 export default function Island(): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const [expanded, setExpanded] = useState(false)
   const [now, setNow] = useState(() => new Date())
   const [stats, setStats] = useState<Stats>({ cpu: 0, memUsed: 0, memTotal: 0, rxBps: 0, txBps: 0 })
@@ -697,7 +700,12 @@ export default function Island(): React.JSX.Element {
 
   const memPct = stats.memTotal > 0 ? Math.min(100, Math.round((stats.memUsed / stats.memTotal) * 100)) : 0
   const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`
-  const dateStr = `${now.getMonth() + 1}月${now.getDate()}日 周${'日一二三四五六'[now.getDay()]}`
+  // 日期交给 Intl：中文「12月3日 周四」/ 英文「Thu, December 3」/ 日韩各自习惯，不用自己拼
+  const dateStr = new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short'
+  }).format(now)
   const playing = media?.status === 'Playing' && !!media.title
   const timerOn = !!timer && timerLeft > 0
   const hasNet = stats.rxBps > 0 || stats.txBps > 0
@@ -731,7 +739,9 @@ export default function Island(): React.JSX.Element {
           {osd.kind === 'caps' ? (
             <>
               <IconLock size={13} />
-              <span>大写锁定 {osd.on ? '已开' : '已关'}</span>
+              <span>
+                {t('island.osd.caps')} {osd.on ? t('island.osd.on') : t('island.osd.off')}
+              </span>
             </>
           ) : (
             <>
@@ -739,13 +749,15 @@ export default function Island(): React.JSX.Element {
               <span className="iso-osd-track">
                 <span className="iso-osd-fill" style={{ width: `${osd.level ?? 0}%` }} />
               </span>
-              <span className="iso-osd-val">{osd.mute ? '静音' : `${osd.level ?? 0}%`}</span>
+              <span className="iso-osd-val">
+                {osd.mute ? t('island.osd.mute') : `${osd.level ?? 0}%`}
+              </span>
             </>
           )}
         </div>
       )}
       {!shown && unreadCount > 0 && (
-        <span className="iso-unread" title={`${unreadCount} 条未读通知`} />
+        <span className="iso-unread" title={t('island.unread', { count: unreadCount })} />
       )}
       <div className="iso-shell" data-iso ref={shellRef}>
         {/* ===== 收起态：一个情境 ===== */}
@@ -784,7 +796,7 @@ export default function Island(): React.JSX.Element {
           )}
           {locked && <IconLock size={11} className="iso-lock" />}
           {mode !== 'push' && unreadCount > 0 && (
-            <span className="iso-dot" title={`${unreadCount} 条未读通知`} />
+            <span className="iso-dot" title={t('island.unread', { count: unreadCount })} />
           )}
         </div>
 
@@ -800,7 +812,7 @@ export default function Island(): React.JSX.Element {
               </span>
               <div className="iso-hero-info">
                 <div className="iso-hero-title">{pushes[0].title}</div>
-                <div className="iso-hero-sub">{pushes[0].body || `${fmtTime(pushes[0].ts)} 推送`}</div>
+                <div className="iso-hero-sub">{pushes[0].body || t('island.pushAt', { time: fmtTime(pushes[0].ts) })}</div>
                 {typeof pushes[0].progress === 'number' && (
                   <div className="iso-progress">
                     <div
@@ -832,7 +844,7 @@ export default function Island(): React.JSX.Element {
                   e.stopPropagation()
                   dismissPush(pushes[0].id)
                 }}
-                title="关闭"
+                title={t('island.close')}
               >
                 <IconClose size={13} />
               </button>
@@ -845,10 +857,10 @@ export default function Island(): React.JSX.Element {
                 <span className="iso-ring-text">{fmtClock(timerLeft)}</span>
               </span>
               <div className="iso-hero-info">
-                <div className="iso-hero-title">倒计时中</div>
-                <div className="iso-hero-sub">剩余 {fmtClock(timerLeft)}</div>
+                <div className="iso-hero-title">{t('island.timer.running')}</div>
+                <div className="iso-hero-sub">{t('island.timer.left', { time: fmtClock(timerLeft) })}</div>
               </div>
-              <button className="iso-icon-btn" onClick={() => setTimer(null)} title="取消">
+              <button className="iso-icon-btn" onClick={() => setTimer(null)} title={t('island.cancel')}>
                 <IconClose size={13} />
               </button>
             </div>
@@ -879,7 +891,7 @@ export default function Island(): React.JSX.Element {
               <div className="iso-hero-info">
                 <div className="iso-hero-title">{media.title}</div>
                 <div className="iso-hero-sub">
-                  {media.artist || media.app || (playing ? '播放中' : '已暂停')}
+                  {media.artist || media.app || (playing ? t('island.media.playing') : t('island.media.paused'))}
                 </div>
                 {media.dur > 0 && (
                   <>
@@ -900,17 +912,17 @@ export default function Island(): React.JSX.Element {
                 )}
               </div>
               <div className="iso-hero-ops">
-                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('prev')} title="上一曲">
+                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('prev')} title={t('island.media.prev')}>
                   <IconPrev size={14} />
                 </button>
                 <button
                   className="iso-icon-btn primary"
                   onClick={() => window.api.islandMediaAction('toggle')}
-                  title={playing ? '暂停' : '播放'}
+                  title={playing ? t('island.media.pause') : t('island.media.play')}
                 >
                   {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
                 </button>
-                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('next')} title="下一曲">
+                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('next')} title={t('island.media.next')}>
                   <IconNext size={14} />
                 </button>
               </div>
@@ -924,15 +936,15 @@ export default function Island(): React.JSX.Element {
                 <div className="iso-date">{dateStr}</div>
               </div>
               <div className="iso-chips">
-                <span className="iso-chips-label">倒计时</span>
+                <span className="iso-chips-label">{t('island.timer')}</span>
                 <button className="iso-chip" onClick={() => startTimer(5)}>
-                  5 分钟
+                  {t('island.timer.5m')}
                 </button>
                 <button className="iso-chip" onClick={() => startTimer(25)}>
-                  25 分钟
+                  {t('island.timer.25m')}
                 </button>
                 <button className="iso-chip" onClick={() => startTimer(60)}>
-                  1 小时
+                  {t('island.timer.1h')}
                 </button>
               </div>
             </>
@@ -947,14 +959,14 @@ export default function Island(): React.JSX.Element {
               <span className="iso-meter-val">{stats.cpu}%</span>
             </div>
             <div className="iso-meter">
-              <span className="iso-meter-label">内存</span>
+              <span className="iso-meter-label">{t('island.mem')}</span>
               <div className="iso-meter-track">
                 <div className="iso-meter-fill mem" style={{ width: `${memPct}%` }} />
               </div>
               <span className="iso-meter-val">{memPct}%</span>
             </div>
             {hasNet && (
-              <span className="iso-net" title={`内存 ${fmtBytes(stats.memUsed)}`}>
+              <span className="iso-net" title={`${t('island.mem')} ${fmtBytes(stats.memUsed)}`}>
                 <IconArrowDown size={11} />
                 {fmtSpeed(stats.rxBps)}
                 <IconArrowUp size={11} />
@@ -972,16 +984,16 @@ export default function Island(): React.JSX.Element {
           {pushes.length > 0 && (
             <div className="iso-pushes">
               <div className="iso-pushes-head">
-                <span className="iso-pushes-label">通知</span>
+                <span className="iso-pushes-label">{t('island.notif')}</span>
                 <button
                   className="iso-push-clear"
                   onClick={(e) => {
                     e.stopPropagation()
                     clearAllPushes()
                   }}
-                  title="清除全部通知"
+                  title={t('island.notif.clearTitle')}
                 >
-                  清除全部
+                  {t('island.notif.clear')}
                 </button>
               </div>
               {listPushes.map((p) => (
@@ -1016,7 +1028,7 @@ export default function Island(): React.JSX.Element {
                       e.stopPropagation()
                       dismissPush(p.id)
                     }}
-                    title="关闭"
+                    title={t('island.close')}
                   >
                     <IconClose size={11} />
                   </button>

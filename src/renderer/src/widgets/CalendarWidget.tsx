@@ -2,8 +2,11 @@ import { useState, useEffect, useMemo } from 'react'
 import { Chrome, useToday, useWidgetEnv } from './common'
 import { IconClose } from '../Icons'
 import { dayInfo, cellLabel } from '../lunar'
+import { useLocale, useT } from '../i18n'
 import type { WidgetReminder } from '../../../shared/types'
-const WEEK_CN = ['日', '一', '二', '三', '四', '五', '六']
+
+/** 周日开始的 7 个锚点日期，用来取各语言的星期短名 */
+const WEEK_ANCHOR = [7, 1, 2, 3, 4, 5, 6].map((d) => new Date(2024, 0, d))
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 const dateStr = (y: number, m: number, d: number): string => `${y}-${pad(m + 1)}-${pad(d)}`
@@ -25,6 +28,8 @@ function weekOfYear(d: Date): number {
 }
 
 export function CalendarWidget(): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
@@ -106,21 +111,25 @@ export function CalendarWidget(): React.JSX.Element {
     persist(next)
   }
 
+  /** 农历数据只有中文，其它语言只保留公历信息，避免出现半句中文 */
+  const showLunar = locale === 'zh-CN'
+  const weekShort = new Intl.DateTimeFormat(locale, { weekday: 'short' })
+
   if (widgetSize === 'mini') {
     const info = dayInfo(today.getFullYear(), today.getMonth() + 1, today.getDate())
-    const lunar = info.festival || `${info.monthCn}${info.dayCn}`
+    const lunar = showLunar ? info.festival || `${info.monthCn}${info.dayCn}` : ''
     return (
-      <Chrome id={widgetId} name="日历">
+      <Chrome id={widgetId} name={t('widget.cal.title')}>
         <div className="mini mini--cal">
           <div className="mini-cal-head">
-            {today.getFullYear()}年{today.getMonth() + 1}月
+            {new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long' }).format(today)}
           </div>
           <div className="mini-hero">{today.getDate()}</div>
           <div className="mini-cap">
-            第{dayOfYear(today)}天 · 第{weekOfYear(today)}周
+            {t('widget.cal.dayWeek', { day: dayOfYear(today), week: weekOfYear(today) })}
           </div>
           <div className="mini-cap dim">
-            {lunar} · 周{WEEK_CN[today.getDay()]}
+            {[lunar, weekShort.format(today)].filter(Boolean).join(' · ')}
           </div>
         </div>
       </Chrome>
@@ -128,11 +137,15 @@ export function CalendarWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="日历" focusOnTap>
+    <Chrome id={widgetId} name={t('widget.cal.title')} focusOnTap>
       <div className="cal">
         <div className="cal-head">
           <div className="cal-title">
-            <b>{month + 1}月</b>
+            <b>
+              {new Intl.DateTimeFormat(locale, { month: 'long' }).format(
+                new Date(year, month, 1)
+              )}
+            </b>
             <span>{year}</span>
           </div>
           <div className="cal-nav">
@@ -143,7 +156,7 @@ export function CalendarWidget(): React.JSX.Element {
                 setSelected(null)
                 setCursor((c) => (c.m === 0 ? { y: c.y - 1, m: 11 } : { y: c.y, m: c.m - 1 }))
               }}
-              title="上个月"
+              title={t('widget.cal.prev')}
             >
               ‹
             </button>
@@ -154,7 +167,7 @@ export function CalendarWidget(): React.JSX.Element {
                 setSelected(dateStr(today.getFullYear(), today.getMonth(), today.getDate()))
               }}
             >
-              今天
+              {t('common.today')}
             </button>
             <button
               className="cal-nav-btn"
@@ -162,16 +175,16 @@ export function CalendarWidget(): React.JSX.Element {
                 setSelected(null)
                 setCursor((c) => (c.m === 11 ? { y: c.y + 1, m: 0 } : { y: c.y, m: c.m + 1 }))
               }}
-              title="下个月"
+              title={t('widget.cal.next')}
             >
               ›
             </button>
           </div>
         </div>
         <div className="cal-grid">
-          {WEEK_CN.map((w) => (
-            <span key={w} className="cal-week">
-              {w}
+          {WEEK_ANCHOR.map((d) => (
+            <span key={d.getDay()} className="cal-week">
+              {new Intl.DateTimeFormat(locale, { weekday: 'narrow' }).format(d)}
             </span>
           ))}
           {cells.map((d, i) => {
@@ -195,17 +208,28 @@ export function CalendarWidget(): React.JSX.Element {
         </div>
         {selInfo && (
           <div className="cal-detail">
-            <button className="cal-detail-close" onClick={() => setSelected(null)} title="收起">
+            <button
+              className="cal-detail-close"
+              onClick={() => setSelected(null)}
+              title={t('widget.cal.collapse')}
+            >
               <IconClose size={11} />
             </button>
             <div className="cal-detail-head">
               <b>
-                {selInfo.y}年{selInfo.m}月{selInfo.d}日 周{WEEK_CN[selInfo.week]}
+                {new Intl.DateTimeFormat(locale, {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                  weekday: 'short'
+                }).format(new Date(selInfo.y, selInfo.m - 1, selInfo.d))}
               </b>
-              <span className="cal-detail-lunar">
-                农历{selInfo.info.monthCn}
-                {selInfo.info.dayCn} · {selInfo.info.gzYear}年（{selInfo.info.animal}）
-              </span>
+              {showLunar && (
+                <span className="cal-detail-lunar">
+                  农历{selInfo.info.monthCn}
+                  {selInfo.info.dayCn} · {selInfo.info.gzYear}年（{selInfo.info.animal}）
+                </span>
+              )}
               {selInfo.info.festival && (
                 <span className="cal-detail-tag">{selInfo.info.festival}</span>
               )}
@@ -217,7 +241,11 @@ export function CalendarWidget(): React.JSX.Element {
                 <span className="cal-reminder-text">
                   {selReminder.time && <b>{selReminder.time}</b>} {selReminder.text}
                 </span>
-                <button className="cal-reminder-del" onClick={() => removeReminder(selected!)} title="删除提醒">
+                <button
+                  className="cal-reminder-del"
+                  onClick={() => removeReminder(selected!)}
+                  title={t('widget.cal.reminderRemove')}
+                >
                   <IconClose size={11} />
                 </button>
               </div>
@@ -228,17 +256,23 @@ export function CalendarWidget(): React.JSX.Element {
                 value={remText}
                 onChange={(e) => setRemText(e.target.value)}
                 onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Enter' && saveReminder()}
-                placeholder={selReminder ? '修改提醒内容…' : '添加提醒，如：交房租'}
+                placeholder={
+                  selReminder ? t('widget.cal.reminderEdit') : t('widget.cal.reminderAdd')
+                }
               />
               <input
                 className="cal-reminder-time"
                 type="time"
                 value={remTime}
                 onChange={(e) => setRemTime(e.target.value)}
-                title="提醒时间（不选则默认 09:00）"
+                title={t('widget.cal.reminderTime')}
               />
-              <button className="cal-reminder-save" onClick={saveReminder} disabled={!remText.trim()}>
-                保存
+              <button
+                className="cal-reminder-save"
+                onClick={saveReminder}
+                disabled={!remText.trim()}
+              >
+                {t('common.save')}
               </button>
             </div>
           </div>

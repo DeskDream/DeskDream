@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react'
 import { Chrome, useWidgetEnv } from './common'
+import { useT } from '../i18n'
 // ===== 系统监控小部件 =====
 
 export function MonitorWidget(): React.JSX.Element {
+  const t = useT()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const [stats, setStats] = useState<{ cpu: number; memUsed: number; memTotal: number } | null>(null)
   const [cpuHist, setCpuHist] = useState<number[]>([])
@@ -32,11 +34,11 @@ export function MonitorWidget(): React.JSX.Element {
 
   if (widgetSize === 'mini') {
     return (
-      <Chrome id={widgetId} name="系统监控">
+      <Chrome id={widgetId} name={t('widget.mon.title')}>
         <div className="mini mini--mon">
           <div className="mini-row">
             <span className="mini-eyebrow">CPU</span>
-            <span className="mini-eyebrow dim">内存 {memPct}%</span>
+            <span className="mini-eyebrow dim">{t('widget.mon.memShort', { pct: memPct })}</span>
           </div>
           <div className="mini-hero">
             {stats ? stats.cpu : '—'}
@@ -53,10 +55,10 @@ export function MonitorWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="系统监控">
+    <Chrome id={widgetId} name={t('widget.mon.title')}>
       <div className="mon">
         <div className="mon-hero">
-          <span className="mon-eyebrow">CPU 使用率</span>
+          <span className="mon-eyebrow">{t('widget.mon.cpu')}</span>
           <div className="mon-cpu">
             {stats ? stats.cpu : '—'}
             <span className="mon-cpu-unit">%</span>
@@ -69,7 +71,7 @@ export function MonitorWidget(): React.JSX.Element {
         </div>
         <div className="mon-mem">
           <div className="mon-mem-head">
-            <span>内存</span>
+            <span>{t('widget.mon.mem')}</span>
             <span className="mon-mem-val">{stats ? `${memPct}%` : '—'}</span>
           </div>
           <div className="mon-bar">

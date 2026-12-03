@@ -1,22 +1,35 @@
+import type { MsgKey } from './locales'
+
 /** 全局热键定义：主进程注册与控制中心录制共用，默认值改这里即可 */
 
 export type HotkeyId = 'launcher' | 'island-summon' | 'island-lock' | 'pet-follow'
 
 export interface HotkeyDef {
   id: HotkeyId
-  label: string
-  desc: string
+  /** 名称与说明的文案键：主进程托盘/报错与渲染端共用同一份词条 */
+  labelKey: MsgKey
+  descKey: MsgKey
   def: string
 }
 
 export const HOTKEY_DEFS: HotkeyDef[] = [
-  { id: 'launcher', label: '打开 / 关闭启动台', desc: '任何窗口下都能呼出全屏应用面板', def: 'Alt+Space' },
-  { id: 'island-summon', label: '呼出 / 收起灵动岛', desc: '全屏应用自动让位时按它可强制呼出', def: 'Ctrl+Alt+Q' },
-  { id: 'island-lock', label: '锁定 / 解锁灵动岛', desc: '免打扰形态，整窗穿透、悬停不展开', def: 'Alt+I' },
+  { id: 'launcher', labelKey: 'hk.launcher.label', descKey: 'hk.launcher.desc', def: 'Alt+Space' },
+  {
+    id: 'island-summon',
+    labelKey: 'hk.islandSummon.label',
+    descKey: 'hk.islandSummon.desc',
+    def: 'Ctrl+Alt+Q'
+  },
+  {
+    id: 'island-lock',
+    labelKey: 'hk.islandLock.label',
+    descKey: 'hk.islandLock.desc',
+    def: 'Alt+I'
+  },
   {
     id: 'pet-follow',
-    label: '切换桌宠跟随鼠标',
-    desc: '在「桌面立绘 ↔ 迷你跟随」之间来回切，再按一次即取消跟随',
+    labelKey: 'hk.petFollow.label',
+    descKey: 'hk.petFollow.desc',
     def: 'Alt+P'
   }
 ]

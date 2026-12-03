@@ -8,6 +8,8 @@ import {
   IconPalette,
   IconSparkle
 } from './Icons'
+import { useLocale, useT, type MsgKey } from './i18n'
+import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
 
 /**
@@ -15,26 +17,30 @@ import type { PetImportProgress, WidgetConfig } from '../../shared/types'
  * 内容均由应用内置或用户本地导入，用户上传与第三方内容后续走开发者中心（远期规划）。
  */
 
-const BUILTIN = [
-  { type: 'calendar', name: '日历', desc: '月历视图，今日高亮，可翻月', tag: '效率' },
-  { type: 'memo', name: '备忘录', desc: '随手记，自动保存，可拖动', tag: '工具' },
-  { type: 'weather', name: '天气', desc: '实时天气与三日预报，自动定位', tag: '生活' },
-  { type: 'monitor', name: '系统监控', desc: 'CPU / 内存占用实时曲线', tag: '工具' },
-  { type: 'countdown', name: '倒计时', desc: '距离重要日子还有几天', tag: '效率' },
-  { type: 'spectrum', name: '音频频谱', desc: '跟随系统声音起舞的镜像音柱', tag: '氛围' },
-  { type: 'todo', name: '待办清单', desc: '勾选打卡，支持倒数日标记', tag: '效率' },
-  { type: 'clipboard', name: '剪贴板历史', desc: '最近 20 条，点击一键再复制', tag: '工具' },
-  { type: 'notifications', name: '通知中心', desc: '灵动岛推送统一留档，最近 50 条', tag: '工具' },
-  { type: 'search', name: '智能搜索', desc: '联想词 + 浏览器搜索，无需 Key', tag: '效率' }
-] as const
+const BUILTIN: { type: string; descKey: MsgKey; tagKey: MsgKey }[] = [
+  { type: 'calendar', descKey: 'store.w.calendar.desc', tagKey: 'store.tag.efficiency' },
+  { type: 'memo', descKey: 'store.w.memo.desc', tagKey: 'store.tag.tool' },
+  { type: 'weather', descKey: 'store.w.weather.desc', tagKey: 'store.tag.life' },
+  { type: 'monitor', descKey: 'store.w.monitor.desc', tagKey: 'store.tag.tool' },
+  { type: 'countdown', descKey: 'store.w.countdown.desc', tagKey: 'store.tag.efficiency' },
+  { type: 'spectrum', descKey: 'store.w.spectrum.desc', tagKey: 'store.tag.vibe' },
+  { type: 'todo', descKey: 'store.w.todo.desc', tagKey: 'store.tag.efficiency' },
+  { type: 'clipboard', descKey: 'store.w.clipboard.desc', tagKey: 'store.tag.tool' },
+  { type: 'notifications', descKey: 'store.w.notifications.desc', tagKey: 'store.tag.tool' },
+  { type: 'search', descKey: 'store.w.search.desc', tagKey: 'store.tag.efficiency' }
+]
 
 /** 商店卡片封面：每种小部件一张示意预览 */
 function WidgetPreview({ type }: { type: string }): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
   if (type === 'calendar') {
     return (
       <div className="pv-cal">
         <div className="pv-cal-head">
-          <span>11月</span>
+          <span>
+            {new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2024, 10, 1))}
+          </span>
           <span className="pv-cal-today">27</span>
         </div>
         <div className="pv-cal-grid">
@@ -77,7 +83,7 @@ function WidgetPreview({ type }: { type: string }): React.JSX.Element {
     return (
       <div className="pv-countdown">
         <span className="pv-countdown-num">23</span>
-        <span className="pv-countdown-label">天后 · 元旦</span>
+        <span className="pv-countdown-label">{t('store.pvNewYear')}</span>
       </div>
     )
   }
@@ -174,10 +180,10 @@ interface PetModelEntry {
 }
 
 /** 模型卡片副标题：按类型说明它支持什么 */
-const PET_KIND_DESC: Record<PetModelEntry['kind'], string> = {
-  live2d: '待机动作 · 视线跟随 · 点头会动',
-  image: '分帧动效 · 视线跟随',
-  mmd: 'MMD 动作 · 视线跟随 · 点击切换动作'
+const PET_KIND_KEY: Record<PetModelEntry['kind'], MsgKey> = {
+  live2d: 'store.petKind.live2d',
+  image: 'store.petKind.image',
+  mmd: 'store.petKind.mmd'
 }
 
 interface WallpaperEntry {
@@ -190,19 +196,13 @@ interface WallpaperEntry {
   builtin: boolean
 }
 
-const KIND_LABEL: Record<WallpaperEntry['kind'], string> = {
-  static: '静态',
-  video: '视频',
-  web: '动态'
+const TAB_META: Record<string, { label: MsgKey; sub: MsgKey }> = {
+  widgets: { label: 'store.tabWidgets', sub: 'store.subWidgets' },
+  pet: { label: 'store.tabPet', sub: 'store.subPet' },
+  wallpaper: { label: 'store.tabWallpaper', sub: 'store.subWallpaper' }
 }
 
-const TAB_META = {
-  widgets: { label: '小部件', title: '精选小部件', sub: '日历、天气、备忘录……挂到桌面层的轻量信息块' },
-  pet: { label: '桌宠', title: '桌宠模型', sub: '换一只陪你工作的伙伴，摸摸头它会回应' },
-  wallpaper: { label: '壁纸', title: '壁纸库', sub: '动态、视频与静态图，铺满整块桌面' }
-} as const
-
-type StoreTab = keyof typeof TAB_META
+type StoreTab = 'widgets' | 'pet' | 'wallpaper'
 
 /**
  * 壁纸格子的预览：默认只放一张静态缩略图，指针悬停时才真正跑动态内容。
@@ -252,6 +252,7 @@ function WallLivePreview({ wall }: { wall: WallpaperEntry }): React.JSX.Element 
  * 三个子标签（小部件 / 桌宠 / 壁纸）以横向分段切换呈现。
  */
 export default function StoreView({ initialTab }: { initialTab?: StoreTab }): React.JSX.Element {
+  const t = useT()
   const [tab, setTab] = useState<StoreTab>(initialTab ?? 'widgets')
   const [widgets, setWidgets] = useState<WidgetConfig[]>([])
   const [busy, setBusy] = useState(false)
@@ -330,7 +331,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
 
   /** 已安装的内置小部件类型 */
   const installed = useMemo(
-    () => new Set(widgets.filter((w) => w.type !== 'custom-html').map((w) => w.type)),
+    () => new Set<string>(widgets.filter((w) => w.type !== 'custom-html').map((w) => w.type)),
     [widgets]
   )
   /** 已导入的自定义 HTML 小部件 */
@@ -342,7 +343,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     void window.api
       .addWidget(type)
       .then(refreshWidgets)
-      .catch(() => setErr('添加失败，请重试'))
+      .catch(() => setErr(t('store.errAdd')))
       .finally(() => setBusy(false))
   }
 
@@ -354,7 +355,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then((c) => {
         if (c) refreshWidgets()
       })
-      .catch(() => setErr('导入失败，请重试'))
+      .catch(() => setErr(t('store.errImport')))
       .finally(() => setBusy(false))
   }
 
@@ -393,14 +394,14 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then((res) => {
         if (res.canceled) return
         if (!res.ok || !res.model) {
-          setErr(res.error ?? '导入失败，请重试')
+          setErr(res.error ?? t('store.errImport'))
           return
         }
         void window.api.petModels().then(setL2dModels).catch(() => {})
         chooseL2d(res.model.id)
-        flash(`已导入 ${res.model.name}`)
+        flash(t('store.imported', { name: res.model.name }))
       })
-      .catch(() => setErr('导入失败，请重试'))
+      .catch(() => setErr(t('store.errImport')))
       .finally(() => {
         setBusy(false)
         setProg(null)
@@ -417,14 +418,14 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then((res) => {
         if (res.canceled) return
         if (!res.ok || !res.model) {
-          setErr(res.error ?? '导入失败，请重试')
+          setErr(res.error ?? t('store.errImport'))
           return
         }
         void window.api.petModels().then(setL2dModels).catch(() => {})
         chooseL2d(res.model.id)
-        flash(`已导入 ${res.model.name}`)
+        flash(t('store.imported', { name: res.model.name }))
       })
-      .catch(() => setErr('导入失败，请重试'))
+      .catch(() => setErr(t('store.errImport')))
       .finally(() => {
         setBusy(false)
         setProg(null)
@@ -438,10 +439,10 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .deletePetModel(m.id)
       .then((res) => {
         if (!res.ok) {
-          setErr(res.error ?? '删除失败，请重试')
+          setErr(res.error ?? t('store.errDelete'))
           return
         }
-        flash(`已删除 ${m.name}`)
+        flash(t('store.deleted', { name: m.name }))
         void window.api
           .petModels()
           .then((list) => {
@@ -451,7 +452,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
           })
           .catch(() => {})
       })
-      .catch(() => setErr('删除失败，请重试'))
+      .catch(() => setErr(t('store.errDelete')))
       .finally(() => setBusy(false))
   }
 
@@ -479,13 +480,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then((res) => {
         if (res.canceled) return
         if (!res.ok) {
-          setErr(res.error ?? '添加动作失败，请重试')
+          setErr(res.error ?? t('store.errMotion'))
           return
         }
-        flash(`已为 ${m.name} 添加 ${res.added ?? 0} 个动作`)
+        flash(t('store.motionAdded', { name: m.name, count: res.added ?? 0 }))
         void window.api.petModels().then(setL2dModels).catch(() => {})
       })
-      .catch(() => setErr('添加动作失败，请重试'))
+      .catch(() => setErr(t('store.errMotion')))
       .finally(() => setBusy(false))
   }
 
@@ -497,10 +498,10 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     void window.api
       .wallpaperApply(id)
       .then((ok) => {
-        if (!ok) setErr('壁纸应用失败，请重试')
+        if (!ok) setErr(t('store.errWall'))
         refreshWalls()
       })
-      .catch(() => setErr('壁纸应用失败，请重试'))
+      .catch(() => setErr(t('store.errWall')))
       .finally(() => setBusy(false))
   }
 
@@ -531,16 +532,16 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then((res) => {
         if (res.canceled) return
         if (!res.ok) {
-          setErr('导入失败，请重试')
+          setErr(t('store.errImport'))
           return
         }
         refreshWalls()
         if (res.added > 0) {
-          flash(`已导入 ${res.added} 张壁纸`)
+          flash(t('store.wallsImported', { count: res.added }))
           if (res.kind === 'static') setWallCat('static')
         }
       })
-      .catch(() => setErr('导入失败，请重试'))
+      .catch(() => setErr(t('store.errImport')))
       .finally(() => setBusy(false))
   }
 
@@ -560,13 +561,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .wallpaperDelete(w.id)
       .then((ok) => {
         if (!ok) {
-          setErr('删除失败，请重试')
+          setErr(t('store.errDelete'))
           return
         }
-        flash(`已删除 ${w.name}`)
+        flash(t('store.deleted', { name: w.name }))
         refreshWalls()
       })
-      .catch(() => setErr('删除失败，请重试'))
+      .catch(() => setErr(t('store.errDelete')))
       .finally(() => setBusy(false))
   }
 
@@ -579,21 +580,21 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
           className={`store-nav-item${tab === 'widgets' ? ' on' : ''}`}
           onClick={() => setTab('widgets')}
         >
-          <IconPuzzle size={15} /> 小部件
+          <IconPuzzle size={15} /> {t('store.tabWidgets')}
         </button>
         <button
           className={`store-nav-item${tab === 'pet' ? ' on' : ''}`}
           onClick={() => setTab('pet')}
         >
-          <IconPaw size={15} /> 桌宠
+          <IconPaw size={15} /> {t('store.tabPet')}
         </button>
         <button
           className={`store-nav-item${tab === 'wallpaper' ? ' on' : ''}`}
           onClick={() => setTab('wallpaper')}
         >
-          <IconPalette size={15} /> 壁纸
+          <IconPalette size={15} /> {t('store.tabWallpaper')}
         </button>
-        <span className="store-embed-sub">{meta.sub}</span>
+        <span className="store-embed-sub">{t(meta.sub)}</span>
       </nav>
 
       <div className="store-scroll">
@@ -606,14 +607,16 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     <article className={`store-wcard${isIn ? ' in' : ''}`} key={w.type}>
                       <div className={`store-wcard-art art-${w.type}`} aria-hidden>
                         <WidgetPreview type={w.type} />
-                        {isIn && <span className="store-wcard-badge">已添加</span>}
+                        {isIn && <span className="store-wcard-badge">{t('store.added')}</span>}
                       </div>
                       <div className="store-wcard-body">
                         <div className="store-wcard-line">
-                          <span className="store-wcard-name">{w.name}</span>
-                          <span className="store-wcard-tag">{w.tag}</span>
+                          <span className="store-wcard-name">
+                            {WIDGET_LABEL[w.type] ? t(WIDGET_LABEL[w.type]) : w.type}
+                          </span>
+                          <span className="store-wcard-tag">{t(w.tagKey)}</span>
                         </div>
-                        <p className="store-wcard-desc">{w.desc}</p>
+                        <p className="store-wcard-desc">{t(w.descKey)}</p>
                       </div>
                       <div className="store-wcard-foot">
                         {isIn ? (
@@ -625,7 +628,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                               if (c) removeById(c.id)
                             }}
                           >
-                            移除
+                            {t('common.remove')}
                           </button>
                         ) : (
                           <button
@@ -633,7 +636,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                             disabled={busy}
                             onClick={() => addBuiltin(w.type)}
                           >
-                            添加
+                            {t('common.add')}
                           </button>
                         )}
                       </div>
@@ -642,29 +645,29 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                 })}
               </div>
 
-              <h2 className="store-sub">自定义小部件</h2>
+              <h2 className="store-sub">{t('store.subCustom')}</h2>
               <div className="store-panel">
                 <div className="store-row">
                   <div className="store-row-info">
-                    <b>导入 HTML 小部件</b>
-                    <span>选择本地 .html 文件，挂到桌面层</span>
+                    <b>{t('store.importHtml')}</b>
+                    <span>{t('store.importHtmlDesc')}</span>
                   </div>
                   <button className="store-btn" disabled={busy} onClick={importCustom}>
-                    导入
+                    {t('common.import')}
                   </button>
                 </div>
                 {customWidgets.map((w) => (
                   <div className="store-row" key={w.id}>
                     <div className="store-row-info">
                       <b>{w.name}</b>
-                      <span>自定义 HTML</span>
+                      <span>{t('store.customHtml')}</span>
                     </div>
                     <button
                       className="store-btn danger"
                       disabled={busy}
                       onClick={() => removeById(w.id)}
                     >
-                      移除
+                      {t('common.remove')}
                     </button>
                   </div>
                 ))}
@@ -696,23 +699,27 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     <span className="store-pet-meta">
                       <b>
                         {m.name}
-                        {m.id === 'mengmeng' && <i className="store-pet-badge">默认</i>}
+                        {m.id === 'mengmeng' && (
+                          <i className="store-pet-badge">{t('store.default')}</i>
+                        )}
                       </b>
                       <span>
-                        {PET_KIND_DESC[m.kind] ?? '待机动作 · 视线跟随'}
-                        {m.kind === 'mmd' && m.motions.length > 0 ? ` · ${m.motions.length} 个动作` : ''}
+                        {PET_KIND_KEY[m.kind] ? t(PET_KIND_KEY[m.kind]) : t('store.petKind.live2d')}
+                        {m.kind === 'mmd' && m.motions.length > 0
+                          ? ` · ${t('store.motions', { count: m.motions.length })}`
+                          : ''}
                       </span>
                     </span>
                     {m.kind === 'mmd' && !m.builtin && (
                       <span
                         className="store-pet-motion"
-                        title="给这个模型追加 .vmd 动作（可多选，或选只含动作的 zip / rar）"
+                        title={t('store.motionTip')}
                         onClick={(e) => {
                           e.stopPropagation()
                           addMotion(m)
                         }}
                       >
-                        ＋动作
+                        {t('store.addMotion')}
                       </span>
                     )}
                     {!m.builtin && (
@@ -723,7 +730,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                           askDelete(m)
                         }}
                       >
-                        {confirmDel === m.id ? '确认删除' : '删除'}
+                        {confirmDel === m.id ? t('store.confirmDelete') : t('common.delete')}
                       </span>
                     )}
                   </button>
@@ -732,14 +739,18 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               {l2dModels.length === 0 && (
                 <div className="store-empty">
                   <IconPaw size={22} />
-                  <span>暂无可用模型，导入自己的 Live2D / MMD 模型后即可使用</span>
+                  <span>{t('store.noModels')}</span>
                 </div>
               )}
-              <h2 className="store-sub">导入模型</h2>
+              <h2 className="store-sub">{t('store.importModel')}</h2>
               {prog && (
                 <div className="store-prog">
                   <span className="store-prog-label">
-                    {prog.stage === 'extract' ? '解压中' : prog.stage === 'thumb' ? '生成预览' : '导入中'}
+                    {prog.stage === 'extract'
+                      ? t('store.progExtract')
+                      : prog.stage === 'thumb'
+                        ? t('store.progThumb')
+                        : t('store.progCopy')}
                   </span>
                   <span className={`store-prog-bar${prog.stage !== 'copy' ? ' indet' : ''}`}>
                     <i
@@ -760,26 +771,26 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               <div className="store-panel">
                 <div className="store-row">
                   <div className="store-row-info">
-                    <b>模型文件夹</b>
-                    <span>Live2D / MMD：选择包含 .model3.json 或 .pmx / .pmd 的文件夹</span>
+                    <b>{t('store.modelFolder')}</b>
+                    <span>{t('store.modelFolderDesc')}</span>
                   </div>
                   <button className="store-btn" disabled={busy} onClick={importL2d}>
-                    导入
+                    {t('common.import')}
                   </button>
                 </div>
                 <div className="store-row">
                   <div className="store-row-info">
-                    <b>模型压缩包</b>
-                    <span>支持 .zip / .rar，解压后自动识别模型并导入（含 VMD 动作）</span>
+                    <b>{t('store.modelArchive')}</b>
+                    <span>{t('store.modelArchiveDesc')}</span>
                   </div>
                   <button className="store-btn" disabled={busy} onClick={importL2dArchive}>
-                    导入
+                    {t('common.import')}
                   </button>
                 </div>
                 <div className="store-row">
                   <div className="store-row-info">
-                    <b>MMD 动作（VMD）</b>
-                    <span>在下方 MMD 模型卡片左上角点「＋动作」追加，支持多选 .vmd 或只含动作的 zip / rar</span>
+                    <b>{t('store.mmdMotion')}</b>
+                    <span>{t('store.mmdMotionDesc')}</span>
                   </div>
                 </div>
               </div>
@@ -796,7 +807,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     className={`wall-seg-btn${wallCat === 'dynamic' ? ' on' : ''}`}
                     onClick={() => setWallCat('dynamic')}
                   >
-                    动态壁纸 <i>{dynamicWalls.length}</i>
+                    {t('store.catDynamic')} <i>{dynamicWalls.length}</i>
                   </button>
                   <button
                     role="tab"
@@ -804,21 +815,19 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     className={`wall-seg-btn${wallCat === 'static' ? ' on' : ''}`}
                     onClick={() => setWallCat('static')}
                   >
-                    静态壁纸 <i>{staticWalls.length}</i>
+                    {t('store.catStatic')} <i>{staticWalls.length}</i>
                   </button>
                 </div>
                 <button className="store-btn primary" disabled={busy} onClick={importWalls}>
                   <IconImport size={13} />
-                  导入壁纸
+                  {t('store.importWall')}
                 </button>
               </div>
 
               {catWalls.length > 0 ? (
                 <>
                   {wallCat === 'dynamic' && (
-                    <div className="store-wall-hint">
-                      缩略图会缓慢流动 · 鼠标移到卡片上可预览真实动效，点击立即铺满桌面
-                    </div>
+                    <div className="store-wall-hint">{t('store.wallHint')}</div>
                   )}
                   <div className="store-wall-grid">
                   {catWalls.map((w) => (
@@ -831,7 +840,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         <WallLivePreview wall={w} />
                         <i className={`store-wall-kind${w.kind !== 'static' ? ' dyn' : ''}`}>
                           {w.kind !== 'static' && <span className="store-wall-dot" />}
-                          {KIND_LABEL[w.kind]}
+                          {WALL_KIND_LABEL[w.kind] ? t(WALL_KIND_LABEL[w.kind]) : w.kind}
                         </i>
                         {wallCurrent === w.id && (
                           <span className="store-wall-check">
@@ -846,13 +855,15 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                               removeWall(w)
                             }}
                           >
-                            {confirmWallDel === w.id ? '确认删除' : '删除'}
+                            {confirmWallDel === w.id ? t('store.confirmDelete') : t('common.delete')}
                           </span>
                         )}
                       </div>
                       <div className="store-wall-meta">
                         <b>{w.name}</b>
-                        <span>{w.desc || (w.kind === 'static' ? '静态壁纸' : '动态壁纸')}</span>
+                        <span>
+                          {w.desc || t(w.kind === 'static' ? 'store.wallStaticDesc' : 'store.wallDynamicDesc')}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -861,9 +872,9 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               ) : (
                 <div className="store-empty">
                   <IconPalette size={22} />
-                  <span>{wallCat === 'static' ? '还没有静态壁纸' : '还没有动态壁纸'}</span>
+                  <span>{t(wallCat === 'static' ? 'wall.emptyStatic' : 'wall.emptyDynamic')}</span>
                   <button className="store-btn" disabled={busy} onClick={importWalls}>
-                    导入本地图片或视频
+                    {t('store.importMedia')}
                   </button>
                 </div>
               )}
@@ -871,12 +882,16 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               {currentWall && (
                 <div className="store-panel store-wall-now">
                   <div className="store-wall-now-info">
-                    <b>当前壁纸 · {currentWall.name}</b>
-                    <span>{currentWall.kind === 'static' ? '静态壁纸' : '动态壁纸，可随时暂停省电'}</span>
+                    <b>{t('store.currentWall', { name: currentWall.name })}</b>
+                    <span>
+                      {currentWall.kind === 'static'
+                        ? t('store.wallStaticDesc')
+                        : t('store.wallDynamicDesc')}
+                    </span>
                   </div>
                   {currentWall.kind !== 'static' && (
                     <label className="store-swt">
-                      <span>{wallPaused ? '已暂停' : '暂停'}</span>
+                      <span>{wallPaused ? t('wall.paused') : t('wall.pause')}</span>
                       <button
                         className={`settings-toggle ${wallPaused ? 'on' : ''}`}
                         role="switch"
@@ -888,7 +903,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     </label>
                   )}
                   <button className="store-btn danger" disabled={busy} onClick={clearWall}>
-                    取消壁纸
+                    {t('store.clearWall')}
                   </button>
                 </div>
               )}

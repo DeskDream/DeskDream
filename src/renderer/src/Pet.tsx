@@ -7,8 +7,10 @@ import type { PetMode } from '../../shared/types'
 import ThreeStage from './ThreeStage'
 import type { PetBodyPart as BodyPart, PetExprKind as ExprKind } from './petStageTypes'
 import { ensureLive2DCore } from './live2dCore'
-
-const IDLE_SLEEP_MS = 60000
+import { useT } from './i18n'
+import type { MsgKey } from '../../shared/locales'
+import { decideBehavior, SittingClock, type PetActivity } from './petBehavior'
+import { useAudioBeat } from './useAudioBeat'
 
 type Mode = 'idle' | 'drag' | 'fall' | 'sleep'
 
@@ -23,23 +25,32 @@ interface PetModel {
   thumb?: string | null
 }
 
-const L2D_BUBBLES = ['嗨～', '今天也要加油哦！', '想我了吗？', 'Alt+Space 可以召唤启动台～', '点我会动哦！', '陪我工作吧！']
-const IDLE_CHATTER = ['工作累了就歇一会儿吧', '你有在认真干活吗？', '偷偷看你一眼～', '今天的桌面真好看', '哼哼，无聊了…摸摸我嘛']
+/** 台词全部走词条：桌宠窗口与其它窗口共用同一份翻译，切语言即时生效 */
+const BUBBLE_KEYS: MsgKey[] = [
+  'pet.bubble.hello',
+  'pet.bubble.cheer',
+  'pet.bubble.miss',
+  'pet.bubble.summon',
+  'pet.bubble.touch',
+  'pet.bubble.company'
+]
 /** 点击不同部位的专属台词（动作与表情用各模型自带的） */
-const PART_LINES: Record<Exclude<BodyPart, 'other'>, string[]> = {
-  head: ['摸摸头，好开心～', '头发要乱啦！', '再摸也是给你摸～'],
-  mouth: ['不要戳嘴巴啦～', '想吃东西了吗？'],
-  body: ['别戳啦，好痒！', '哎呀～好痒', '戳这里会害羞的哦']
+const PART_LINE_KEYS: Record<Exclude<BodyPart, 'other'>, MsgKey[]> = {
+  head: ['pet.part.head.1', 'pet.part.head.2'],
+  mouth: ['pet.part.mouth.1', 'pet.part.mouth.2'],
+  body: ['pet.part.body.1', 'pet.part.body.2']
 }
-/** 拖拽 / 落地 / 连点 / 双击的反应台词 */
-const DRAG_LINES = ['哇，飞起来啦！', '抓住我了！', '带我去哪儿呀？']
-const FALL_LINES = ['哇！', '吓我一跳…', '稳稳落地！', '下次轻点放嘛']
-const POKE_MANY_LINES = ['别戳啦别戳啦！', '再戳要生气了哦！', '好啦好啦，我一直在动！', '手都戳酸了吧～']
-const DBL_LINES = ['哎呀，被发现了！', '双击我也没用哦～', '嘻嘻，痒！']
-/** 灵动岛联动台词：推送上岛时打招呼，复制内容时偶尔搭腔 */
-const PUSH_MOOD_LINES = ['叮咚！来新消息啦', '主人，岛上有推送～', '看到没？灵动岛来活儿了']
-const CLIP_MOOD_LINES = ['复制好啦～', '又复制什么好东西了？', '记小本本上咯']
-/** 待机时轮流出现的轻松表情（避免随机到闹别扭/流汗） */
+/** 拖拽 / 落地 / 连点 / 双击 / 灵动岛联动的反应台词 */
+const DRAG_KEYS: MsgKey[] = ['pet.drag.1', 'pet.drag.2', 'pet.drag.3']
+const FALL_KEYS: MsgKey[] = ['pet.fall.1', 'pet.fall.2', 'pet.fall.3', 'pet.fall.4']
+const POKE_KEYS: MsgKey[] = ['pet.poke.1', 'pet.poke.2', 'pet.poke.3']
+const DBL_KEYS: MsgKey[] = ['pet.dbl.1', 'pet.dbl.2']
+const PUSH_KEYS: MsgKey[] = ['pet.push.1', 'pet.push.2', 'pet.push.3']
+const CLIP_KEYS: MsgKey[] = ['pet.clip.1', 'pet.clip.2', 'pet.clip.3']
+
+/** 从池子里随机取一个词条 key */
+const randKey = (pool: MsgKey[]): MsgKey => pool[Math.floor(Math.random() * pool.length)]
+
 const IDLE_EXPR_KINDS: ExprKind[] = ['happy', 'shy', 'greedy']
 
 const MODEL_KEY = 'dd-pet-model' // 选中的 Live2D 模型 id
@@ -110,6 +121,7 @@ function Live2dStage(props: {
   onLoaded?: () => void
 }): React.JSX.Element {
   const { url, motionRef, probeRef, exprRef, gaze = true, onLoaded } = props
+  const t = useT()
   const holderRef = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState(false)
 
@@ -331,7 +343,7 @@ function Live2dStage(props: {
   }, [url])
 
   if (err) {
-    return <div className="pet-l2d-error">模型加载失败</div>
+    return <div className="pet-l2d-error">{t('pet.err.l2d')}</div>
   }
   return <div className="pet-l2d-holder" ref={holderRef} />
 }
@@ -358,6 +370,7 @@ function ImagePetStage(props: {
   onLoaded?: () => void
 }): React.JSX.Element {
   const { url, motionRef, probeRef, exprRef, gaze = true, sleeping = false, onLoaded } = props
+  const t = useT()
   const holderRef = useRef<HTMLDivElement>(null)
   const gazeRef = useRef<HTMLDivElement>(null)
   const [frames, setFrames] = useState<Record<string, string> | null>(null)
@@ -482,7 +495,7 @@ function ImagePetStage(props: {
   }, [gaze])
 
   if (err) {
-    return <div className="pet-l2d-error">形象加载失败</div>
+    return <div className="pet-l2d-error">{t('pet.err.image')}</div>
   }
   if (!frames) {
     return <div className="pet-img-holder" ref={holderRef} />
@@ -541,6 +554,7 @@ export default function Pet(): React.JSX.Element {
 }
 
 function PetMain(): React.JSX.Element {
+  const t = useT()
   const { open: openMenu, node: menuNode } = useCtxMenu()
   const [modelId, setModelId] = useState<string | null>(() => localStorage.getItem(MODEL_KEY))
   const [models, setModels] = useState<PetModel[]>([])
@@ -588,7 +602,7 @@ function PetMain(): React.JSX.Element {
       : 'three'
     : 'empty'
   const [summonHint, setSummonHint] = useState('Alt+Space')
-  const bubbles = L2D_BUBBLES.map((t) => t.replace('Alt+Space', summonHint))
+  const bubbles = BUBBLE_KEYS.map((k) => t(k, { hotkey: summonHint }))
 
   useEffect(() => {
     void window.api
@@ -818,7 +832,7 @@ function PetMain(): React.JSX.Element {
       if (part === 'other') motionRef.current?.()
       // 情境表情：头=开心、嘴=馋、身体=手势，没戳中=随机情绪
       exprRef.current?.(part === 'body' ? 'gesture' : part === 'mouth' ? 'greedy' : part === 'head' ? 'happy' : 'emotion')
-      say(part === 'other' ? randLine(bubblesRef.current) : randLine(PART_LINES[part]))
+      say(part === 'other' ? randLine(bubblesRef.current) : t(randKey(PART_LINE_KEYS[part])))
       setSquash(true)
       window.setTimeout(() => setSquash(false), 320)
     }
@@ -829,7 +843,7 @@ function PetMain(): React.JSX.Element {
       const el = document.elementFromPoint(e.clientX, e.clientY)
       if (!el?.closest('.pet-figure')) return
       interactRef.current = Date.now()
-      if (modeRef.current === 'sleep') say('醒啦！')
+      if (modeRef.current === 'sleep') say(t('pet.wake'))
       setMode('drag')
       d.said = false
       d.startX = e.screenX
@@ -850,7 +864,7 @@ function PetMain(): React.JSX.Element {
       if (!d.said && Math.abs(dx) + Math.abs(dy) > 14) {
         d.said = true
         exprRef.current?.('sweat')
-        say(randLine(DRAG_LINES))
+        say(t(randKey(DRAG_KEYS)))
       }
       d.moved = Math.max(d.moved, Math.abs(dx) + Math.abs(dy))
       moveWin(d.origin.x + dx, d.origin.y + dy)
@@ -868,7 +882,7 @@ function PetMain(): React.JSX.Element {
       window.removeEventListener('blur', onBlur)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moveWin, say, skinMode, randLine])
+  }, [moveWin, say, skinMode, randLine, t])
 
   /* ---------- 重力落地 ---------- */
   const startFall = useCallback((): void => {
@@ -885,7 +899,7 @@ function PetMain(): React.JSX.Element {
         setMode('idle')
         setSquash(true)
         exprRef.current?.('dizzy')
-        say(randLine(FALL_LINES))
+        say(t(randKey(FALL_KEYS)))
         window.setTimeout(() => setSquash(false), 320)
         return
       }
@@ -893,7 +907,7 @@ function PetMain(): React.JSX.Element {
       requestAnimationFrame(step)
     }
     requestAnimationFrame(step)
-  }, [floorY, moveWin, say, randLine])
+  }, [floorY, moveWin, say, randLine, t])
 
   /* ---------- 连点彩蛋：3 秒内戳 4 次以上 → 抗议 ---------- */
   const pokeTimes = useRef<number[]>([])
@@ -906,7 +920,7 @@ function PetMain(): React.JSX.Element {
       pokeTimes.current = [...pokeTimes.current.filter((t) => now - t < 3000), now]
       if (pokeTimes.current.length === 4 && modeRef.current === 'idle') {
         exprRef.current?.('gloomy')
-        say(randLine(POKE_MANY_LINES))
+        say(t(randKey(POKE_KEYS)))
         motionRef.current?.()
       }
     }
@@ -915,47 +929,160 @@ function PetMain(): React.JSX.Element {
      
   }, [say, randLine])
 
-  /* ---------- 待机调度：表情轮换 / 主动搭话（25s+）/ 打盹（60s+），仅桌面立绘形态 ---------- */
-  useEffect(() => {
-    if (mode !== 'idle' || skinMode === 'empty' || form !== 'desktop') return
-    // 表情轮换：让角色表情偶尔变化，显得有生气
-    const tExpr = window.setInterval(() => {
-      if (Math.random() < 0.5) exprRef.current?.(IDLE_EXPR_KINDS[Math.floor(Math.random() * IDLE_EXPR_KINDS.length)])
-    }, 12000)
-    // 搭话：每隔 25-45s 检查一次，长期无交互才出声（循环调度，不是只报一次）
-    let t = 0
-    const scheduleChat = (): void => {
-      t = window.setTimeout(() => {
-        if (Date.now() - interactRef.current > 25000 && Math.random() < 0.7) {
-          say(randLine(IDLE_CHATTER))
-        }
-        scheduleChat()
-      }, 25000 + Math.random() * 20000)
-    }
-    scheduleChat()
-    // 打盹：10s 巡视一次，超过 60s 无交互就睡（之前 40-60s 定时 + >60s 判断，
-    // 定时到点时往往还不够 60s，之后就再也不检查，桌宠永远不睡）
-    const t2 = window.setInterval(() => {
-      if (Date.now() - interactRef.current > IDLE_SLEEP_MS) {
-        setMode('sleep')
-        say('Zzz…')
-      }
-    }, 10000)
-    return () => {
-      window.clearInterval(tExpr)
-      window.clearTimeout(t)
-      window.clearInterval(t2)
-    }
-  }, [mode, skinMode, form, say, randLine])
+  /* ---------- 行为状态机：闲逛 / 打盹 / 伸懒腰 / 专注 / 律动 ---------- */
 
-  /* ---------- 睡觉时偶尔说梦话 ---------- */
+  /** 三个行为开关（控制中心可关，默认全开） */
+  const flagOn = (key: string): boolean => localStorage.getItem(key) !== '0'
+  const [grooveOn, setGrooveOn] = useState(() => flagOn('dd-pet-groove'))
+  const [awareOn, setAwareOn] = useState(() => flagOn('dd-pet-aware'))
+  const [lifeOn, setLifeOn] = useState(() => flagOn('dd-pet-life'))
+  const [activity, setActivity] = useState<PetActivity>('idle')
+  const [pulse, setPulse] = useState(false)
+  const [longSitting, setLongSitting] = useState(0)
+
+  /** 系统音频节拍（戒掉律动时彻底关闭采集，避免常驻占用） */
+  const beatState = useAudioBeat(grooveOn && form === 'desktop' && skinMode !== 'empty')
+
+  const sittingRef = useRef(new SittingClock())
+  const lastTalkRef = useRef(0)
+  const greetedRef = useRef(false)
+  const ambientRef = useRef({ exe: '', idle: 0 })
+  const moveAnimRef = useRef(0)
+
+  // 设置页改开关后即时生效（同窗口 storage 不触发，靠控制中心是另一个窗口）
   useEffect(() => {
-    if (mode !== 'sleep') return
-    const t = window.setInterval(() => {
-      if (Math.random() < 0.3) say('呼噜…呼噜…')
-    }, 8000)
-    return () => window.clearInterval(t)
-  }, [mode, say])
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key !== null && !e.key.startsWith('dd-pet-')) return
+      setGrooveOn(flagOn('dd-pet-groove'))
+      setAwareOn(flagOn('dd-pet-aware'))
+      setLifeOn(flagOn('dd-pet-life'))
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  // 桌面感知：前台应用 + 系统空闲，20s 一次（主进程侧只是一次 Win32 查询）
+  useEffect(() => {
+    if (!awareOn) {
+      ambientRef.current = { exe: '', idle: 0 }
+      return
+    }
+    let alive = true
+    const poll = (): void => {
+      window.api
+        .getAmbient()
+        .then((a) => {
+          if (alive) ambientRef.current = { exe: a.exe, idle: a.idle }
+        })
+        .catch(() => {})
+    }
+    poll()
+    const id = window.setInterval(poll, 20000)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
+  }, [awareOn])
+
+  /** 平滑挪窗：闲逛不能瞬移，700ms 三次缓出 */
+  const smoothMove = useCallback(
+    (tx: number, ty: number): void => {
+      const p = posRef.current
+      if (!p) return
+      const sx = p.x
+      const sy = p.y
+      const t0 = performance.now()
+      cancelAnimationFrame(moveAnimRef.current)
+      const step = (now: number): void => {
+        const k = Math.min(1, (now - t0) / 700)
+        const e = 1 - Math.pow(1 - k, 3)
+        moveWin(sx + (tx - sx) * e, sy + (ty - sy) * e)
+        if (k < 1) moveAnimRef.current = requestAnimationFrame(step)
+      }
+      moveAnimRef.current = requestAnimationFrame(step)
+    },
+    [moveWin]
+  )
+
+  /** 闲逛一小步：只横向走，落地贴着地板；到边界自动反向 */
+  const roamStep = useCallback(
+    (dir: number): void => {
+      const p = posRef.current
+      const wa = workAreaRef.current
+      if (!p || !wa) return
+      const dist = (55 + Math.random() * 75) * (dir || 1)
+      const nx = Math.max(wa.x - 40, Math.min(p.x + dist, wa.x + wa.width - winSize.width + 40))
+      smoothMove(nx, floorY())
+    },
+    [floorY, smoothMove, winSize.width]
+  )
+
+  // 节拍脉冲：每次 beat 给立绘一个短促的缩放，形成「点头」
+  useEffect(() => {
+    if (beatState.beat === 0) return
+    setPulse(true)
+    const id = window.setTimeout(() => setPulse(false), 190)
+    return () => window.clearTimeout(id)
+  }, [beatState.beat])
+
+  // 主决策循环：4s 一拍，把所有输入交给纯函数，再翻译成窗口动作
+  useEffect(() => {
+    if (form !== 'desktop' || skinMode === 'empty') return
+    const tick = (): void => {
+      const minute = sittingRef.current.update(Date.now(), ambientRef.current.idle)
+      setLongSitting(minute)
+      const d = decideBehavior({
+        now: new Date(),
+        idleMs: Date.now() - interactRef.current,
+        systemIdle: ambientRef.current.idle,
+        foreground: awareOn ? ambientRef.current.exe : '',
+        energy: grooveOn ? beatState.energy : 0,
+        beat: grooveOn && beatState.energy > 0.2,
+        greeted: greetedRef.current,
+        longSittingMin: lifeOn ? minute : 0,
+        lastTalkAt: lastTalkRef.current
+      })
+      setActivity(d.activity)
+
+      // 状态 → 窗口姿态：打盹映射到 sleep，其余恢复 idle
+      if (d.activity === 'doze') {
+        if (modeRef.current === 'idle') {
+          setMode('sleep')
+          if (d.line) {
+            lastTalkRef.current = Date.now()
+            say(t(d.line))
+          }
+        }
+        return
+      }
+      if (modeRef.current === 'sleep') setMode('idle')
+
+      if (d.line) {
+        lastTalkRef.current = Date.now()
+        say(t(d.line))
+      }
+      if (d.activity === 'greet') {
+        greetedRef.current = true
+        exprRef.current?.('happy')
+        motionRef.current?.()
+      }
+      if (d.activity === 'stretch') {
+        exprRef.current?.('happy')
+        motionRef.current?.()
+      }
+      // 闲逛：只在自由活动开着、且用户没在拖动时执行
+      if (d.activity === 'roam' && lifeOn && modeRef.current === 'idle') {
+        roamStep(d.roamDir)
+      }
+      // 空闲随机换个表情，保持「活着」的感觉
+      if (Math.random() < 0.12) {
+        exprRef.current?.(IDLE_EXPR_KINDS[Math.floor(Math.random() * IDLE_EXPR_KINDS.length)])
+      }
+    }
+    tick()
+    const id = window.setInterval(tick, 4000)
+    return () => window.clearInterval(id)
+  }, [form, skinMode, awareOn, grooveOn, lifeOn, beatState.energy, say, t, roamStep])
 
   /* ---------- 灵动岛联动：推送 / 复制 → 桌宠表情、动作和台词 ---------- */
   const moodAtRef = useRef(0)
@@ -969,7 +1096,7 @@ function PetMain(): React.JSX.Element {
         if (modeRef.current === 'sleep') setMode('idle')
         exprRef.current?.('happy')
         motionRef.current?.()
-        say(randLine(PUSH_MOOD_LINES))
+        say(t(randKey(PUSH_KEYS)))
         setSquash(true)
         window.setTimeout(() => setSquash(false), 320)
         return
@@ -979,7 +1106,7 @@ function PetMain(): React.JSX.Element {
       if (now - moodAtRef.current < 20000 || Math.random() > 0.5) return
       moodAtRef.current = now
       exprRef.current?.('shy')
-      say(randLine(CLIP_MOOD_LINES))
+      say(t(randKey(CLIP_KEYS)))
     })
     return () => off()
   }, [say, randLine])
@@ -994,23 +1121,24 @@ function PetMain(): React.JSX.Element {
     interactRef.current = Date.now()
     if (modeRef.current === 'sleep') setMode('idle')
     const items: MenuItem[] = [
-      { header: true, label: '桌宠形态' },
-      { label: '桌面立绘', checked: form === 'desktop', onClick: () => pickForm('desktop') },
-      { label: '迷你跟随鼠标（Alt+P 切回）', checked: form === 'follow', onClick: () => pickForm('follow') },
-      { label: '悬浮球', checked: form === 'ball', onClick: () => pickForm('ball') },
-      { label: '边缘挂件', checked: form === 'edge', onClick: () => pickForm('edge') }
+      { header: true, label: t('pet.menu.status', { min: longSitting }) },
+      { header: true, label: t('pet.menu.form') },
+      { label: t('pet.form.desktop'), checked: form === 'desktop', onClick: () => pickForm('desktop') },
+      { label: t('pet.form.follow'), checked: form === 'follow', onClick: () => pickForm('follow') },
+      { label: t('pet.form.ball'), checked: form === 'ball', onClick: () => pickForm('ball') },
+      { label: t('pet.form.edge'), checked: form === 'edge', onClick: () => pickForm('edge') }
     ]
     // 跟随态整窗穿透，右键点不到；这里给出明确出口，避免「跟上了却不知道在哪取消」
     if (form === 'follow') {
       items.splice(1, 0,
-        { label: '取消跟随', icon: 'close', onClick: () => pickForm('desktop') },
+        { label: t('pet.menu.cancelFollow'), icon: 'close', onClick: () => pickForm('desktop') },
         { separator: true, label: '' }
       )
     }
     items.push(
       { separator: true, label: '' },
       {
-        label: '动一下',
+        label: t('pet.menu.wiggle'),
         onClick: () => {
           motionRef.current?.()
           exprRef.current?.('gesture')
@@ -1024,7 +1152,7 @@ function PetMain(): React.JSX.Element {
       items.push(
         { separator: true, label: '' },
         {
-          label: `模型转向 90°（当前 ${current}°）`,
+          label: t('pet.menu.turn', { deg: current }),
           onClick: () => {
             const next = (current + 90) % 360
             localStorage.setItem(yawKey(model.id), String(next))
@@ -1036,7 +1164,7 @@ function PetMain(): React.JSX.Element {
     items.push(
       { separator: true, label: '' },
       {
-        label: '隐藏桌宠',
+        label: t('pet.menu.hide'),
         danger: true,
         onClick: () => {
           window.api.petHide()
@@ -1055,7 +1183,7 @@ function PetMain(): React.JSX.Element {
         <button
           type="button"
           className="pet-ball"
-          title={model ? `${model.name} · 点击展开，右键更多` : '点击展开桌宠'}
+          title={model ? t('pet.ball.title', { name: model.name }) : t('pet.ball.expand')}
           onClick={() => {
             interactRef.current = Date.now()
             pickForm('desktop')
@@ -1066,12 +1194,14 @@ function PetMain(): React.JSX.Element {
           {model?.thumb ? (
             <img src={model.thumb} alt="" draggable={false} />
           ) : (
-            <span className="pet-ball-fallback">{model?.name?.slice(0, 2) ?? '桌宠'}</span>
+            <span className="pet-ball-fallback">{model?.name?.slice(0, 2) ?? 'DD'}</span>
           )}
         </button>
       )}
       <div
-        className={`pet-figure skin-${skinMode} mode-${mode}${squash ? ' squash' : ''}`}
+        className={`pet-figure skin-${skinMode} mode-${mode}${squash ? ' squash' : ''}${
+          activity === 'groove' ? ' groove' : ''
+        }${pulse ? ' beat' : ''}${activity === 'focus' ? ' focused' : ''}`}
         onContextMenu={petMenu}
         onMouseEnter={prewarmCtxMenu}
         onClick={() => {
@@ -1086,9 +1216,9 @@ function PetMain(): React.JSX.Element {
           interactRef.current = Date.now()
           if (formRef.current !== 'desktop') return
           exprRef.current?.('shy')
-          say(randLine(DBL_LINES))
+          say(t(randKey(DBL_KEYS)))
         }}
-        title={form === 'edge' ? '点击互动，右键切换形态' : '拖动我、点点我，右键有菜单'}
+        title={form === 'edge' ? t('pet.figure.titleEdge') : t('pet.figure.title')}
       >
         {bubble && <span className="pet-bubble">{bubble}</span>}
         {mode === 'sleep' && <span className="pet-zzz">Z</span>}
@@ -1118,8 +1248,8 @@ function PetMain(): React.JSX.Element {
           /* 没有任何模型：引导去应用商店挑一只 */
           <div className="pet-empty">
             <span className="pet-empty-ico">?</span>
-            <span>还没有桌宠</span>
-            <span className="pet-empty-sub">去应用商店挑选一只吧</span>
+            <span>{t('pet.empty.title')}</span>
+            <span className="pet-empty-sub">{t('pet.empty.sub')}</span>
           </div>
         )}
       </div>

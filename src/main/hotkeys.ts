@@ -13,6 +13,7 @@ import {
   type HotkeyState
 } from '../shared/hotkeys'
 import { configAll, configSet } from './local-config'
+import { t } from './i18n'
 
 type HotkeyAction = () => void
 
@@ -62,14 +63,14 @@ function listStates(): HotkeyState[] {
 }
 
 function validate(accel: string): string | null {
-  if (!ACCEL_RE.test(accel)) return '按键组合无法识别'
-  if (!accel.includes('+') && !FUNCTION_KEY_RE.test(accel)) return '请至少搭配一个修饰键'
+  if (!ACCEL_RE.test(accel)) return t('hk.err.invalid')
+  if (!accel.includes('+') && !FUNCTION_KEY_RE.test(accel)) return t('hk.err.needModifier')
   return null
 }
 
 function apply(id: HotkeyId, raw: string): HotkeySetResult {
   const def = defsById.get(id)
-  if (!def) return { ok: false, error: '未知的快捷键', list: listStates() }
+  if (!def) return { ok: false, error: t('hk.err.unknown'), list: listStates() }
   const accel = raw.trim()
   if (accel) {
     const bad = validate(accel)
@@ -77,14 +78,14 @@ function apply(id: HotkeyId, raw: string): HotkeySetResult {
     const taken = listStates().find(
       (s) => s.id !== id && s.accel.toLowerCase() === accel.toLowerCase()
     )
-    if (taken) return { ok: false, error: `已被「${taken.label}」使用`, list: listStates() }
+    if (taken) return { ok: false, error: t('hk.err.taken', { name: t(taken.labelKey) }), list: listStates() }
   }
 
   const old = accelOf(id)
   if (old === accel) {
     // 同一组合重新录制：启动时可能被系统抢占未注册成功，这里补一次重试
     if (accel && !isRegistered(accel) && !tryRegister(accel, actions[id] ?? (() => {}))) {
-      return { ok: false, error: '这个组合被系统或其他程序占用了，换一个试试', list: listStates() }
+      return { ok: false, error: t('hk.err.occupied'), list: listStates() }
     }
     return { ok: true, list: listStates() }
   }
@@ -94,7 +95,7 @@ function apply(id: HotkeyId, raw: string): HotkeySetResult {
   const ok = tryRegister(accel, actions[id] ?? (() => {}))
   if (!ok) {
     if (!isRegistered(old)) tryRegister(old, actions[id] ?? (() => {}))
-    return { ok: false, error: '这个组合被系统或其他程序占用了，换一个试试', list: listStates() }
+    return { ok: false, error: t('hk.err.occupied'), list: listStates() }
   }
   configSet(hotkeyConfigKey(id), accel)
   return { ok: true, list: listStates() }
@@ -119,6 +120,6 @@ export function initHotkeys(map: Record<HotkeyId, HotkeyAction>): void {
   ipcMain.handle(IPC.hotkeySet, (_e, id: HotkeyId, accel: string) => apply(id, String(accel ?? '')))
   ipcMain.handle(IPC.hotkeyReset, (_e, id: HotkeyId) => {
     const def = defsById.get(id)
-    return def ? apply(id, def.def) : { ok: false, error: '未知的快捷键', list: listStates() }
+    return def ? apply(id, def.def) : { ok: false, error: t('hk.err.unknown'), list: listStates() }
   })
 }

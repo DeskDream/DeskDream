@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { Chrome, useWidgetEnv } from './common'
 import { IconMic } from '../Icons'
+import { useT } from '../i18n'
 // ===== 音频频谱小部件（getDisplayMedia 系统音频回环 + AnalyserNode 镜像音柱） =====
 
 export function SpectrumWidget(): React.JSX.Element {
+  const t = useT()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // 默认不抓取：系统音频回环 + 逐帧绘制常驻会持续占用 GPU，注册后由用户点击开始
@@ -38,7 +40,7 @@ export function SpectrumWidget(): React.JSX.Element {
       stream.getVideoTracks().forEach((t) => t.stop())
       if (!audio) {
         setStatus('error')
-        setErr('没有拿到系统音频：请在弹窗中勾选「共享系统音频」后重试')
+        setErr(t('widget.spec.noAudio'))
         return
       }
       const ctx = new AudioContext()
@@ -111,7 +113,7 @@ export function SpectrumWidget(): React.JSX.Element {
       audio.onended = () => stop()
     } catch {
       setStatus('error')
-      setErr('无法自动监听系统声音，点击按钮重试')
+      setErr(t('widget.spec.autoFail'))
     } finally {
       startingRef.current = false
     }
@@ -128,7 +130,7 @@ export function SpectrumWidget(): React.JSX.Element {
 
   if (widgetSize === 'mini') {
     return (
-      <Chrome id={widgetId} name="音频频谱">
+      <Chrome id={widgetId} name={t('widget.spec.title')}>
         <div className="mini mini--spec">
           <canvas ref={canvasRef} className="mini-spec-canvas" />
           {status === 'starting' && (
@@ -136,15 +138,21 @@ export function SpectrumWidget(): React.JSX.Element {
               <div className="mini-empty-orb busy">
                 <IconMic size={16} />
               </div>
-              <span className="mini-empty-text">连接中…</span>
+              <span className="mini-empty-text">{t('widget.spec.connecting')}</span>
             </div>
           )}
           {(status === 'idle' || status === 'error') && (
             <div className="mini-empty">
-              <button className="mini-empty-orb" onClick={() => void start()} title="监听系统声音">
+              <button
+                className="mini-empty-orb"
+                onClick={() => void start()}
+                title={t('widget.spec.listenTip')}
+              >
                 <IconMic size={16} />
               </button>
-              <span className="mini-empty-text">{status === 'error' ? '重试监听' : '点击聆听'}</span>
+              <span className="mini-empty-text">
+                {status === 'error' ? t('widget.spec.retryShort') : t('widget.spec.listenShort')}
+              </span>
             </div>
           )}
         </div>
@@ -153,7 +161,7 @@ export function SpectrumWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="音频频谱">
+    <Chrome id={widgetId} name={t('widget.spec.title')}>
       <div className="spec">
         <canvas ref={canvasRef} className="spec-canvas" />
         {status === 'starting' && (
@@ -161,15 +169,21 @@ export function SpectrumWidget(): React.JSX.Element {
             <div className="spec-orb spec-orb--busy">
               <IconMic size={22} />
             </div>
-            <span className="spec-loading">正在连接系统声音…</span>
+            <span className="spec-loading">{t('widget.spec.connectingFull')}</span>
           </div>
         )}
         {(status === 'idle' || status === 'error') && (
           <div className="spec-mask">
-            <button className="spec-orb" onClick={() => void start()} title="监听系统声音">
+            <button
+              className="spec-orb"
+              onClick={() => void start()}
+              title={t('widget.spec.listenTip')}
+            >
               <IconMic size={22} />
             </button>
-            <span className="spec-hint">{status === 'error' ? '连接失败，点击重试' : '点击监听系统声音'}</span>
+            <span className="spec-hint">
+              {status === 'error' ? t('widget.spec.retry') : t('widget.spec.listen')}
+            </span>
             {err && <div className="spec-err">{err}</div>}
           </div>
         )}
@@ -177,10 +191,10 @@ export function SpectrumWidget(): React.JSX.Element {
           <div className="spec-foot">
             <span className="spec-live">
               <i />
-              正在监听
+              {t('widget.spec.live')}
             </span>
             <button className="spec-stop" onClick={stop}>
-              停止
+              {t('widget.spec.stop')}
             </button>
           </div>
         )}

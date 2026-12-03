@@ -1,9 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Chrome, useToday, useWidgetEnv } from './common'
 import { IconHourglass, IconPlus } from '../Icons'
+import { useT } from '../i18n'
 // ===== 倒计时小部件 =====
 
 export function CountdownWidget(): React.JSX.Element {
+  const t = useT()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const [ev, setEv] = useState<{ name: string; date: string } | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -48,24 +50,28 @@ export function CountdownWidget(): React.JSX.Element {
   /** 天数差：目标日 0 点 − 今天 0 点 */
   const diff = useMemo(() => {
     if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(ev.date)) return null
-    const t = new Date(ev.date + 'T00:00:00')
+    const target = new Date(ev.date + 'T00:00:00')
     const today0 = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-    return Math.round((t.getTime() - today0.getTime()) / 86400000)
+    return Math.round((target.getTime() - today0.getTime()) / 86400000)
   }, [ev, today])
+
+  /** diff 的语义化文案（今天 / 还有 N 天 / 已过去） */
+  const unit = (v: number | null): string =>
+    v === null ? '' : v > 0 ? t('widget.cd.unitDays') : v === 0 ? '' : t('widget.cd.unitDaysAgo')
 
   if (widgetSize === 'mini') {
     return (
-      <Chrome id={widgetId} name="倒计时" focusOnTap>
+      <Chrome id={widgetId} name={t('widget.cd.title')} focusOnTap>
         <div className="mini mini--cd">
           {!loaded ? (
-            <div className="mini-cap">加载中…</div>
+            <div className="mini-cap">{t('common.loadingShort')}</div>
           ) : editing ? (
             <>
               <input
                 className="cd-input cd-input--mini"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="名称"
+                placeholder={t('widget.cd.nameMini')}
                 maxLength={20}
                 autoFocus
               />
@@ -77,31 +83,25 @@ export function CountdownWidget(): React.JSX.Element {
               />
               <div className="cd-ops">
                 <button className="cd-btn primary" onClick={save} disabled={!name.trim() || !date}>
-                  保存
+                  {t('common.save')}
                 </button>
                 <button className="cd-btn" onClick={() => setEditing(false)}>
-                  取消
+                  {t('common.cancel')}
                 </button>
               </div>
             </>
           ) : ev ? (
-            <div
-              className="mini-cd-hit"
-              onClick={startEdit}
-              title="点击修改"
-            >
+            <div className="mini-cd-hit" onClick={startEdit} title={t('widget.cd.editTip')}>
               <div className="mini-eyebrow">{ev.name}</div>
               <div className={`mini-hero${diff !== null && diff < 0 ? ' past' : ''}`}>
                 {diff === null ? '—' : Math.abs(diff)}
-                <span className="mini-unit">
-                  {diff === null ? '' : diff > 0 ? '天' : diff === 0 ? '' : '天前'}
-                </span>
+                <span className="mini-unit">{unit(diff)}</span>
               </div>
               <div className="mini-cap">
                 {diff === 0
-                  ? '就是今天！'
+                  ? t('widget.cd.isToday')
                   : diff !== null && diff < 0
-                    ? `${ev.date} 已经过去`
+                    ? t('widget.cd.past', { date: ev.date })
                     : ev.date}
               </div>
             </div>
@@ -110,10 +110,10 @@ export function CountdownWidget(): React.JSX.Element {
               <div className="mini-empty-ico">
                 <IconHourglass size={18} />
               </div>
-              <span className="mini-empty-text">暂无倒计时</span>
+              <span className="mini-empty-text">{t('widget.cd.emptyShort')}</span>
               <button className="mini-empty-btn" onClick={startEdit}>
                 <IconPlus size={11} />
-                添加
+                {t('common.add')}
               </button>
             </div>
           )}
@@ -123,18 +123,18 @@ export function CountdownWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="倒计时" focusOnTap>
+    <Chrome id={widgetId} name={t('widget.cd.title')} focusOnTap>
       <div className="cd">
         {!loaded ? (
-          <div className="cd-loading">加载中…</div>
+          <div className="cd-loading">{t('common.loadingShort')}</div>
         ) : editing ? (
           <div className="cd-edit">
-            <div className="cd-eyebrow">新建倒计时</div>
+            <div className="cd-eyebrow">{t('widget.cd.new')}</div>
             <input
               className="cd-input"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="名称，如：生日"
+              placeholder={t('widget.cd.name')}
               maxLength={20}
               autoFocus
             />
@@ -146,7 +146,7 @@ export function CountdownWidget(): React.JSX.Element {
             />
             <div className="cd-ops">
               <button className="cd-btn primary" onClick={save} disabled={!name.trim() || !date}>
-                保存
+                {t('common.save')}
               </button>
               <button
                 className="cd-btn"
@@ -156,7 +156,7 @@ export function CountdownWidget(): React.JSX.Element {
                   setDate('')
                 }}
               >
-                取消
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -165,21 +165,25 @@ export function CountdownWidget(): React.JSX.Element {
             <div className="cd-eyebrow">{ev.name}</div>
             <div className={`cd-days${diff !== null && diff < 0 ? ' past' : ''}`}>
               {diff === null ? '—' : Math.abs(diff)}
-              <span className="cd-unit">{diff === null ? '' : diff > 0 ? '天' : diff === 0 ? '' : '天前'}</span>
+              <span className="cd-unit">{unit(diff)}</span>
             </div>
             <div className="cd-date">
-              {diff === 0 ? '就是今天' : diff !== null && diff < 0 ? `${ev.date} 已经过去` : `${ev.date} 还有 ${diff} 天`}
+              {diff === 0
+                ? t('widget.cd.isTodayShort')
+                : diff !== null && diff < 0
+                  ? t('widget.cd.past', { date: ev.date })
+                  : t('widget.cd.remaining', { date: ev.date, days: diff ?? 0 })}
             </div>
             <div className="cd-ops">
               <button className="cd-btn" onClick={startEdit}>
-                修改
+                {t('widget.cd.edit')}
               </button>
               <button
                 className="cd-btn danger"
                 onClick={() => persist(null)}
-                title="清空倒计时"
+                title={t('widget.cd.clearTip')}
               >
-                删除
+                {t('common.delete')}
               </button>
             </div>
           </>
@@ -188,11 +192,11 @@ export function CountdownWidget(): React.JSX.Element {
             <div className="cd-empty-orb">
               <IconHourglass size={24} />
             </div>
-            <div className="cd-empty-title">还没有倒计时</div>
-            <div className="cd-empty-sub">设一个值得期待的日子</div>
+            <div className="cd-empty-title">{t('widget.cd.empty')}</div>
+            <div className="cd-empty-sub">{t('widget.cd.emptySub')}</div>
             <button className="cd-btn primary" onClick={startEdit}>
               <IconPlus size={13} />
-              添加倒计时
+              {t('widget.cd.add')}
             </button>
           </>
         )}

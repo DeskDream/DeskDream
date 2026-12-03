@@ -32,6 +32,7 @@ import {
   type DockLook
 } from './webEntries'
 import { saveConfig } from './configStore'
+import { useT } from './i18n'
 
 /** 右侧固定列表的统一条目：自定义应用（key=app-*）或网页（key=web-*） */
 interface PinItem {
@@ -45,6 +46,7 @@ interface PinItem {
 /** Dock 编辑器：左侧是用户启动台条目（添加应用/网页后点选固定），
  * 右侧固定列表拖拽排序/移除/改名/换图标，storage 事件实时同步到底部 Dock */
 export default function DockEditor(): React.JSX.Element {
+  const t = useT()
   const winDrag = useWindowDrag()
   // 同步模式：名称/图标改动写进启动台条目（两端一起变）；
   // 独立模式（默认）：右侧固定列表是一份独立快照，编辑只影响 Dock
@@ -313,7 +315,7 @@ export default function DockEditor(): React.JSX.Element {
         setDraftIcon(icon)
         setIconErr('')
       })
-      .catch(() => setIconErr('图片读取失败，请换一张 PNG/JPG/BMP 图片'))
+      .catch(() => setIconErr(t('launcher.err.image')))
   }
 
   const onIconFile = (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -362,12 +364,12 @@ export default function DockEditor(): React.JSX.Element {
   const addWeb = async (): Promise<void> => {
     const raw = webUrl.trim()
     if (!raw) {
-      setWebError('请输入网址')
+      setWebError(t('launcher.err.urlEmpty'))
       return
     }
     const url = normalizeInputUrl(raw)
     if (!/^https?:\/\//i.test(url)) {
-      setWebError('网址格式不对')
+      setWebError(t('launcher.err.urlBad'))
       return
     }
     setWebBusy(true)
@@ -395,7 +397,7 @@ export default function DockEditor(): React.JSX.Element {
       setWebUrl('')
       setWebName('')
     } catch {
-      setWebError('添加失败，请重试')
+      setWebError(t('launcher.err.addFailed'))
     } finally {
       setWebBusy(false)
     }
@@ -405,10 +407,10 @@ export default function DockEditor(): React.JSX.Element {
     <div className="deditor">
       <header className="deditor-head" {...winDrag}>
         <div className="deditor-head-text">
-          <h1>编辑 Dock</h1>
-          <p>左侧点选固定 · 右侧拖拽排序、改名换图标 · 改动实时生效</p>
+          <h1>{t('dockEdit.title')}</h1>
+          <p>{t('dockEdit.sub')}</p>
         </div>
-        <button className="deditor-close" onClick={() => window.close()} title="关闭">
+        <button className="deditor-close" onClick={() => window.close()} title={t('common.close')}>
           <IconClose size={14} />
         </button>
       </header>
@@ -436,17 +438,17 @@ export default function DockEditor(): React.JSX.Element {
               </span>
             ))
           ) : (
-            <span className="deditor-stage-empty">Dock 还是空的</span>
+            <span className="deditor-stage-empty">{t('dockEdit.emptyStage')}</span>
           )}
         </div>
         <div className="deditor-sync">
-          <span>与启动台同步</span>
+          <span>{t('dockEdit.sync')}</span>
           <button
             className={`settings-toggle ${syncOn ? 'on' : ''}`}
             role="switch"
             aria-checked={syncOn}
             onClick={() => switchSync(!syncOn)}
-            title={syncOn ? 'Dock 跟随启动台条目与顺序' : 'Dock 使用独立快照，可单独改名/换图标'}
+            title={syncOn ? t('dockEdit.syncOnTip') : t('dockEdit.syncOffTip')}
           >
             <span className="settings-knob" />
           </button>
@@ -456,31 +458,41 @@ export default function DockEditor(): React.JSX.Element {
       {/* 外观：图标大小与间距 */}
       <div className="deditor-look">
         <div className="deditor-look-group">
-          <span className="deditor-look-label">图标</span>
+          <span className="deditor-look-label">{t('dockEdit.icon')}</span>
           {DOCK_ICON_SIZES.map((s) => (
             <button
               key={s}
               className={`deditor-seg${look.icon === s ? ' on' : ''}`}
               onClick={() => persistLook({ icon: s })}
             >
-              {s === 40 ? '小' : s === 44 ? '标准' : s === 52 ? '大' : '特大'}
+              {s === 40
+                ? t('launcher.size.s')
+                : s === 44
+                  ? t('launcher.size.m')
+                  : s === 52
+                    ? t('launcher.size.l')
+                    : t('launcher.size.xl')}
             </button>
           ))}
         </div>
         <div className="deditor-look-group">
-          <span className="deditor-look-label">间距</span>
+          <span className="deditor-look-label">{t('dockEdit.gap')}</span>
           {DOCK_GAP_SIZES.map((g) => (
             <button
               key={g}
               className={`deditor-seg${look.gap === g ? ' on' : ''}`}
               onClick={() => persistLook({ gap: g })}
             >
-              {g === 4 ? '紧凑' : g === 8 ? '标准' : '宽松'}
+              {g === 4
+                ? t('dockEdit.gapTight')
+                : g === 8
+                  ? t('launcher.size.m')
+                  : t('dockEdit.gapLoose')}
             </button>
           ))}
         </div>
         <span className="deditor-look-hint">
-          图标 {look.icon}px · 间距 {look.gap}px
+          {t('dockEdit.lookHint', { icon: look.icon, gap: look.gap })}
         </span>
       </div>
 
@@ -488,20 +500,20 @@ export default function DockEditor(): React.JSX.Element {
         {/* 左：启动台条目 */}
         <section className="deditor-card">
           <div className="deditor-card-head">
-            <h2>启动台条目</h2>
+            <h2>{t('dockEdit.launcherItems')}</h2>
             <span className="deditor-count">
-              应用 {launcherApps.length} · 网页 {webEntries.length}
+              {t('dockEdit.counts', { apps: launcherApps.length, web: webEntries.length })}
             </span>
           </div>
           <div className="deditor-card-ops">
             <button className="deditor-btn" onClick={() => void addApps()} disabled={appBusy}>
               <IconPlus size={12} />
-              {appBusy ? '添加中…' : '添加应用'}
+              {appBusy ? t('launcher.adding') : t('launcher.addApp')}
             </button>
             {!webFormOpen && (
               <button className="deditor-btn" onClick={() => setWebFormOpen(true)}>
                 <IconPlus size={12} />
-                添加网页
+                {t('launcher.addWeb')}
               </button>
             )}
           </div>
@@ -510,7 +522,7 @@ export default function DockEditor(): React.JSX.Element {
             <div className="deditor-webform">
               <input
                 className="deditor-input"
-                placeholder="网址，如 bilibili.com"
+                placeholder={t('launcher.field.url')}
                 value={webUrl}
                 onChange={(e) => setWebUrl(e.target.value)}
                 onKeyDown={(e) => {
@@ -521,17 +533,17 @@ export default function DockEditor(): React.JSX.Element {
               />
               <input
                 className="deditor-input"
-                placeholder="名称（留空用域名）"
+                placeholder={t('launcher.field.nameOptional')}
                 value={webName}
                 onChange={(e) => setWebName(e.target.value)}
                 maxLength={24}
               />
               <div className="deditor-webform-ops">
                 <button className="deditor-mini primary" onClick={() => void addWeb()} disabled={webBusy}>
-                  {webBusy ? '获取图标中…' : '添加'}
+                  {webBusy ? t('launcher.fetchingIcon') : t('launcher.add')}
                 </button>
                 <button className="deditor-mini" onClick={() => setWebFormOpen(false)} disabled={webBusy}>
-                  取消
+                  {t('common.cancel')}
                 </button>
               </div>
               {webError && <div className="deditor-webform-err">{webError}</div>}
@@ -542,7 +554,7 @@ export default function DockEditor(): React.JSX.Element {
             <IconSearch size={13} className="deditor-search-ic" />
             <input
               className="deditor-search"
-              placeholder="搜索应用或网页…"
+              placeholder={t('dockEdit.searchPlaceholder')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -555,7 +567,7 @@ export default function DockEditor(): React.JSX.Element {
                   key={a.id}
                   className={`deditor-row${pinned ? ' active' : ''}`}
                   onClick={() => togglePin(a.id)}
-                  title={pinned ? '点击取消固定' : '点击固定到 Dock'}
+                  title={pinned ? t('dockEdit.unpinTip') : t('dockEdit.pinTip')}
                 >
                   {a.icon ? (
                     <img src={a.icon} alt="" draggable={false} />
@@ -576,7 +588,7 @@ export default function DockEditor(): React.JSX.Element {
                     key={w.id}
                     className={`deditor-row${pinned ? ' active' : ''}`}
                     onClick={() => togglePin(w.id)}
-                    title={pinned ? '点击取消固定' : '点击固定到 Dock'}
+                    title={pinned ? t('dockEdit.unpinTip') : t('dockEdit.pinTip')}
                   >
                     {w.icon ? (
                       <img src={w.icon} alt="" draggable={false} />
@@ -584,13 +596,13 @@ export default function DockEditor(): React.JSX.Element {
                       <span className="deditor-fallback"><IconGlobe size={13} /></span>
                     )}
                     <span className="deditor-name">{w.name}</span>
-                    <span className="deditor-badge">网页</span>
+                    <span className="deditor-badge">{t('dockEdit.webBadge')}</span>
                     <span className="deditor-check">{pinned && <IconCheck size={11} />}</span>
                   </button>
                 )
               })}
             {filteredApps.length === 0 && webEntries.length === 0 && (
-              <div className="deditor-empty">还没有条目，点上方「添加应用」或「添加网页」</div>
+              <div className="deditor-empty">{t('dockEdit.emptyLeft')}</div>
             )}
           </div>
         </section>
@@ -598,8 +610,10 @@ export default function DockEditor(): React.JSX.Element {
         {/* 右：Dock 固定列表 */}
         <section className="deditor-card">
           <div className="deditor-card-head">
-            <h2>Dock 顺序</h2>
-            <span className="deditor-count">{pinnedItems.length} 项</span>
+            <h2>{t('dockEdit.order')}</h2>
+            <span className="deditor-count">
+              {t('dockEdit.countItems', { count: pinnedItems.length })}
+            </span>
           </div>
           <div className="deditor-list">
             {pinnedItems.map((item, i) => (
@@ -611,7 +625,7 @@ export default function DockEditor(): React.JSX.Element {
                   onDragOver={onRowDragOver(i)}
                   onDrop={onRowDrop(i)}
                   onDragEnd={onRowDragEnd}
-                  title="拖拽调整顺序"
+                  title={t('dockEdit.dragTip')}
                 >
                   {item.icon ? (
                     <img src={item.icon} alt="" draggable={false} />
@@ -619,12 +633,12 @@ export default function DockEditor(): React.JSX.Element {
                     <span className="deditor-fallback">{item.name.slice(0, 1)}</span>
                   )}
                   <span className="deditor-name">{item.name}</span>
-                  {item.isWeb && <span className="deditor-badge">网页</span>}
+                  {item.isWeb && <span className="deditor-badge">{t('dockEdit.webBadge')}</span>}
                   <span className="deditor-ops">
                     <button
                       className="deditor-op"
                       onClick={() => openEdit(item)}
-                      title="改名 / 换图标"
+                      title={t('dockEdit.editTip')}
                     >
                       <IconEdit size={13} />
                     </button>
@@ -632,7 +646,7 @@ export default function DockEditor(): React.JSX.Element {
                       className="deditor-op"
                       onClick={() => move(i, -1)}
                       disabled={i === 0}
-                      title="上移"
+                      title={t('dockEdit.moveUp')}
                     >
                       ↑
                     </button>
@@ -640,7 +654,7 @@ export default function DockEditor(): React.JSX.Element {
                       className="deditor-op"
                       onClick={() => move(i, 1)}
                       disabled={i === pinnedItems.length - 1}
-                      title="下移"
+                      title={t('dockEdit.moveDown')}
                     >
                       ↓
                     </button>
@@ -650,9 +664,9 @@ export default function DockEditor(): React.JSX.Element {
                       title={
                         syncOn
                           ? item.isWeb
-                            ? '从 Dock 移除（网页保留在启动台）'
-                            : '从 Dock 移除（应用保留在启动台）'
-                          : '从 Dock 移除（启动台保留）'
+                            ? t('dockEdit.removeWebKeep')
+                            : t('dockEdit.removeAppKeep')
+                          : t('dockEdit.removeLocal')
                       }
                     >
                       <IconClose size={13} />
@@ -692,7 +706,7 @@ export default function DockEditor(): React.JSX.Element {
                         className="deditor-name-input"
                         value={draftName}
                         onChange={(e) => setDraftName(e.target.value)}
-                        placeholder="显示名称"
+                        placeholder={t('launcher.field.name')}
                         maxLength={24}
                         autoFocus
                         onKeyDown={(e) => {
@@ -704,17 +718,21 @@ export default function DockEditor(): React.JSX.Element {
                     </div>
                     <div className="deditor-edit-ops">
                       <button className="deditor-mini" onClick={pickIcon}>
-                        更换图标…
+                        {t('launcher.changeIcon')}
                       </button>
                       <button
                         className="deditor-mini danger"
                         onClick={() => deleteEntry(item)}
                       >
-                        {syncOn ? (item.isWeb ? '删除网页' : '从启动台移除') : '从 Dock 移除'}
+                        {syncOn
+                          ? item.isWeb
+                            ? t('launcher.menu.deleteWeb')
+                            : t('dockEdit.removeFromLauncher')
+                          : t('dockEdit.removeFromDock')}
                       </button>
                       <span className="deditor-edit-gap" />
                       <button className="deditor-mini primary" onClick={() => saveEdit(item)}>
-                        保存
+                        {t('common.save')}
                       </button>
                     </div>
                     {iconErr && <div className="deditor-webform-err">{iconErr}</div>}
@@ -730,12 +748,10 @@ export default function DockEditor(): React.JSX.Element {
               </div>
             ))}
             {pinnedItems.length === 0 && (
-              <div className="deditor-empty">Dock 是空的，从左侧点选条目固定</div>
+              <div className="deditor-empty">{t('dockEdit.emptyRight')}</div>
             )}
           </div>
-          <div className="deditor-note">
-            拖拽行调整顺序 · 铅笔改名换图标（只改 DeskDream 内显示）· 支持拖入或 Ctrl+V 粘贴图片
-          </div>
+          <div className="deditor-note">{t('dockEdit.note')}</div>
         </section>
       </div>
     </div>

@@ -23,6 +23,7 @@ import { existsSync } from 'fs'
 import { ensureMounted, hwndState, invalidateWorkerWCache, mountAsWallpaperChild, isWallpaperChild, unparentFromWallpaper, refreshDesktopWallpaper } from './desk-layer'
 import { loadRenderer, lockThirdPartyWindow } from './load'
 import { loadJson, saveJson } from './json-store'
+import { t } from './i18n'
 
 // ===== 壁纸包扫描 =====
 
@@ -172,12 +173,12 @@ async function makePreview(src: string, dir: string): Promise<string | null> {
 export async function importWallpapers(): Promise<WallpaperImportResult> {
   const win = BrowserWindow.getFocusedWindow()
   const opts: Electron.OpenDialogOptions = {
-    title: '导入壁纸',
+    title: t('dlg.importWallTitle'),
     properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
     filters: [
-      { name: '图片 / 视频', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'mp4', 'webm'] },
-      { name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] },
-      { name: '视频', extensions: ['mp4', 'webm'] }
+      { name: t('dlg.filterImageVideo'), extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'mp4', 'webm'] },
+      { name: t('dlg.filterImage'), extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'] },
+      { name: t('dlg.filterVideo'), extensions: ['mp4', 'webm'] }
     ]
   }
   const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
@@ -194,7 +195,7 @@ export async function importWallpapers(): Promise<WallpaperImportResult> {
           ? 'video'
           : null
       if (!kind) continue
-      const display = basename(src, extname(src)).trim() || '未命名壁纸'
+      const display = basename(src, extname(src)).trim() || t('dlg.untitledWall')
       const id = uniqueUserId()
       const dir = join(wallRootUser(), id)
       await mkdir(dir, { recursive: true })
@@ -208,7 +209,7 @@ export async function importWallpapers(): Promise<WallpaperImportResult> {
             name: display,
             kind,
             entry,
-            desc: kind === 'video' ? '本地视频壁纸' : '本地图片壁纸',
+            desc: kind === 'video' ? t('dlg.localVideoWall') : t('dlg.localImageWall'),
             ...(preview ? { preview } : {})
           },
           null,

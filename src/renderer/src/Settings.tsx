@@ -19,8 +19,11 @@ import {
   IconStore
 } from './Icons'
 import { useWindowDrag } from './useWindowDrag'
+import { setLocale, useLocale, useT } from './i18n'
+import { LOCALES, type Locale, type MsgKey } from '../../shared/locales'
 import StoreView from './Store'
 import { saveConfig } from './configStore'
+import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
 import {
   accelKeys,
   HOTKEY_DEFS,
@@ -66,97 +69,100 @@ type DeskTab = 'dock' | 'launcher' | 'widgets' | 'wallpaper'
 
 type IconFn = (p: { size?: number }) => React.JSX.Element
 
-const PAGES: { id: PageId; label: string; title: string; sub: string; icon: IconFn }[] = [
-  { id: 'overview', label: '总览', title: '总览', sub: '所有桌面功能的状态与开关', icon: IconSparkles },
+const PAGES: { id: PageId; label: MsgKey; title: MsgKey; sub: MsgKey; icon: IconFn }[] = [
+  {
+    id: 'overview',
+    label: 'nav.overview',
+    title: 'page.overview.title',
+    sub: 'page.overview.sub',
+    icon: IconSparkles
+  },
   {
     id: 'desktop',
-    label: '桌面',
-    title: '桌面',
-    sub: 'Dock、启动台、分区与小部件、壁纸都在这一页',
+    label: 'nav.desktop',
+    title: 'page.desktop.title',
+    sub: 'page.desktop.sub',
     icon: IconMonitor
   },
   {
     id: 'pet',
-    label: '桌宠',
-    title: '桌宠',
-    sub: '四种形态：桌面立绘 / 迷你跟随 / 悬浮球 / 边缘挂件，可拖动、可互动',
+    label: 'nav.pet',
+    title: 'page.pet.title',
+    sub: 'page.pet.sub',
     icon: IconCat
   },
   {
     id: 'island',
-    label: '灵动岛',
-    title: '灵动岛',
-    sub: '顶部胶囊：鼠标靠近屏幕顶部中央唤出；媒体控制、通知推送，全屏应用时自动让位',
+    label: 'nav.island',
+    title: 'page.island.title',
+    sub: 'page.island.sub',
     icon: IconBell
   },
   {
     id: 'shortcuts',
-    label: '快捷键',
-    title: '快捷键',
-    sub: '全局热键可点击录制改键，窗口内按键在这里查看',
+    label: 'nav.shortcuts',
+    title: 'page.shortcuts.title',
+    sub: 'page.shortcuts.sub',
     icon: IconKeyboard
   },
-  { id: 'general', label: '通用', title: '通用', sub: '外观主题、系统集成与启动行为', icon: IconSliders },
+  {
+    id: 'general',
+    label: 'nav.general',
+    title: 'page.general.title',
+    sub: 'page.general.sub',
+    icon: IconSliders
+  },
   {
     id: 'store',
-    label: '应用商店',
-    title: '应用商店',
-    sub: '小部件、桌宠模型与壁纸库，装完即用',
+    label: 'nav.store',
+    title: 'page.store.title',
+    sub: 'page.store.sub',
     icon: IconStore
   },
   {
     id: 'about',
-    label: '关于',
-    title: '关于',
-    sub: '版本信息、运行时环境与更新记录',
+    label: 'nav.about',
+    title: 'page.about.title',
+    sub: 'page.about.sub',
     icon: IconInfo
   }
 ]
 
 /** 桌面页子标签：标题 / 副标题与原来四个独立页一一对应 */
-const DESK_TABS: { id: DeskTab; label: string; sub: string }[] = [
-  { id: 'dock', label: 'Dock', sub: '屏幕底部的应用栏 · 长按拖动排序，右键移出' },
-  { id: 'launcher', label: '启动台', sub: '全屏应用面板' },
-  { id: 'widgets', label: '分区与小部件', sub: '分区与小部件都挂在桌面层 · 位于壁纸之上、图标之下' },
-  {
-    id: 'wallpaper',
-    label: '壁纸',
-    sub: '静态 / 视频 / 动态壁纸，盖在系统壁纸之上，取消后自动恢复原壁纸'
-  }
+const DESK_TABS: { id: DeskTab; label: MsgKey; sub: MsgKey }[] = [
+  { id: 'dock', label: 'deskTab.dock', sub: 'deskTab.dock.sub' },
+  { id: 'launcher', label: 'deskTab.launcher', sub: 'deskTab.launcher.sub' },
+  { id: 'widgets', label: 'deskTab.widgets', sub: 'deskTab.widgets.sub' },
+  { id: 'wallpaper', label: 'deskTab.wallpaper', sub: 'deskTab.wallpaper.sub' }
 ]
 
 /** 导航分组：只留三段（总览独立置顶 / 外观与桌面 / 系统），右侧不再是长清单 */
-const NAV_GROUPS: { label?: string; ids: PageId[] }[] = [
+const NAV_GROUPS: { label?: MsgKey; ids: PageId[] }[] = [
   { ids: ['overview'] },
-  { label: '外观与桌面', ids: ['desktop', 'pet', 'island'] },
-  { label: '系统', ids: ['shortcuts', 'general', 'store', 'about'] }
+  { label: 'nav.group.desktop', ids: ['desktop', 'pet', 'island'] },
+  { label: 'nav.group.system', ids: ['shortcuts', 'general', 'store', 'about'] }
 ]
 
 const MODEL_KEY = 'dd-pet-model'
 const SYS_NOTIFY_KEY = 'dd-island-sysnotify'
 
 /** 桌宠形态：与主进程 PetMode 一一对应 */
-const PET_FORMS: { id: PetMode; name: string; desc: string }[] = [
-  { id: 'desktop', name: '桌面立绘', desc: '完整形象站在桌面，可拖动、可互动' },
-  { id: 'follow', name: '迷你跟随', desc: '缩成小人跟着鼠标，整窗穿透不挡操作' },
-  { id: 'ball', name: '悬浮球', desc: '收成右下角小圆球，点击随时展开' },
-  { id: 'edge', name: '边缘挂件', desc: '贴屏幕右边缘只露半身，安静陪伴' }
+const PET_FORMS: { id: PetMode; name: MsgKey; desc: MsgKey }[] = [
+  { id: 'desktop', name: 'pet.form.desktop', desc: 'pet.form.desktop.desc' },
+  { id: 'follow', name: 'pet.form.follow', desc: 'pet.form.follow.desc' },
+  { id: 'ball', name: 'pet.form.ball', desc: 'pet.form.ball.desc' },
+  { id: 'edge', name: 'pet.form.edge', desc: 'pet.form.edge.desc' }
 ]
 
-const WIDGET_LABEL: Record<string, string> = {
-  calendar: '日历',
-  memo: '备忘录',
-  weather: '天气',
-  monitor: '系统监控',
-  countdown: '倒数日',
-  spectrum: '音频频谱',
-  todo: '待办清单',
-  clipboard: '剪贴板历史',
-  notifications: '通知中心',
-  'custom-html': '自定义网页'
+/** 主题名与说明的文案键：theme.ts 只负责配色，不掺文案 */
+const THEME_TEXT: Record<string, { label: MsgKey; desc: MsgKey }> = {
+  glass: { label: 'theme.glass.label', desc: 'theme.glass.desc' },
+  fluent: { label: 'theme.fluent.label', desc: 'theme.fluent.desc' },
+  mono: { label: 'theme.mono.label', desc: 'theme.mono.desc' },
+  vivid: { label: 'theme.vivid.label', desc: 'theme.vivid.desc' },
+  neon: { label: 'theme.neon.label', desc: 'theme.neon.desc' },
+  custom: { label: 'theme.custom.label', desc: 'theme.custom.desc' }
 }
-
-const WALL_KIND_LABEL: Record<string, string> = { static: '静态', video: '视频', web: '动态' }
 
 interface WallpaperEntry {
   id: string
@@ -267,6 +273,7 @@ function HotkeyRow(props: {
   onReset: (id: HotkeyId) => void
 }): React.JSX.Element {
   const { hk, onSet, onReset } = props
+  const t = useT()
   const [recording, setRecording] = useState(false)
   const [err, setErr] = useState('')
 
@@ -283,11 +290,11 @@ function HotkeyRow(props: {
       }
       const accel = accelFromEvent(e)
       if (!accel) {
-        setErr('这个键不支持，换一个组合')
+        setErr(t('hk.unsupported'))
         return
       }
       setRecording(false)
-      void onSet(hk.id, accel).then((r) => setErr(r.ok ? '' : (r.error ?? '设置失败')))
+      void onSet(hk.id, accel).then((r) => setErr(r.ok ? '' : (r.error ?? t('hk.setFailed'))))
     }
     const onBlur = (): void => {
       setRecording(false)
@@ -299,25 +306,29 @@ function HotkeyRow(props: {
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
     }
-  }, [recording, hk.id, onSet])
+  }, [recording, hk.id, onSet, t])
 
   return (
-    <Row name={hk.label} desc={hk.desc}>
+    <Row name={t(hk.labelKey)} desc={t(hk.descKey)}>
       <div className="hk-ops">
         {recording ? (
-          <button className="hk-btn recording" onClick={() => setRecording(false)} title="Esc 取消">
-            按下组合键…
+          <button
+            className="hk-btn recording"
+            onClick={() => setRecording(false)}
+            title={`Esc · ${t('common.cancel')}`}
+          >
+            {t('hk.recording')}
           </button>
         ) : (
           <button
             className={`hk-btn${hk.ok ? '' : ' bad'}`}
-            title="点击录制新的快捷键"
+            title={t('hk.record.title')}
             onClick={() => {
               setErr('')
               setRecording(true)
             }}
           >
-            {hk.accel ? <Kbd keys={accelKeys(hk.accel)} /> : <span className="hk-empty">未设置</span>}
+            {hk.accel ? <Kbd keys={accelKeys(hk.accel)} /> : <span className="hk-empty">{t('common.none')}</span>}
           </button>
         )}
         {hk.accel && hk.accel !== hk.def && (
@@ -328,10 +339,10 @@ function HotkeyRow(props: {
               onReset(hk.id)
             }}
           >
-            恢复默认
+            {t('common.restoreDefault')}
           </button>
         )}
-        {!hk.ok && <span className="hk-err">未生效</span>}
+        {!hk.ok && <span className="hk-err">{t('hk.inactive')}</span>}
         {err && <span className="hk-err">{err}</span>}
       </div>
     </Row>
@@ -349,6 +360,9 @@ function Section(props: { title: string; children: React.ReactNode }): React.JSX
 
 export default function Settings(): React.JSX.Element {
   const winDrag = useWindowDrag()
+  /** 界面语言：t 随语言切换换 identity，整页文案随之重渲染 */
+  const t = useT()
+  const locale = useLocale()
   // 深链：?tab=store（托盘/右键「应用商店」入口）直接落在商店页
   const [page, setPage] = useState<PageId>(() =>
     new URLSearchParams(window.location.search).get('tab') === 'store' ? 'store' : 'overview'
@@ -380,6 +394,10 @@ export default function Settings(): React.JSX.Element {
   const [petVisible, setPetVisible] = useState(true)
   const [petOnTop, setPetOnTop] = useState(false)
   const [petMode, setPetMode] = useState<PetMode>('desktop')
+  /** 桌宠行为开关：自由活动 / 音乐律动 / 桌面感知（存 localStorage，桌宠窗口监听 storage 即时生效） */
+  const [petLife, setPetLife] = useState(() => localStorage.getItem('dd-pet-life') !== '0')
+  const [petGroove, setPetGroove] = useState(() => localStorage.getItem('dd-pet-groove') !== '0')
+  const [petAware, setPetAware] = useState(() => localStorage.getItem('dd-pet-aware') !== '0')
   const [dockSync, setDockSync] = useState<boolean>(loadDockSync)
   const [dockCount, setDockCount] = useState(0)
   const [islandVisible, setIslandVisible] = useState(true)
@@ -585,6 +603,16 @@ export default function Settings(): React.JSX.Element {
     window.api.setPetOnTop(next)
   }
 
+  const togglePetFlag = (
+    key: string,
+    value: boolean,
+    set: (v: boolean) => void
+  ): void => {
+    const next = !value
+    set(next)
+    saveConfig(key, next ? '1' : '0')
+  }
+
   const changePetMode = (m: PetMode): void => {
     setPetMode(m)
     window.api.setPetMode(m)
@@ -690,15 +718,15 @@ export default function Settings(): React.JSX.Element {
   const hotkeyText = (id: HotkeyId): string => {
     const accel =
       hotkeys.find((h) => h.id === id)?.accel ?? HOTKEY_DEFS.find((h) => h.id === id)?.def ?? ''
-    return accel ? accelKeys(accel).join(' + ') : '未设置'
+    return accel ? accelKeys(accel).join(' + ') : t('common.none')
   }
   /** 桌面页的副标题跟着子标签走；启动台把当前快捷键也带上 */
   const headSub =
     page === 'desktop'
       ? deskTab === 'launcher'
-        ? `${deskTabMeta.sub} · ${hotkeyText('launcher')} 呼出`
-        : deskTabMeta.sub
-      : meta.sub
+        ? `${t(deskTabMeta.sub)} · ${t('head.summon', { key: hotkeyText('launcher') })}`
+        : t(deskTabMeta.sub)
+      : t(meta.sub)
 
   const OV_ICON: Record<string, IconFn> = {
     dock: IconDock,
@@ -723,66 +751,66 @@ export default function Settings(): React.JSX.Element {
   }[] = [
     {
       id: 'dock',
-      name: 'Dock',
-      desc: dockVisible ? `已显示 · ${dockCount} 个图标` : '已隐藏（配置保留）',
+      name: t('ov.dock'),
+      desc: dockVisible ? t('ov.dock.on', { count: dockCount }) : t('ov.dock.off'),
       target: 'desktop',
       tab: 'dock',
       toggle: { on: dockVisible, onChange: toggleDock }
     },
     {
       id: 'launcher',
-      name: '启动台',
+      name: t('ov.launcher'),
       desc: launcherEnabled
-        ? `应用 ${launcherApps.length} · 网页 ${webEntries.length} · ${hotkeyText('launcher')}`
-        : '已停用 · Dock 按钮隐藏、快捷键失效',
+        ? t('ov.launcher.on', { apps: launcherApps.length, web: webEntries.length })
+        : t('ov.launcher.off'),
       target: 'desktop',
       tab: 'launcher',
       toggle: { on: launcherEnabled, onChange: toggleLauncher }
     },
     {
       id: 'desktop',
-      name: '桌面',
-      desc: desktopSuppressed ? '已隐藏（重启后恢复）' : `分区 ${fences.length} · 小部件 ${widgets.length}`,
+      name: t('nav.desktop'),
+      desc: desktopSuppressed
+        ? t('ov.desk.off')
+        : `${t('ov.fences.on', { count: fences.length })} · ${t('ov.widgets.on', { count: widgets.length })}`,
       target: 'desktop',
       tab: 'widgets',
       toggle: { on: !desktopSuppressed, onChange: toggleDesktop }
     },
     {
       id: 'wallpaper',
-      name: '壁纸',
+      name: t('ov.wallpaper'),
       desc: wallCur.id
         ? `${wallName}${
             curWall && curWall.kind !== 'static'
-              ? wallCur.paused
-                ? ' · 已暂停'
-                : ' · 播放中'
-              : ' · 使用中'
+              ? ` · ${wallCur.paused ? t('wall.paused') : t('wall.playing')}`
+              : ` · ${t('ov.wallpaper.using')}`
           }`
         : wallLast
-          ? '已关闭（使用系统壁纸）· 开启恢复上次壁纸'
-          : '未启用 · 开启自动使用第一张内置壁纸',
+          ? t('ov.wallpaper.off.last')
+          : t('ov.wallpaper.off.empty'),
       target: 'desktop',
       tab: 'wallpaper',
       toggle: { on: !!wallCur.id, onChange: toggleWall }
     },
     {
       id: 'pet',
-      name: '桌宠',
-      desc: petVisible ? `已显示${petName ? ` · ${petName}` : ''}` : '已隐藏',
+      name: t('ov.pet'),
+      desc: petVisible ? (petName ? t('ov.pet.on.named', { name: petName }) : t('ov.pet.on')) : t('ov.pet.off'),
       target: 'pet',
       toggle: { on: petVisible, onChange: togglePet }
     },
     {
       id: 'island',
-      name: '灵动岛',
-      desc: islandVisible ? `已显示${islandLocked ? ' · 已锁定' : ''}` : '已隐藏',
+      name: t('ov.island'),
+      desc: islandVisible ? (islandLocked ? t('ov.island.on.locked') : t('ov.island.on')) : t('ov.island.off'),
       target: 'island',
       toggle: { on: islandVisible, onChange: toggleIsland }
     },
     {
       id: 'store',
-      name: '应用商店',
-      desc: '小部件 · 桌宠模型 · 壁纸库',
+      name: t('ov.store'),
+      desc: t('ov.store.desc'),
       target: 'store'
     }
   ]
@@ -792,12 +820,12 @@ export default function Settings(): React.JSX.Element {
       <aside className="settings-rail">
         <div className="settings-brand" {...winDrag}>
           <span className="settings-brand-name">Desk Dream</span>
-          <span className="settings-brand-sub">控制中心</span>
+          <span className="settings-brand-sub">{t('nav.brand.sub')}</span>
         </div>
         <nav className="settings-nav">
           {NAV_GROUPS.map((g) => (
             <div className="settings-nav-group" key={g.label ?? 'home'}>
-              {g.label && <div className="settings-nav-label">{g.label}</div>}
+              {g.label && <div className="settings-nav-label">{t(g.label)}</div>}
               {g.ids.map((id) => {
                 const p = PAGES.find((x) => x.id === id)
                 if (!p) return null
@@ -810,7 +838,7 @@ export default function Settings(): React.JSX.Element {
                     <span className="settings-nav-ico">
                       <p.icon size={14} />
                     </span>
-                    {p.label}
+                    {t(p.label)}
                   </button>
                 )
               })}
@@ -822,10 +850,14 @@ export default function Settings(): React.JSX.Element {
       <section className="settings-main">
         <header className="settings-head" {...winDrag}>
           <div className="settings-head-text">
-            <h1>{meta.title}</h1>
+            <h1>{t(meta.title)}</h1>
             <p>{headSub}</p>
           </div>
-          <button className="settings-close" onClick={() => window.close()} title="关闭 (Esc)">
+          <button
+            className="settings-close"
+            onClick={() => window.close()}
+            title={`${t('common.close')} (Esc)`}
+          >
             <IconClose size={14} />
           </button>
         </header>
@@ -834,15 +866,15 @@ export default function Settings(): React.JSX.Element {
           {/* 桌面页子标签：Dock / 启动台 / 分区与小部件 / 壁纸 */}
           {page === 'desktop' && (
             <div className="settings-subtabs" role="tablist">
-              {DESK_TABS.map((t) => (
+              {DESK_TABS.map((tab) => (
                 <button
-                  key={t.id}
+                  key={tab.id}
                   role="tab"
-                  aria-selected={deskTab === t.id}
-                  className={`settings-subtab${deskTab === t.id ? ' on' : ''}`}
-                  onClick={() => setDeskTab(t.id)}
+                  aria-selected={deskTab === tab.id}
+                  className={`settings-subtab${deskTab === tab.id ? ' on' : ''}`}
+                  onClick={() => setDeskTab(tab.id)}
                 >
-                  {t.label}
+                  {t(tab.label)}
                 </button>
               ))}
             </div>
@@ -875,26 +907,24 @@ export default function Settings(): React.JSX.Element {
           {/* ===================== Dock ===================== */}
           {page === 'desktop' && deskTab === 'dock' && (
             <>
-              <Section title="状态">
-                <Row name="显示 Dock" desc="关闭后 Dock 从桌面隐藏，配置保留">
+              <Section title={t('section.status')}>
+                <Row name={t('dock.show.name')} desc={t('dock.show.desc')}>
                   <Toggle on={dockVisible} onChange={toggleDock} />
                 </Row>
-                <Row name="与启动台同步" desc="名称/图标随启动台变化；关闭则 Dock 独立一套">
+                <Row name={t('dock.sync.name')} desc={t('dock.sync.desc')}>
                   <Toggle on={dockSync} onChange={toggleDockSync} />
                 </Row>
               </Section>
-              <Section title="内容">
+              <Section title={t('section.content')}>
                 <Row
-                  name={`${dockCount} 个图标`}
-                  desc={dockSync ? '同步模式：条目来自启动台的固定项' : '独立模式：Dock 自己的一套条目'}
+                  name={t('dock.count.name', { count: dockCount })}
+                  desc={dockSync ? t('dock.count.sync') : t('dock.count.local')}
                 >
                   <button className="settings-btn" onClick={() => window.api.openDockEditor()}>
-                    编辑
+                    {t('common.edit')}
                   </button>
                 </Row>
-                <div className="settings-tip">
-                  Dock 上长按图标可拖动排序，拖出 Dock 删除；右键图标可打开或移除
-                </div>
+                <div className="settings-tip">{t('dock.tip')}</div>
               </Section>
             </>
           )}
@@ -902,19 +932,22 @@ export default function Settings(): React.JSX.Element {
           {/* ===================== 启动台 ===================== */}
           {page === 'desktop' && deskTab === 'launcher' && (
             <>
-              <Section title="状态">
-                <Row name="应用与网页" desc={`应用 ${launcherApps.length} 个 · 网页 ${webEntries.length} 个`}>
+              <Section title={t('section.status')}>
+                <Row
+                  name={t('launcher.items.name')}
+                  desc={t('launcher.items.desc', { apps: launcherApps.length, web: webEntries.length })}
+                >
                   <button className="settings-btn" onClick={() => window.api.openLauncher()}>
-                    打开
+                    {t('launcher.open')}
                   </button>
                 </Row>
-                <Row name="呼出快捷键" desc="在「快捷键」页可录制修改，全局生效">
+                <Row name={t('launcher.hotkey.name')} desc={t('launcher.hotkey.desc')}>
                   <Kbd keys={accelKeys(hotkeys.find((h) => h.id === 'launcher')?.accel ?? 'Alt+Space')} />
                   <button className="settings-btn" onClick={() => setPage('shortcuts')}>
-                    改键
+                    {t('launcher.hotkey.change')}
                   </button>
                 </Row>
-                <Row name="开机启动显示" desc="「仅启动台」时开机不出现 Dock、分区、小部件和桌宠">
+                <Row name={t('general.startup.name')} desc={t('launcher.startup.desc')}>
                   <div className="settings-seg">
                     <button
                       className={`settings-seg-btn${startupMode === 'all' ? ' on' : ''}`}
@@ -923,7 +956,7 @@ export default function Settings(): React.JSX.Element {
                         void window.api.setStartupMode('all')
                       }}
                     >
-                      默认显示
+                      {t('general.startup.all')}
                     </button>
                     <button
                       className={`settings-seg-btn${startupMode === 'launcher' ? ' on' : ''}`}
@@ -932,20 +965,20 @@ export default function Settings(): React.JSX.Element {
                         void window.api.setStartupMode('launcher')
                       }}
                     >
-                      仅启动台
+                      {t('general.startup.launcher')}
                     </button>
                   </div>
                 </Row>
               </Section>
-              <Section title="全部条目">
+              <Section title={t('section.allItems')}>
                 {launcherApps.length === 0 && webEntries.length === 0 && (
-                  <div className="settings-empty">还没有条目，去启动台右上角添加</div>
+                  <div className="settings-empty">{t('launcher.empty')}</div>
                 )}
                 {launcherApps.map((a) => (
                   <Row
                     key={a.id}
                     name={a.name}
-                    desc="应用"
+                    desc={t('launcher.kind.app')}
                     lead={a.icon ? <img src={a.icon} alt="" /> : <IconGrid size={14} />}
                   >
                     {null}
@@ -961,9 +994,7 @@ export default function Settings(): React.JSX.Element {
                     {null}
                   </Row>
                 ))}
-                <div className="settings-tip">
-                  条目在启动台里直接管理：右键可打开 / 编辑 / 删除，右上角「应用」「网页」按钮添加
-                </div>
+                <div className="settings-tip">{t('launcher.tip')}</div>
               </Section>
             </>
           )}
@@ -971,13 +1002,13 @@ export default function Settings(): React.JSX.Element {
           {/* ===================== 桌面（分区 + 小部件） ===================== */}
           {page === 'desktop' && deskTab === 'widgets' && (
             <>
-              <Section title="分区">
+              <Section title={t('section.fences')}>
                 {fences.map((f) => (
                   <div className="settings-row" key={f.id}>
                     <div className="settings-row-info">
                       <div className="settings-row-name">
                         {f.title ?? folderLabel(f.folder)}
-                        {f.hidden ? '（已隐藏）' : ''}
+                        {f.hidden ? t('fence.hiddenSuffix') : ''}
                       </div>
                       <div className="settings-row-desc">{f.folder}</div>
                     </div>
@@ -987,42 +1018,42 @@ export default function Settings(): React.JSX.Element {
                         onClick={() =>
                           void window.api.setFenceVisible(f.id, f.hidden === true).then(refreshFences)
                         }
-                        title={f.hidden ? '重新在桌面显示该分区' : '从桌面隐藏该分区（保留配置）'}
+                        title={f.hidden ? t('fence.show.title') : t('fence.hide.title')}
                       >
-                        {f.hidden ? '显示' : '隐藏'}
+                        {f.hidden ? t('common.show') : t('common.hide')}
                       </button>
                       <button
                         className="settings-btn"
                         onClick={() => void window.api.openFile(f.folder)}
-                        title="在资源管理器中打开，可往里放文件"
+                        title={t('fence.open.title')}
                       >
-                        打开
+                        {t('common.open')}
                       </button>
                       <button
                         className="settings-btn danger"
                         onClick={() => {
-                          if (window.confirm(`确定移除分区「${folderLabel(f.folder)}」？`)) {
+                          if (window.confirm(t('fence.remove.confirm', { name: folderLabel(f.folder) }))) {
                             void window.api.removeFence(f.id).then(refreshFences)
                           }
                         }}
                       >
-                        移除
+                        {t('common.remove')}
                       </button>
                     </div>
                   </div>
                 ))}
-                {fences.length === 0 && <div className="settings-empty">还没有分区</div>}
+                {fences.length === 0 && <div className="settings-empty">{t('fence.empty')}</div>}
                 <button className="settings-add" onClick={() => void window.api.addFence().then(refreshFences)}>
-                  <IconPlus size={13} /> 新建分区
+                  <IconPlus size={13} /> {t('fence.add')}
                 </button>
-                <div className="settings-tip">分区对应一个文件夹，右键分区可以换文件夹和样式</div>
+                <div className="settings-tip">{t('fence.tip')}</div>
               </Section>
-              <Section title="小部件">
+              <Section title={t('section.widgets')}>
                 {widgets.map((w) => (
                   <Row
                     key={w.id}
                     name={w.name}
-                    desc={`${WIDGET_LABEL[w.type] ?? w.type} · ${w.width ?? 0} × ${w.height ?? 0}`}
+                    desc={`${WIDGET_LABEL[w.type] ? t(WIDGET_LABEL[w.type]) : w.type} · ${w.width ?? 0} × ${w.height ?? 0}`}
                   >
                     <button
                       className="settings-btn"
@@ -1030,26 +1061,26 @@ export default function Settings(): React.JSX.Element {
                         window.api.widgetSettingsOpen(w.id, window.screenX + 220, window.screenY + 160)
                       }
                     >
-                      设置
+                      {t('common.settings')}
                     </button>
                     <button className="settings-btn" onClick={() => window.api.widgetLocate(w.id)}>
-                      定位
+                      {t('widget.locate')}
                     </button>
                     <button
                       className="settings-btn danger"
                       onClick={() => {
-                        if (window.confirm(`移除小部件「${w.name}」？`)) {
+                        if (window.confirm(t('widget.remove.confirm', { name: w.name }))) {
                           void window.api.removeWidget(w.id).then(refreshWidgets)
                         }
                       }}
                     >
-                      移除
+                      {t('common.remove')}
                     </button>
                   </Row>
                 ))}
-                {widgets.length === 0 && <div className="settings-empty">还没有小部件</div>}
+                {widgets.length === 0 && <div className="settings-empty">{t('widget.empty')}</div>}
                 <button className="settings-add" onClick={() => window.api.openStore()}>
-                  <IconPlus size={13} /> 添加小部件
+                  <IconPlus size={13} /> {t('widget.add')}
                 </button>
               </Section>
             </>
@@ -1058,9 +1089,9 @@ export default function Settings(): React.JSX.Element {
           {/* ===================== 壁纸 ===================== */}
           {page === 'desktop' && deskTab === 'wallpaper' && (
             <>
-              <Section title="当前">
+              <Section title={t('section.current')}>
                 <Row
-                  name={wallCur.id ? wallName : '系统壁纸'}
+                  name={wallCur.id ? wallName : t('wall.system')}
                   lead={
                     wallCur.id ? (
                       curWall?.thumb ? (
@@ -1074,29 +1105,29 @@ export default function Settings(): React.JSX.Element {
                     wallCur.id
                       ? (() => {
                           const kind = curWall?.kind ?? 'static'
-                          const label = WALL_KIND_LABEL[kind]
+                          const label = t(WALL_KIND_LABEL[kind])
                           return kind === 'static'
                             ? label
-                            : `${label} · ${wallCur.paused ? '已暂停' : '播放中'}`
+                            : `${label} · ${wallCur.paused ? t('wall.paused') : t('wall.playing')}`
                         })()
-                      : '未设置壁纸，桌面显示系统壁纸'
+                      : t('wall.notSet')
                   }
                 >
                   {wallCur.id && (
                     <>
                       {curWall && curWall.kind !== 'static' && (
                         <button className="settings-btn" onClick={toggleWallPaused}>
-                          {wallCur.paused ? '恢复' : '暂停'}
+                          {wallCur.paused ? t('wall.resume') : t('wall.pause')}
                         </button>
                       )}
                       <button className="settings-btn danger" onClick={clearWall}>
-                        取消
+                        {t('common.cancel')}
                       </button>
                     </>
                   )}
                 </Row>
               </Section>
-              <Section title="壁纸库">
+              <Section title={t('section.library')}>
                 <div className="wall-seg" role="tablist">
                   <button
                     role="tab"
@@ -1104,7 +1135,7 @@ export default function Settings(): React.JSX.Element {
                     className={`wall-seg-btn${wallCat === 'dynamic' ? ' on' : ''}`}
                     onClick={() => setWallCat('dynamic')}
                   >
-                    动态壁纸 <i>{dynamicWalls.length}</i>
+                    {t('wall.dynamicTab')} <i>{dynamicWalls.length}</i>
                   </button>
                   <button
                     role="tab"
@@ -1112,7 +1143,7 @@ export default function Settings(): React.JSX.Element {
                     className={`wall-seg-btn${wallCat === 'static' ? ' on' : ''}`}
                     onClick={() => setWallCat('static')}
                   >
-                    静态壁纸 <i>{staticWalls.length}</i>
+                    {t('wall.staticTab')} <i>{staticWalls.length}</i>
                   </button>
                 </div>
                 {catWalls.length > 0 ? (
@@ -1125,47 +1156,47 @@ export default function Settings(): React.JSX.Element {
                         title={w.desc}
                       >
                         <span className="cc-wall-thumb">
-                          {w.thumb ? <img src={w.thumb} alt="" /> : <i>{WALL_KIND_LABEL[w.kind]}</i>}
+                          {w.thumb ? <img src={w.thumb} alt="" /> : <i>{t(WALL_KIND_LABEL[w.kind])}</i>}
                         </span>
                         <span className="cc-wall-name">{w.name}</span>
                         <span className={`cc-wall-kind${w.kind !== 'static' ? ' dyn' : ''}`}>
                           {w.kind !== 'static' && <i className="cc-wall-dot" />}
-                          {WALL_KIND_LABEL[w.kind]}
+                          {t(WALL_KIND_LABEL[w.kind])}
                         </span>
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <div className="settings-empty">{wallCat === 'static' ? '暂无静态壁纸' : '暂无动态壁纸'}</div>
+                  <div className="settings-empty">
+                    {wallCat === 'static' ? t('wall.emptyStatic') : t('wall.emptyDynamic')}
+                  </div>
                 )}
               </Section>
-              <div className="settings-tip">
-                点击卡片立即设为桌面壁纸；动态壁纸（带流动小点）盖在系统壁纸之上，「取消」后恢复原壁纸
-              </div>
+              <div className="settings-tip">{t('wall.tip')}</div>
             </>
           )}
 
           {/* ===================== 桌宠 ===================== */}
           {page === 'pet' && (
             <>
-              <Section title="状态">
-                <Row name="显示桌宠" desc="关闭后桌宠从桌面隐藏">
+              <Section title={t('section.status')}>
+                <Row name={t('pet.show.name')} desc={t('pet.show.desc')}>
                   <Toggle on={petVisible} onChange={togglePet} />
                 </Row>
                 <Row
-                  name="跟随鼠标"
-                  desc={`开启后缩成小人贴着指针走 · ${hotkeyText('pet-follow')} 随时切回立绘`}
+                  name={t('pet.follow.name')}
+                  desc={t('pet.follow.desc', { hotkey: hotkeyText('pet-follow') })}
                 >
                   <Toggle
                     on={petMode === 'follow'}
                     onChange={() => changePetMode(petMode === 'follow' ? 'desktop' : 'follow')}
                   />
                 </Row>
-                <Row name="置顶显示" desc="悬浮在其他软件之上（默认不置顶）">
+                <Row name={t('pet.ontop.name')} desc={t('pet.ontop.desc')}>
                   <Toggle on={petOnTop} onChange={togglePetOnTop} />
                 </Row>
               </Section>
-              <Section title="形态">
+              <Section title={t('section.forms')}>
                 <div className="cc-pet-mode-grid">
                   {PET_FORMS.map((f) => (
                     <button
@@ -1175,17 +1206,15 @@ export default function Settings(): React.JSX.Element {
                     >
                       <span className="cc-pet-mode-head">
                         <i className="cc-pet-mode-dot" />
-                        <span className="cc-pet-mode-name">{f.name}</span>
+                        <span className="cc-pet-mode-name">{t(f.name)}</span>
                       </span>
-                      <span className="cc-pet-mode-desc">{f.desc}</span>
+                      <span className="cc-pet-mode-desc">{t(f.desc)}</span>
                     </button>
                   ))}
                 </div>
-                <div className="settings-tip">
-                  迷你跟随会浮在窗口上方，但整窗穿透、不挡点击；形态也可直接在桌宠右键菜单切换
-                </div>
+                <div className="settings-tip">{t('pet.form.tip')}</div>
               </Section>
-              <Section title="形象">
+              <Section title={t('section.characters')}>
                 <div className="cc-pet-grid">
                   {models.map((m) => (
                     <button
@@ -1204,7 +1233,29 @@ export default function Settings(): React.JSX.Element {
                     </button>
                   ))}
                 </div>
-                <div className="settings-tip">点击形象立即切换；当前：{petName || '未选择'}</div>
+                <div className="settings-tip">
+                  {t('pet.character.tip', { name: petName || t('pet.character.none') })}
+                </div>
+              </Section>
+              <Section title={t('pet.settings.behavior')}>
+                <Row name={t('pet.life.name')} desc={t('pet.life.desc')}>
+                  <Toggle
+                    on={petLife}
+                    onChange={() => togglePetFlag('dd-pet-life', petLife, setPetLife)}
+                  />
+                </Row>
+                <Row name={t('pet.groove.name')} desc={t('pet.groove.desc')}>
+                  <Toggle
+                    on={petGroove}
+                    onChange={() => togglePetFlag('dd-pet-groove', petGroove, setPetGroove)}
+                  />
+                </Row>
+                <Row name={t('pet.aware.name')} desc={t('pet.aware.desc')}>
+                  <Toggle
+                    on={petAware}
+                    onChange={() => togglePetFlag('dd-pet-aware', petAware, setPetAware)}
+                  />
+                </Row>
               </Section>
             </>
           )}
@@ -1212,28 +1263,25 @@ export default function Settings(): React.JSX.Element {
           {/* ===================== 灵动岛 ===================== */}
           {page === 'island' && (
             <>
-              <Section title="状态">
-                <Row name="显示灵动岛" desc="关闭后顶部胶囊隐藏">
+              <Section title={t('section.status')}>
+                <Row name={t('island.show.name')} desc={t('island.show.desc')}>
                   <Toggle on={islandVisible} onChange={toggleIsland} />
                 </Row>
-                <Row name="锁定（免打扰形态）" desc="锁定后整窗穿透，悬停不展开、不挡点击">
+                <Row name={t('island.lock.name')} desc={t('island.lock.desc')}>
                   <Toggle on={islandLocked} onChange={toggleIslandLock} />
                 </Row>
-                <Row
-                  name="系统通知上岛"
-                  desc="读取本机 Windows 通知，Qoder、QQ、浏览器等新消息自动上岛；微信 4.x 不使用系统通知"
-                >
+                <Row name={t('island.sysnotify.name')} desc={t('island.sysnotify.desc')}>
                   <Toggle on={sysNotify} onChange={toggleSysNotify} />
                 </Row>
-                <Row name="跟随鼠标所在屏幕" desc="多显示器时把胶囊排到鼠标所在屏的顶部居中">
+                <Row name={t('island.follow.name')} desc={t('island.follow.desc')}>
                   <Toggle on={islandFollow} onChange={toggleIslandFollow} />
                 </Row>
               </Section>
-              <Section title="能力">
+              <Section title={t('section.capabilities')}>
                 <div className="settings-guide">
-                  <div className="settings-guide-row">媒体控制：自动识别正在播放的音乐，显示封面与进度，支持上一曲 / 播放暂停 / 下一曲</div>
-                  <div className="settings-guide-row">通知推送：其他程序可通过本地推送接口把消息送到岛上，支持进度、打开链接与审批按钮</div>
-                  <div className="settings-guide-row">轻提示：调节音量或切换 CapsLock 时，岛边短暂显示状态胶囊</div>
+                  <div className="settings-guide-row">{t('island.cap.media')}</div>
+                  <div className="settings-guide-row">{t('island.cap.push')}</div>
+                  <div className="settings-guide-row">{t('island.cap.osd')}</div>
                 </div>
               </Section>
             </>
@@ -1242,65 +1290,65 @@ export default function Settings(): React.JSX.Element {
           {/* ===================== 快捷键（集中查看） ===================== */}
           {page === 'shortcuts' && (
             <>
-              <Section title="全局">
+              <Section title={t('section.global')}>
                 {hotkeys.map((hk) => (
                   <HotkeyRow key={hk.id} hk={hk} onSet={setOneHotkey} onReset={resetOneHotkey} />
                 ))}
               </Section>
-              <div className="settings-tip">点击按键组合即可录制；至少搭配 Ctrl / Alt / Shift / Win，Esc 取消</div>
-              <Section title="启动台">
-                <Row name="移动选中" desc="在应用网格中移动高亮项">
+              <div className="settings-tip">{t('hk.tip.record')}</div>
+              <Section title={t('section.launcher')}>
+                <Row name={t('hk.move.name')} desc={t('hk.move.desc')}>
                   <Kbd keys={['↑', '↓', '←', '→']} />
                 </Row>
-                <Row name="打开选中项" desc="启动当前高亮的应用或网页">
+                <Row name={t('hk.open.name')} desc={t('hk.open.desc')}>
                   <Kbd keys={['Enter']} />
                 </Row>
-                <Row name="关闭 / 取消" desc="有输入框时先取消输入，再按一次关闭启动台">
+                <Row name={t('hk.close.name')} desc={t('hk.close.desc')}>
                   <Kbd keys={['Esc']} />
                 </Row>
               </Section>
-              <Section title="窗口">
-                <Row name="关闭控制中心" desc="右键菜单、小部件设置等弹层同样适用">
+              <Section title={t('section.window')}>
+                <Row name={t('hk.closeWindow.name')} desc={t('hk.closeWindow.desc')}>
                   <Kbd keys={['Esc']} />
                 </Row>
               </Section>
-              <div className="settings-tip">灵动岛隐藏时，把鼠标移到屏幕顶部中央停留约 0.4 秒也能唤出</div>
+              <div className="settings-tip">{t('hk.tip.island')}</div>
             </>
           )}
 
           {/* ===================== 通用（外观 / 系统 / 关于） ===================== */}
           {page === 'general' && (
             <>
-              <Section title="外观">
+              <Section title={t('section.appearance')}>
                 <div className="settings-theme-grid">
-                  {THEMES.map((t) => (
+                  {THEMES.map((th) => (
                     <button
-                      key={t.id}
-                      className={`settings-theme-card${theme === t.id ? ' active' : ''}`}
+                      key={th.id}
+                      className={`settings-theme-card${theme === th.id ? ' active' : ''}`}
                       onClick={() => {
-                        setTheme(t.id)
-                        saveTheme(t.id)
+                        setTheme(th.id)
+                        saveTheme(th.id)
                       }}
-                      title={t.desc}
+                      title={t(THEME_TEXT[th.id].desc)}
                     >
                       <span
                         className="settings-theme-swatch"
-                        style={{ background: t.id === 'custom' ? customSwatch : t.swatch }}
+                        style={{ background: th.id === 'custom' ? customSwatch : th.swatch }}
                       >
-                        {theme === t.id && (
+                        {theme === th.id && (
                           <i className="settings-theme-check">
                             <IconCheck size={10} />
                           </i>
                         )}
                       </span>
-                      <span className="settings-theme-name">{t.label}</span>
-                      <span className="settings-theme-desc">{t.desc}</span>
+                      <span className="settings-theme-name">{t(THEME_TEXT[th.id].label)}</span>
+                      <span className="settings-theme-desc">{t(THEME_TEXT[th.id].desc)}</span>
                     </button>
                   ))}
                 </div>
                 <div className={`settings-custom${theme === 'custom' ? ' open' : ''}`}>
                   <label className="settings-custom-row">
-                    <span className="settings-custom-label">颜色</span>
+                    <span className="settings-custom-label">{t('general.custom.color')}</span>
                     <input
                       type="color"
                       className="settings-custom-color"
@@ -1310,7 +1358,7 @@ export default function Settings(): React.JSX.Element {
                     <code className="settings-custom-hex">{customColor.toUpperCase()}</code>
                   </label>
                   <label className="settings-custom-row">
-                    <span className="settings-custom-label">透明度</span>
+                    <span className="settings-custom-label">{t('general.custom.alpha')}</span>
                     <input
                       type="range"
                       className="settings-custom-alpha"
@@ -1323,10 +1371,28 @@ export default function Settings(): React.JSX.Element {
                     <span className="settings-custom-hex">{customAlpha}%</span>
                   </label>
                 </div>
-                <div className="settings-tip">同一套外观会同时应用到启动台、Dock 栏和桌面分区</div>
+                <div className="settings-tip">{t('general.theme.tip')}</div>
               </Section>
-              <Section title="系统">
-                <Row name="系统右键菜单集成" desc="资源管理器右键文件 →「添加到启动台」「固定到 Dock」">
+
+              {/* 语言：切换后主进程会广播到所有窗口（Dock / 灵动岛 / 桌宠各自独立） */}
+              <Section title={t('section.language')}>
+                <Row name={t('language.name')} desc={t('language.desc')}>
+                  <div className="settings-seg">
+                    {LOCALES.map((l) => (
+                      <button
+                        key={l.id}
+                        className={`settings-seg-btn${locale === l.id ? ' on' : ''}`}
+                        onClick={() => setLocale(l.id as Locale)}
+                      >
+                        {l.native}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+              </Section>
+
+              <Section title={t('section.system')}>
+                <Row name={t('general.shell.name')} desc={t('general.shell.desc')}>
                   <Toggle
                     on={shellIntegrated}
                     disabled={shellBusy}
@@ -1348,7 +1414,7 @@ export default function Settings(): React.JSX.Element {
                     }}
                   />
                 </Row>
-                <Row name="开机启动" desc="登录 Windows 时自动启动 Desk Dream">
+                <Row name={t('general.autostart.name')} desc={t('general.autostart.desc')}>
                   <Toggle
                     on={autoStart}
                     onChange={() => {
@@ -1362,10 +1428,13 @@ export default function Settings(): React.JSX.Element {
                   />
                 </Row>
               </Section>
-              <Section title="关于">
-                <Row name="关于 Desk Dream" desc={`版本 ${build?.version ?? '—'} · 更新记录与运行时环境`}>
+              <Section title={t('nav.about')}>
+                <Row
+                  name={t('general.about.name')}
+                  desc={t('general.about.desc', { version: build?.version ?? '—' })}
+                >
                   <button className="settings-btn" onClick={() => setPage('about')}>
-                    查看
+                    {t('general.about.open')}
                   </button>
                 </Row>
               </Section>
@@ -1381,62 +1450,51 @@ export default function Settings(): React.JSX.Element {
                 </div>
                 <div className="about-hero-text">
                   <div className="about-name">Desk Dream</div>
-                  <div className="about-sub">
-                    启动台 / Dock / 桌面分区 / 小部件 / 壁纸 / 桌宠 / 灵动岛
-                  </div>
+                  <div className="about-sub">{t('about.tagline')}</div>
                 </div>
                 <div className="about-ver">v{build?.version ?? '—'}</div>
               </div>
 
-              <Section title="版本">
-                <Row name="当前版本" desc="唯一事实源在 package.json，升级只改这一处">
+              <Section title={t('about.version.section')}>
+                <Row name={t('about.version.name')} desc={t('about.version.desc')}>
                   <code className="about-val">v{build?.version ?? '—'}</code>
                 </Row>
-                <Row name="Electron" desc="桌面运行时（窗口 / 透明合成 / 系统集成）">
+                <Row name={t('about.electron.name')} desc={t('about.electron.desc')}>
                   <code className="about-val">{build?.electron ?? '—'}</code>
                 </Row>
-                <Row name="Chromium" desc="渲染内核（界面与动态壁纸都跑在它上面）">
+                <Row name={t('about.chrome.name')} desc={t('about.chrome.desc')}>
                   <code className="about-val">{build?.chrome ?? '—'}</code>
                 </Row>
-                <Row name="Node.js" desc="主进程脚本运行时">
+                <Row name={t('about.node.name')} desc={t('about.node.desc')}>
                   <code className="about-val">{build?.node ?? '—'}</code>
                 </Row>
-                <Row name="运行平台" desc="打包目标平台与架构">
+                <Row name={t('about.platform.name')} desc={t('about.platform.desc')}>
                   <code className="about-val">{build?.platform ?? '—'}</code>
                 </Row>
               </Section>
 
-              <Section title="近期更新">
+              <Section title={t('about.changelog')}>
                 <ul className="about-log">
                   <li>
                     <span className="about-log-ver">1.1.0</span>
-                    <span className="about-log-text">
-                      小部件改为「一个部件一套设计」：各自材质与强调色，不再跟随通用外观；
-                      控制中心新增关于页；桌面右键穿透加固。
-                    </span>
+                    <span className="about-log-text">{t('about.log.1100')}</span>
                   </li>
                   <li>
                     <span className="about-log-ver">1.0.8</span>
-                    <span className="about-log-text">
-                      Dock 冷启动白底修复：首屏改为透明淡入，确认合成表面干净后再显示。
-                    </span>
+                    <span className="about-log-text">{t('about.log.1080')}</span>
                   </li>
                   <li>
                     <span className="about-log-ver">1.0.7</span>
-                    <span className="about-log-text">
-                      修复小部件拖不动、动态壁纸冻帧；控制中心导航收成 3 组，桌面页改子标签。
-                    </span>
+                    <span className="about-log-text">{t('about.log.1070')}</span>
                   </li>
                   <li>
                     <span className="about-log-ver">1.0.6</span>
-                    <span className="about-log-text">
-                      透明窗口整片发白修复；商店壁纸预览悬停才动；桌宠跟随增加 Alt+P 开关。
-                    </span>
+                    <span className="about-log-text">{t('about.log.1060')}</span>
                   </li>
                 </ul>
               </Section>
 
-              <div className="about-foot">Desk Dream · 本机运行，数据只保存在你的电脑上</div>
+              <div className="about-foot">{t('about.foot')}</div>
             </>
           )}
 

@@ -393,3 +393,43 @@ body.pet-page {
   height: 100%;
   align-items: center;
 }
+
+/* ===== 音乐律动（桌宠跟随系统音频节拍） ===== */
+/* 动画挂在模型元素上而不是 .pet-figure：外层 transform 用于挤压/拖拽，混用会互相覆盖 */
+.pet-figure.groove .pet-img,
+.pet-figure.groove .pet-l2d-holder canvas,
+.pet-figure.groove .pet-three-holder canvas {
+  transform-origin: 50% 96%;
+  animation: pet-groove 1.9s ease-in-out infinite;
+}
+
+/* 每一拍补一个短促的缩放：覆盖摇摆动画 200ms，形成「点头」 */
+.pet-figure.beat .pet-img,
+.pet-figure.beat .pet-l2d-holder canvas,
+.pet-figure.beat .pet-three-holder canvas {
+  animation: pet-beat 0.2s ease-out;
+}
+
+@keyframes pet-groove {
+  0%,
+  100% {
+    transform: rotate(-1.3deg) translateY(0);
+  }
+  50% {
+    transform: rotate(1.3deg) translateY(-2px);
+  }
+}
+
+@keyframes pet-beat {
+  0% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 专注陪伴：气泡弱化一点，别在写代码时抢注意力 */
+.pet-figure.focused .pet-bubble {
+  opacity: 0.85;
+}

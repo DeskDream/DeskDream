@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { Chrome, useWidgetEnv } from './common'
 import { IconCloud, IconCloudSun, IconDrizzle, IconDroplet, IconFog, IconMapPin, IconRain, IconRefresh, IconSnow, IconSun, IconThermo, IconThunder, IconWind } from '../Icons'
 import { saveConfig } from '../configStore'
+import { useLocale, useT, type MsgKey } from '../i18n'
 import type { WidgetData, WidgetWeatherLoc } from '../../../shared/types'
 // ===== 天气小部件 =====
 
@@ -56,20 +57,20 @@ function isWeatherData(v: unknown): v is WeatherData {
   )
 }
 
-/** WMO 天气代码 → 中文描述 */
-function wmoText(code: number): string {
-  if (code === 0) return '晴'
-  if (code === 1 || code === 2) return '多云转晴'
-  if (code === 3) return '阴'
-  if (code === 45 || code === 48) return '雾'
-  if (code >= 51 && code <= 57) return '毛毛雨'
-  if (code >= 61 && code <= 65) return '雨'
-  if (code === 66 || code === 67) return '冻雨'
-  if (code >= 71 && code <= 77) return '雪'
-  if (code >= 80 && code <= 82) return '阵雨'
-  if (code === 85 || code === 86) return '阵雪'
-  if (code >= 95) return '雷雨'
-  return '—'
+/** WMO 天气代码 → 词条（具体文案交给当前语言） */
+function wmoKey(code: number): MsgKey {
+  if (code === 0) return 'widget.wmo.clear'
+  if (code === 1 || code === 2) return 'widget.wmo.partly'
+  if (code === 3) return 'widget.wmo.cloudy'
+  if (code === 45 || code === 48) return 'widget.wmo.fog'
+  if (code >= 51 && code <= 57) return 'widget.wmo.drizzle'
+  if (code >= 61 && code <= 65) return 'widget.wmo.rain'
+  if (code === 66 || code === 67) return 'widget.wmo.freezing'
+  if (code >= 71 && code <= 77) return 'widget.wmo.snow'
+  if (code >= 80 && code <= 82) return 'widget.wmo.shower'
+  if (code === 85 || code === 86) return 'widget.wmo.snowShower'
+  if (code >= 95) return 'widget.wmo.thunder'
+  return 'widget.wmo.clear'
 }
 
 /** WMO 天气代码 → 线条图标（与全应用图标库一致的 stroke 风格） */
@@ -107,9 +108,12 @@ function WeatherIcon({
   return <Icon size={size} className={`wx-ico-${kind}${className ? ` ${className}` : ''}`} />
 }
 
-const WEEK_CN2 = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-
 export function WeatherWidget(): React.JSX.Element {
+  const t = useT()
+  const locale = useLocale()
+  const wmoText = (code: number): string => t(wmoKey(code))
+  const weekShort = (d: Date): string =>
+    new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d)
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
   const [loc, setLoc] = useState<WeatherLoc | null>(null)
   const [locReady, setLocReady] = useState(false)
@@ -155,7 +159,7 @@ export function WeatherWidget(): React.JSX.Element {
       // 用反查结果命名，保证显示的地名与坐标一致
       const reverseName = await window.api.weatherReverse(lat, lon).catch(() => null)
       const l: WeatherLoc = {
-        name: reverseName || g.city || g.region || '当前位置',
+        name: reverseName || g.city || g.region || t('widget.wx.here'),
         lat,
         lon
       }
@@ -164,7 +168,7 @@ export function WeatherWidget(): React.JSX.Element {
       setData(null)
       setSearching(false)
     } catch {
-      setErr('定位失败，点右上角 📍 手动选择城市')
+      setErr(t('widget.wx.locFail'))
     }
   }
 
@@ -273,16 +277,16 @@ export function WeatherWidget(): React.JSX.Element {
           setErr('')
         }
       } catch {
-        if (alive) setErr('天气获取失败，稍后自动重试')
+        if (alive) setErr(t('widget.wx.fetchFail'))
       } finally {
         if (alive) setLoading(false)
       }
     }
     void load()
-    const t = setInterval(() => void load(), WX_REFRESH_MS)
+    const timer = setInterval(() => void load(), WX_REFRESH_MS)
     return () => {
       alive = false
-      clearInterval(t)
+      clearInterval(timer)
     }
   }, [loc, widgetId])
 
@@ -313,9 +317,11 @@ export function WeatherWidget(): React.JSX.Element {
 
   if (widgetSize === 'mini') {
     // 反查地名常是「绿园区·吉林省·中国」，mini 只留最具体的行政区，避免省略号
-    const cityShort = loc ? loc.name.split(/[·・]/)[0].trim() || loc.name : '定位中…'
+    const cityShort = loc
+      ? loc.name.split(/[·・]/)[0].trim() || loc.name
+      : t('widget.wx.locating')
     return (
-      <Chrome id={widgetId} name="天气" focusOnTap>
+      <Chrome id={widgetId} name={t('widget.wx.title')} focusOnTap>
         <div className="mini mini--wx">
           <div className="mini-wx-top">
             <span className="mini-wx-city">{cityShort}</span>
@@ -326,10 +332,12 @@ export function WeatherWidget(): React.JSX.Element {
             <span className="mini-unit">°</span>
           </div>
           <div className="mini-cap">
-            {data ? `${wmoText(data.cur.code)} · 湿度 ${data.cur.humidity}%` : err || '获取中…'}
+            {data
+              ? `${wmoText(data.cur.code)} · ${t('widget.wx.humidity', { value: data.cur.humidity })}`
+              : err || t('widget.wx.fetching')}
           </div>
           <div className="mini-cap dim">
-            {today ? `最高 ${today.max}° 最低 ${today.min}°` : ''}
+            {today ? t('widget.wx.highLow', { max: today.max, min: today.min }) : ''}
           </div>
         </div>
       </Chrome>
@@ -337,22 +345,22 @@ export function WeatherWidget(): React.JSX.Element {
   }
 
   return (
-    <Chrome id={widgetId} name="天气" focusOnTap>
+    <Chrome id={widgetId} name={t('widget.wx.title')} focusOnTap>
       <div className="wx">
         <div className="wx-top">
-          <span className="wx-city">{loc ? loc.name : '定位中…'}</span>
+          <span className="wx-city">{loc ? loc.name : t('widget.wx.locating')}</span>
           <span className="wx-tools">
             <button
               className="wx-btn"
               onClick={() => setSearching((s) => !s)}
-              title="切换城市"
+              title={t('widget.wx.switchCity')}
             >
               <IconMapPin size={14} />
             </button>
             <button
               className={`wx-btn${loading ? ' spin' : ''}`}
               onClick={() => loc && setLoc({ ...loc })}
-              title="立即刷新"
+              title={t('widget.wx.refresh')}
             >
               <IconRefresh size={14} />
             </button>
@@ -370,11 +378,11 @@ export function WeatherWidget(): React.JSX.Element {
                   setSearched(false)
                 }}
                 onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Enter' && void doSearch()}
-                placeholder="输入城市名，如：杭州"
+                placeholder={t('widget.wx.searchPlaceholder')}
                 autoFocus
               />
               <button className="wx-search-go" onClick={() => void doSearch()}>
-                搜索
+                {t('widget.wx.search')}
               </button>
             </div>
             {results.length > 0 && (
@@ -387,11 +395,11 @@ export function WeatherWidget(): React.JSX.Element {
               </div>
             )}
             {query.trim() && searched && results.length === 0 && (
-              <div className="wx-search-empty">没有找到该城市</div>
+              <div className="wx-search-empty">{t('widget.wx.notFound')}</div>
             )}
             <button className="wx-loc-btn" onClick={() => void detectLoc()}>
               <IconMapPin size={12} />
-              使用当前位置
+              {t('widget.wx.useCurrent')}
             </button>
           </div>
         ) : data ? (
@@ -416,8 +424,14 @@ export function WeatherWidget(): React.JSX.Element {
                 {data.cur.humidity}%
               </span>
               <span className={isStale ? 'wx-stale' : ''}>
-                {new Date(data.fetchedAt).getHours().toString().padStart(2, '0')}:
-                {new Date(data.fetchedAt).getMinutes().toString().padStart(2, '0')} 更新
+                {t('widget.wx.updated', {
+                  time: `${new Date(data.fetchedAt).getHours().toString().padStart(2, '0')}:${new Date(
+                    data.fetchedAt
+                  )
+                    .getMinutes()
+                    .toString()
+                    .padStart(2, '0')}`
+                })}
               </span>
             </div>
             <div className="wx-fc">
@@ -425,7 +439,9 @@ export function WeatherWidget(): React.JSX.Element {
                 const dt = new Date(d.date + 'T12:00:00')
                 return (
                   <div className="wx-fc-row" key={d.date}>
-                    <span className="wx-fc-day">{i === 0 ? '今天' : WEEK_CN2[dt.getDay()]}</span>
+                    <span className="wx-fc-day">
+                      {i === 0 ? t('common.today') : weekShort(dt)}
+                    </span>
                     <span className="wx-fc-ico" title={wmoText(d.code)}>
                       <WeatherIcon code={d.code} size={18} />
                     </span>
@@ -438,7 +454,9 @@ export function WeatherWidget(): React.JSX.Element {
             </div>
           </>
         ) : (
-          <div className="wx-empty">{loading ? '获取天气中…' : err || '获取中…'}</div>
+          <div className="wx-empty">
+            {loading ? t('widget.wx.loading') : err || t('widget.wx.fetching')}
+          </div>
         )}
       </div>
     </Chrome>

@@ -150,6 +150,46 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 
 主题 token 化（CSS 变量）已列入后续计划，新增主题前先确认是否值得直接推动这一步。
 
+## 7.5 多语言（i18n）
+
+支持简体中文 / English / 日本語 / 한국어，配置键 `dd-locale`（localStorage + `desk-config.json` 双写）。
+
+**词条表**：`src/shared/locales/` 下扁平 key（`区域.语义`，如 `widget.memo.title`）。
+
+- `zh-CN.ts` 是**基准**，其它三个文件用 `Record<keyof typeof zhCN, string>` 约束 → 漏翻是编译错误，不是运行时空白；
+- 回退链：当前语言 → 简体中文 → key 本身（漏翻时界面上直接出现 `widget.xxx`，一眼能发现）；
+- 插值用 `{name}` / `{count}`，`translate()` 正则替换；不要手拼句子（语序差异），宁可拆成两句。
+
+**渲染端**：`src/renderer/src/i18n.ts`（模块级单例 + `useSyncExternalStore`）。
+
+```ts
+const t = useT()          // 组件内，语言变化自动重渲染
+const locale = useLocale() // 需要 Intl 格式化时用
+t('page.pet.title')
+t('widget.notif.count', { count: 3 })
+```
+
+非组件代码（常量表、事件回调）用模块级 `t()`，不订阅变化。
+
+**主进程**：`src/main/i18n.ts`，`initMainI18n()` 在 `initConfig()` 之后调用；用 `t()`（或 `index.ts` 里的 `mt`）。托盘菜单、原生对话框、`Notification` 都走它。
+
+**切换语言**：渲染端 `setLocale()` → `window.api.setLocale()` → 主进程广播 `localeChanged` 到**所有窗口**（Dock / 灵动岛 / 桌宠 / 启动台各自是独立窗口，不会互相通知）。
+
+**新增词条的流程**：
+
+1. 在 `zh-CN.ts` 加 key（放对应 `// ===== 区域 =====` 段里）；
+2. 其余三个文件补同样 key 的翻译（类型检查会提醒你漏了哪个）；
+3. 界面代码用 `t('key')`，不要硬编码任何中文；
+4. `npm run typecheck` 通过即可。
+
+**约定**：
+
+- 组件内部的翻译函数一律叫 `t`，所以**不要**把 `t` 用作循环变量 / 临时变量（`DESK_TABS.map((t) => ...)` 会遮蔽它），改用 `tab` / `th` / `timer` / `target` 之类；
+- 部件类型名统一走 `src/shared/labels.ts` 的 `WIDGET_LABEL` / `WALL_KIND_LABEL`（主进程创建部件时也用同一份，保证初始名与界面一致）；
+- 日期/星期/月名用 `Intl.DateTimeFormat(locale, …)`，不要手拼「X月Y日」；
+- 农历与节日数据（`lunar.ts`）只有中文，非中文界面直接不渲染农历行；
+- 暂未纳入 i18n 的：`theme.ts` 里的 label/desc（已被 `THEME_TEXT` 取代的旧字段）、`win-notifications.ts` 的原生应用名映射、`shell-integrate.ts` 注册到资源管理器右键菜单的条目（系统级，改语言需重新注册）。
+
 ## 8. 数据持久化
 
 运行时数据都在 `app.getPath('userData')` 下，JSON 读写统一走 `src/main/json-store.ts`（原子写 + 损坏留档）：

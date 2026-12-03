@@ -25,11 +25,13 @@ import {
 } from './webEntries'
 import type { AppInfo } from '../../shared/types'
 import { IconTrash } from './Icons'
+import { useT } from './i18n'
 
 const MAG_MAX = 0.5 // 最大额外放大倍数（放大半径随图标大小取值）
 const POLL_MS = 3000
 
 export default function Dock(): React.JSX.Element {
+  const t = useT()
   // 皮肤跟随系统设置的全局主题（含自定义颜色/透明度）
   const theme = useSkinTheme()
   const [scales, setScales] = useState<number[]>([])
@@ -269,23 +271,23 @@ export default function Dock(): React.JSX.Element {
       const isWeb = /^https?:/i.test(a.target)
       // 精简为「打开 — 定位 — 移除」三件事；编辑器/商店等整体操作放在 Dock 空白处右键
       const items = [
-        { label: isWeb ? '打开网页' : '打开应用', onClick: () => launch(a.target) },
+        { label: isWeb ? t('dock.menu.openWeb') : t('dock.menu.openApp'), onClick: () => launch(a.target) },
         ...(isWeb
           ? []
-          : [{ label: '打开文件位置', onClick: () => void window.api.showInFolder(a.target) }]),
+          : [{ label: t('dock.menu.reveal'), onClick: () => void window.api.showInFolder(a.target) }]),
         { separator: true as const, label: '' },
-        { label: '从 Dock 移除', danger: true, onClick: () => removeDockItem(a.id) }
+        { label: t('dock.menu.remove'), danger: true, onClick: () => removeDockItem(a.id) }
       ]
       openMenu(e, items)
     }
 
   const pillMenu = (e: React.MouseEvent): void => {
     openMenu(e, [
-      { label: '应用商店…', onClick: () => window.api.openStore() },
-      { label: '编辑 Dock…', onClick: () => window.api.openDockEditor() },
-      { label: '控制面板…', onClick: () => window.api.openSettings() },
+      { label: t('dock.menu.store'), onClick: () => window.api.openStore() },
+      { label: t('dock.menu.edit'), onClick: () => window.api.openDockEditor() },
+      { label: t('dock.menu.settings'), onClick: () => window.api.openSettings() },
       { separator: true, label: '' },
-      { label: '显示 / 隐藏启动台', onClick: () => window.api.toggleLauncher() }
+      { label: t('dock.menu.launcher'), onClick: () => window.api.toggleLauncher() }
     ])
   }
 
@@ -517,11 +519,11 @@ export default function Dock(): React.JSX.Element {
           if (e.currentTarget === e.target) setDropOver(false)
         }}
         onDrop={onDrop}
-        title="拖入应用 / 文件即可固定"
+        title={t('dock.drop.hint')}
       >
         {/* 只在应用图标区域内计算放大，启动台按钮/空白处不受影响 */}
         <div className="dock-apps" onMouseMove={handleMove} onMouseLeave={handleLeave}>
-          {dockApps.length === 0 && <span className="dock-empty-hint">点击「添加」按钮放常用应用</span>}
+          {dockApps.length === 0 && <span className="dock-empty-hint">{t('dock.empty.hint')}</span>}
           {dockApps.map((a, i) => {
             const isRunning = isItemRunning(a.target, a.name)
             const isDragging = drag?.id === a.id
@@ -569,16 +571,16 @@ export default function Dock(): React.JSX.Element {
         </div>
         <div className="dock-sep" />
         {/* 添加应用：直接打开 Dock 编辑器（不用再去右键菜单找） */}
-        <div className="dock-item" onClick={() => window.api.openDockEditor()} title="添加 / 编辑 Dock 应用">
-          <span className="dock-label">添加应用</span>
+        <div className="dock-item" onClick={() => window.api.openDockEditor()} title={t('dock.addApp.title')}>
+          <span className="dock-label">{t('dock.addApp')}</span>
           <span className="dock-add-btn">
             <i />
             <i />
           </span>
         </div>
         {launcherOn && (
-          <div className="dock-item" onClick={() => window.api.toggleLauncher()} title="启动台（点击开 / 关）">
-            <span className="dock-label">启动台</span>
+          <div className="dock-item" onClick={() => window.api.toggleLauncher()} title={t('dock.launcher.title')}>
+            <span className="dock-label">{t('dock.launcher')}</span>
             <span className="dock-grid-btn">
               <i />
               <i />
@@ -599,7 +601,7 @@ export default function Dock(): React.JSX.Element {
           <>
             <div className={`dock-trash${drag.removing ? ' arm' : ''}`} style={{ left: cx, top: ty }}>
               <span className="dock-trash-ico"><IconTrash size={20} /></span>
-              <span className="dock-trash-label">松手移除</span>
+              <span className="dock-trash-label">{t('dock.release')}</span>
             </div>
             <div className={`dock-ghost${drag.removing ? ' removing' : ''}`} style={{ left: drag.x, top: drag.y }}>
               {drag.icon ? <img src={drag.icon} alt="" draggable={false} /> : <span className="dock-fallback">{drag.name.slice(0, 1)}</span>}
