@@ -1,0 +1,169 @@
+# Desk Dream 开发指南
+
+面向要改这个仓库的人（包括未来的自己）。先读 [README](../README.md) 了解功能，这里只讲结构与约定。
+
+## 1. 运行与验证
+
+```bash
+npm install
+npm run dev        # 主进程 + preload + 渲染端
+npm run verify     # typecheck + lint + IPC 契约 + 单测，提交前跑
+```
+
+- 宿主若注入 `ELECTRON_RUN_AS_NODE=1`，必须 `env -u ELECTRON_RUN_AS_NODE npm run dev`。
+- 主进程 / preload 改动**不一定**触发 electron-vite 重建，改完建议手动重启 dev。
+- 渲染端按页面拆 chunk（见 2.2），HMR 时如果新增了导出，控制台可能出现 Fast Refresh 失效提示，整页刷新即可。
+
+## 2. 进程与窗口模型
+
+### 2.1 一个能力 = 一个窗口 + 一个页面
+
+主进程用 `loadRenderer(win, { page: 'dock', ... })` 给窗口指定页面（`src/main/load.ts`）。渲染端 `src/renderer/src/main.tsx` 读取 `?page=`，从 `PAGES` 表里动态 import 对应组件；没有 `page` 参数时加载启动台 `App`。
+
+| 窗口 | page | 代码 |
+| --- | --- | --- |
+| 启动台 | （无） | `App.tsx` |
+| Dock | `dock` | `Dock.tsx` |
+| 桌面分区 | `fence` | `Fence.tsx` |
+| 组件板（小部件 + 分区） | `board` | `WidgetBoard.tsx` |
+| 桌宠 | `pet` | `Pet.tsx` |
+| 灵动岛 | `island` | `Island.tsx` |
+| 控制中心 | `settings` | `Settings.tsx` |
+| 右键菜单 | `menu` | `MenuView.tsx` |
+| Dock 编辑器 | `dock-edit` | `DockEditor.tsx` |
+| 自定义 HTML 小部件 | `widget` | `WidgetView.tsx` |
+| 小部件设置 | `widget-settings` | `WidgetSettings.tsx` |
+| 壁纸播放器 | `wallpaper` | `Wallpaper.tsx` |
+
+### 2.2 按页懒加载
+
+`main.tsx` 的 `PAGES` 用 `() => import('./X')`，Vite 会为每个页面生成独立 chunk。**每个常驻窗口只加载自己那一页 + 共享 chunk**，不要再把页面组件改成顶层静态 import，否则所有窗口又会背上整包。
+
+CSS 目前仍由 `main.tsx` 统一引入（约 225KB），尚未按页拆分；拆分前要确认共享样式（`context-menu.css`、`widget.css` 里的分区样式）的依赖关系。
+
+### 2.3 覆盖层与光标仲裁
+
+Dock / 组件板 / 桌宠 / 灵动岛都是「整窗透明 + `setIgnoreMouseEvents(forward)`」的覆盖层。多个层同时 forward 会导致系统光标在箭头/手型之间跳，因此：
+
+- `src/shared/hover.ts`：纯几何判定（有单测）；
+- `src/main/overlay-hover.ts`：每 45ms 按 z 序槽位（普通窗口 blocker + 覆盖层交互矩形）解出唯一归属层，只有归属层保留 forward；
+- 槽位顺序在 `src/main/index.ts` 的 `setHoverSlots(...)` 里维护。新增覆盖层必须在这里登记，否则会抢不到/抢太多光标。
+
+### 2.4 桌面层
+
+分区、小部件、动态壁纸要位于「壁纸之上、桌面图标之下」。相关实现集中在 `src/main/desk-layer.ts`：
+
+- 找壁纸 WorkerW、`SetWindowPos` 压位 / `SetParent` 挂载；
+- 看门狗校验挂载关系，Explorer 重启后自动重挂；
+- 顶层窗口 z 序受系统钳制，不要试图用 `HWND_BOTTOM` 把窗口塞到图标下面。
+
+## 3. 目录职责
+
+```
+src/main/        主进程，一个领域一个模块（island / wallpapers / widgets / fences ...）
+src/preload/     contextBridge API：index.ts 实现，index.d.ts 类型
+src/renderer/    React 页面、组件、样式
+src/shared/      两端共享的纯逻辑与类型：ipc、types、widgets、placement、hover、hotkeys
+resources/       内置壁纸包（wallpaper.json + 资源）与桌宠模型
+scripts/         构建辅助 + IPC 校验
+tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
+```
+
+新增主进程能力时优先新建模块，不要继续把逻辑堆进 `index.ts`。`index.ts` 只做窗口编排、生命周期和 IPC 注册。
+
+## 4. IPC 契约
+
+一次 IPC 改动要同步四处：
+
+1. `src/shared/ipc.ts`：登记通道名（唯一事实源）；
+2. `src/main/*.ts`：`ipcMain.handle` / `ipcMain.on` 注册，或 `webContents.send` 推送；
+3. `src/preload/index.ts`：`ipcRenderer.invoke/send/on` 封装；
+4. `src/preload/index.d.ts`：`window.api` 的类型声明。
+
+推送类 API 命名约定 `onXxx(cb): () => void`，返回值必须是解绑函数，渲染端在 effect cleanup 里调用。
+
+`npm run check:ipc` 会校验：通道无重名、每个通道两端都有引用、两端没有未登记通道、preload 方法集与 `index.d.ts` 一致。
+
+## 5. 新增一个页面
+
+1. 在 `src/renderer/src/` 建组件，`export default`；
+2. 在 `main.tsx` 的 `PAGES` 加一行 `xxx: () => import('./Xxx')`；
+3. 在 `src/main/index.ts`（或对应领域模块）创建 `BrowserWindow` 并 `loadRenderer(win, { page: 'xxx' })`；
+4. 样式：新建 `assets/xxx.css`，在 `main.tsx` 引入（或在页面组件内 import，参考 `Pet.tsx`）；
+5. 需要新数据通道时按第 4 节改四处，并跑 `npm run check:ipc`。
+
+## 6. 新增一个内置小部件（当前要改 6 处）
+
+以新增 `foo` 为例：
+
+1. `src/shared/widgets.ts`：`BuiltinWidgetType` 加 `'foo'`，`WIDGETS` 加元数据（名称/描述/默认布局）；
+2. `src/shared/types.ts`：`WidgetConfig['type']` 联合加 `'foo'`；`src/main/widgets.ts` 的 `WidgetDef['type']` 同样加；
+3. `src/renderer/src/widgets/FooWidget.tsx`：组件实现；
+4. `src/renderer/src/WidgetView.tsx`：`REGISTRY` 注册；
+5. `src/renderer/src/Store.tsx`：`BUILTIN` 卡片 + `WidgetPreview` 预览图；
+6. `src/renderer/src/Settings.tsx`：`WIDGET_LABEL` 中文名。
+
+另外在 `assets/widget.css` 补样式。尺寸统一走 `shared/widgets.ts` 的 `WIDGETS` 与 `LAYOUTS`，不要在窗口创建处写死。
+
+> 这 6 处是当前的结构债，后续会收敛为「一个 manifest + 一个组件」的插件协议，内置与第三方共用。新增时请保持 `type` 字符串稳定，方便未来迁移。
+
+## 7. 主题与样式
+
+- 主题定义在 `src/renderer/src/theme.ts` 的 `THEMES`，通过 `localStorage('dd-theme')` 广播；
+- 一套主题要在 `themes.css`（启动台）、`fence.css`（分区）、`dock.css`（Dock）、`widget.css`（小部件）里分别写覆盖类，新增主题目前要改四个文件；
+- 自定义主题额外用 `dd-theme-color` / `dd-theme-alpha`；
+- 透明窗口里 `pointer-events: none` 不等于系统级点击穿透，必须配合主进程 `setIgnoreMouseEvents`。
+
+主题 token 化（CSS 变量）已列入后续计划，新增主题前先确认是否值得直接推动这一步。
+
+## 8. 数据持久化
+
+运行时数据都在 `app.getPath('userData')` 下，JSON 读写统一走 `src/main/json-store.ts`（原子写 + 损坏留档）：
+
+| 文件 | 内容 |
+| --- | --- |
+| `desk-config.json` | 全局本地配置（主题等） |
+| `dd-config.json` | 置顶、桌宠形态、开机显示模式、启动台开关 |
+| `fences.json` | 分区配置与位置尺寸 |
+| `widgets.json` | 小部件配置与位置 |
+| `widget-data/<id>.json` | 单个小部件数据（备忘、待办、天气城市…） |
+| `wallpaper.json` | 当前壁纸与暂停状态 |
+| `pet.json` | 桌宠位置 |
+| `notifications.json` | 通知中心留档（50 条） |
+| `icon-cache.json` | 应用图标缓存 |
+
+壁纸包放 `resources/wallpapers/<id>/wallpaper.json`（内置）或 `userData/wallpapers/<id>/`（用户安装，同 id 覆盖内置）；桌宠模型同理。
+
+## 9. 构建与打包
+
+- `npm run build` → `out/`（main / preload / renderer）；
+- `npm run pack` → `release/win-unpacked/`，`npm run dist` → NSIS 安装包；
+- **依赖分层**：只有 `koffi` 留在 `dependencies`（主进程运行时 FFI）；React / Pixi / three / solarlunar 等由 Vite 打进 `out/`，放 `devDependencies`，否则 electron-builder 会把它们再塞进 `app.asar`；
+- `build.electronLanguages` 仅保留 `zh-CN` / `en-US`；
+- `asarUnpack` 只放 `resources/**`、`build/icon.ico`、`node_modules/koffi/**`；
+- `release/`、`out/`、`node_modules/` 已在 `.gitignore` 中，不要提交。
+
+## 10. 已知坑（踩过的）
+
+- **koffi 出参**：结构体/out-object 传参在部分版本会抛 `Unexpected Object value`，用 `void *` + Buffer 原地读写；`GetDIBits` 的 `BITMAPINFO` 必须传原始 40 字节 Buffer。
+- **WorkerW**：`PrintWindow` 对 WorkerW 子窗口必然黑屏（DWM 不重定向），不能用它验证壁纸层可见性。
+- **透明覆盖层**：CSS 透明不等于点击穿透；全宽常驻窗口会吞掉整条区域的鼠标事件。
+- **CSP**：`script-src 'self'` 禁 eval，Pixi 需 `@pixi/unsafe-eval` 补丁；Live2D Core 由 `live2dCore.ts` 按需注入，不要改回 `index.html` 全局引入。
+- **右键菜单抢焦点**：独立置顶菜单 `focus()` 会让启动台 `blur` 收起，启动台的失焦逻辑里已对 `isCtxMenuOpenFor` 做豁免。
+- **灵动岛**：整窗穿透 + 光标轮询驱动展开；锁定模式直接短路 `ignore-mouse` 处理器。
+
+## 11. 提交前检查
+
+```bash
+npm run verify
+```
+
+手工冒烟（如果改了对应模块）：
+
+- 启动台 `Alt+Space` 呼出 / Esc 收起 / 搜索结果可启动；
+- Dock 放大、点击启动、右键菜单；
+- 分区显示在图标下方、Explorer 重启后自动回来；
+- 小部件可拖动 / 缩放 / 锁定；
+- 灵动岛悬停展开、全屏应用自动隐藏；
+- 桌宠切换模型、Live2D 正常渲染（验证 Core 按需注入）；
+- 控制中心各页可打开、主题切换全局生效。

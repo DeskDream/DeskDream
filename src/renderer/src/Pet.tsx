@@ -6,6 +6,7 @@ import { accelKeys } from '../../shared/hotkeys'
 import type { PetMode } from '../../shared/types'
 import ThreeStage from './ThreeStage'
 import type { PetBodyPart as BodyPart, PetExprKind as ExprKind } from './petStageTypes'
+import { ensureLive2DCore } from './live2dCore'
 
 const IDLE_SLEEP_MS = 60000
 
@@ -146,6 +147,8 @@ function Live2dStage(props: {
 
     void (async () => {
       try {
+        // Cubism Core 是全局脚本，必须先于 pixi-live2d-display 注入
+        await ensureLive2DCore()
         const PIXI = await import('pixi.js')
         // CSP 禁 eval：用官方补丁替换 PIXI 的 shader 编译路径（必须在创建 Application 前安装）
         const { install } = await import('@pixi/unsafe-eval')
