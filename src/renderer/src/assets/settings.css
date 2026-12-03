@@ -10,8 +10,8 @@ html.settings-page #root {
 .settings {
   height: 100vh;
   display: flex;
-  background: #14161d;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--panel-deep);
+  border: 1px solid rgb(var(--glass) / 0.09);
   border-radius: 14px;
   overflow: hidden;
 }
@@ -25,7 +25,7 @@ html.settings-page #root {
   flex-direction: column;
   padding: 20px 12px 16px;
   background: #171a23;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgb(var(--glass) / 0.06);
   overflow-y: auto;
 }
 
@@ -38,14 +38,14 @@ html.settings-page #root {
 }
 
 .settings-brand-name {
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 15px;
   font-weight: 650;
   letter-spacing: 0.4px;
 }
 
 .settings-brand-sub {
-  color: rgba(255, 255, 255, 0.35);
+  color: rgb(var(--fg) / 0.35);
   font-size: 11px;
   letter-spacing: 1px;
 }
@@ -64,7 +64,7 @@ html.settings-page #root {
 
 .settings-nav-label {
   padding: 0 10px 6px;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgb(var(--fg) / 0.32);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 1.2px;
@@ -79,7 +79,7 @@ html.settings-page #root {
   border: none;
   border-radius: 10px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgb(var(--fg) / 0.62);
   font-size: 13.5px;
   font-family: inherit;
   cursor: pointer;
@@ -95,31 +95,31 @@ html.settings-page #root {
   align-items: center;
   justify-content: center;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.55);
+  background: rgb(var(--glass) / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg) / 0.55);
   transition: background 0.12s, color 0.12s, box-shadow 0.12s;
 }
 
 .settings-nav-item:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: rgb(var(--glass) / 0.06);
+  color: rgb(var(--fg));
 }
 
 .settings-nav-item:hover .settings-nav-ico {
-  color: rgba(255, 255, 255, 0.85);
+  color: rgb(var(--fg) / 0.85);
 }
 
 .settings-nav-item.on {
-  background: rgba(56, 189, 239, 0.12);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.26);
+  background: rgb(var(--accent-rgb) / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.26);
   color: #fff;
 }
 
 .settings-nav-item.on .settings-nav-ico {
-  background: rgba(56, 189, 239, 0.2);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.24);
-  color: #7dd3fc;
+  background: rgb(var(--accent-rgb) / 0.2);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.24);
+  color: var(--accent-bright);
 }
 
 /* ---- 主区域 ---- */
@@ -146,7 +146,7 @@ html.settings-page #root {
 
 .settings-head-text h1 {
   margin: 0;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 20px;
   font-weight: 650;
   letter-spacing: 0.3px;
@@ -154,7 +154,7 @@ html.settings-page #root {
 
 .settings-head-text p {
   margin: 5px 0 0;
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 12px;
 }
 
@@ -163,7 +163,7 @@ html.settings-page #root {
   overflow-y: auto;
   padding: 8px 26px 30px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-color: rgb(var(--glass) / 0.16) transparent;
 }
 
 .settings-scroll::-webkit-scrollbar {
@@ -171,12 +171,12 @@ html.settings-page #root {
 }
 
 .settings-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--glass) / 0.16);
   border-radius: 4px;
 }
 
 .settings-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(var(--glass) / 0.28);
 }
 
 .settings-scroll::-webkit-scrollbar-track {
@@ -198,15 +198,15 @@ html.settings-page #root {
   gap: 12px;
   padding: 16px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgb(var(--glass) / 0.04);
+  border: 1px solid rgb(var(--glass) / 0.08);
   cursor: pointer;
   transition: background 0.14s, border-color 0.14s, transform 0.14s;
 }
 
 .settings-ov-card:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgb(var(--glass) / 0.06);
+  border-color: rgb(var(--glass) / 0.14);
   transform: translateY(-2px);
 }
 
@@ -218,8 +218,8 @@ html.settings-page #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(56, 189, 239, 0.12);
-  color: #7dd3fc;
+  background: rgb(var(--accent-rgb) / 0.12);
+  color: var(--accent-bright);
 }
 
 .settings-ov-info {
@@ -228,13 +228,13 @@ html.settings-page #root {
 }
 
 .settings-ov-name {
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 13.5px;
   font-weight: 600;
 }
 
 .settings-ov-desc {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 11.5px;
   margin-top: 3px;
   overflow: hidden;
@@ -255,7 +255,7 @@ html.settings-page #root {
   border: none;
   border-radius: 9px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgb(var(--fg) / 0.55);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -264,12 +264,12 @@ html.settings-page #root {
 }
 
 .settings-close:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: rgb(var(--glass) / 0.08);
+  color: rgb(var(--fg));
 }
 
 .settings-section-title {
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 1px;
@@ -277,8 +277,8 @@ html.settings-page #root {
 }
 
 .settings-card {
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--glass) / 0.035);
+  border: 1px solid rgb(var(--glass) / 0.07);
   border-radius: 14px;
   padding: 2px 16px;
 }
@@ -291,7 +291,7 @@ html.settings-page #root {
 }
 
 .settings-row + .settings-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgb(var(--glass) / 0.06);
 }
 
 .settings-row-lead {
@@ -303,8 +303,8 @@ html.settings-page #root {
   justify-content: center;
   overflow: hidden;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.5);
+  background: rgb(var(--glass) / 0.06);
+  color: rgb(var(--fg) / 0.5);
 }
 
 .settings-row-lead img {
@@ -319,13 +319,13 @@ html.settings-page #root {
 }
 
 .settings-row-name {
-  color: rgba(255, 255, 255, 0.92);
+  color: rgb(var(--fg) / 0.92);
   font-size: 13.5px;
   font-weight: 500;
 }
 
 .settings-row-desc {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 11.5px;
   margin-top: 3px;
   overflow: hidden;
@@ -347,9 +347,9 @@ html.settings-page #root {
   height: 30px;
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgb(var(--glass) / 0.14);
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg) / 0.85);
   font-size: 12.5px;
   font-family: inherit;
   cursor: pointer;
@@ -358,18 +358,18 @@ html.settings-page #root {
 }
 
 .settings-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgb(var(--glass) / 0.1);
 }
 
 .settings-btn.danger {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.3);
+  color: var(--danger);
+  border-color: rgb(var(--danger-rgb) / 0.3);
   background: transparent;
 }
 
 .settings-btn.danger:hover {
-  background: rgba(248, 113, 113, 0.1);
-  border-color: rgba(248, 113, 113, 0.45);
+  background: rgb(var(--danger-rgb) / 0.1);
+  border-color: rgb(var(--danger-rgb) / 0.45);
 }
 
 /* ===== 外观主题选择 ===== */
@@ -387,7 +387,7 @@ html.settings-page #root {
   display: none;
   margin-top: 4px;
   padding-top: 10px;
-  border-top: 1px dashed rgba(255, 255, 255, 0.12);
+  border-top: 1px dashed rgb(var(--glass) / 0.12);
 }
 
 .settings-custom.open {
@@ -406,7 +406,7 @@ html.settings-page #root {
 .settings-custom-label {
   width: 44px;
   flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.65);
+  color: rgb(var(--fg) / 0.65);
   font-size: 12px;
 }
 
@@ -414,9 +414,9 @@ html.settings-page #root {
   width: 38px;
   height: 26px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgb(var(--glass) / 0.2);
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--glass) / 0.06);
   cursor: pointer;
 }
 
@@ -431,14 +431,14 @@ html.settings-page #root {
 
 .settings-custom-alpha {
   flex: 1;
-  accent-color: #38bdf8;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 
 .settings-custom-hex {
   width: 64px;
   flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgb(var(--fg) / 0.5);
   font-size: 11px;
   text-align: right;
   font-family: Consolas, monospace;
@@ -451,8 +451,8 @@ html.settings-page #root {
   align-items: center;
   gap: 6px;
   padding: 12px 6px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgb(var(--glass) / 0.1);
+  background: rgb(var(--glass) / 0.03);
   border-radius: 12px;
   cursor: pointer;
   font-family: inherit;
@@ -460,13 +460,13 @@ html.settings-page #root {
 }
 
 .settings-theme-card:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(var(--glass) / 0.07);
   transform: translateY(-2px);
 }
 
 .settings-theme-card.active {
-  border-color: rgba(56, 189, 239, 0.6);
-  background: rgba(14, 165, 233, 0.1);
+  border-color: rgb(var(--accent-rgb) / 0.6);
+  background: rgb(var(--accent-deep-rgb) / 0.1);
 }
 
 .settings-theme-swatch {
@@ -474,8 +474,8 @@ html.settings-page #root {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  border: 1px solid rgb(var(--glass) / 0.18);
+  box-shadow: 0 4px 12px rgb(var(--scrim) / 0.3);
 }
 
 /* 选中态：色块右上角小圆徽标（不占排版空间、不喧宾夺主） */
@@ -486,8 +486,8 @@ html.settings-page #root {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #0ea5e9;
-  border: 2px solid #14161d;
+  background: var(--accent-deep);
+  border: 2px solid var(--panel-deep);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -498,17 +498,17 @@ html.settings-page #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(14, 165, 233, 0.45);
+  box-shadow: 0 2px 6px rgb(var(--accent-deep-rgb) / 0.45);
 }
 
 .settings-theme-name {
-  color: rgba(255, 255, 255, 0.92);
+  color: rgb(var(--fg) / 0.92);
   font-size: 12px;
   font-weight: 500;
 }
 
 .settings-theme-desc {
-  color: rgba(255, 255, 255, 0.38);
+  color: rgb(var(--fg) / 0.38);
   font-size: 10px;
   line-height: 1.4;
   text-align: center;
@@ -523,7 +523,7 @@ html.settings-page #root {
   height: 24px;
   border: none;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--glass) / 0.16);
   cursor: pointer;
   transition: background 0.16s;
   flex-shrink: 0;
@@ -541,7 +541,7 @@ html.settings-page #root {
   height: 18px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 1px 3px rgb(var(--scrim) / 0.35);
   transition: transform 0.16s;
 }
 
@@ -559,10 +559,10 @@ html.settings-page #root {
   width: 100%;
   height: 42px;
   margin: 12px 0 6px;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
+  border: 1px dashed rgb(var(--glass) / 0.18);
   border-radius: 12px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgb(var(--fg) / 0.6);
   font-size: 13px;
   cursor: pointer;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
@@ -570,20 +570,20 @@ html.settings-page #root {
 }
 
 .settings-add:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.3);
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg));
+  border-color: rgb(var(--glass) / 0.3);
 }
 
 .settings-empty {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 12.5px;
   text-align: center;
   padding: 24px 0;
 }
 
 .settings-tip {
-  color: rgba(255, 255, 255, 0.32);
+  color: rgb(var(--fg) / 0.32);
   font-size: 11px;
   padding: 4px 0 8px;
 }
@@ -595,13 +595,13 @@ html.settings-page #root {
 }
 
 .settings-guide-row {
-  color: rgba(255, 255, 255, 0.68);
+  color: rgb(var(--fg) / 0.68);
   font-size: 12.5px;
   line-height: 2;
 }
 
 .settings-guide-row b {
-  color: rgba(255, 255, 255, 0.95);
+  color: rgb(var(--fg) / 0.95);
   margin-right: 6px;
 }
 
@@ -620,11 +620,11 @@ html.settings-page #root {
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-bottom-color: rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
-  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgb(var(--glass) / 0.16);
+  border-bottom-color: rgb(var(--glass) / 0.1);
+  background: rgb(var(--glass) / 0.07);
+  box-shadow: inset 0 1px 0 rgb(var(--glass) / 0.08), 0 1px 2px rgb(var(--scrim) / 0.3);
+  color: rgb(var(--fg) / 0.85);
   font-family: inherit;
   font-size: 11px;
   font-weight: 600;
@@ -660,15 +660,15 @@ html.settings-page #root {
   min-width: 108px;
   height: 24px;
   padding: 0 10px;
-  border: 1px dashed rgba(56, 189, 248, 0.7);
-  background: rgba(56, 189, 248, 0.12);
+  border: 1px dashed rgb(var(--accent-rgb) / 0.7);
+  background: rgb(var(--accent-rgb) / 0.12);
   color: rgba(186, 230, 253, 0.95);
   font-size: 11px;
   font-family: inherit;
 }
 
 .hk-btn.bad .settings-kbd kbd {
-  border-color: rgba(248, 113, 113, 0.55);
+  border-color: rgb(var(--danger-rgb) / 0.55);
   color: rgba(252, 165, 165, 0.95);
 }
 
@@ -678,7 +678,7 @@ html.settings-page #root {
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border: 1px dashed rgb(var(--glass) / 0.2);
   font-size: 11px;
   opacity: 0.55;
 }
@@ -699,7 +699,7 @@ html.settings-page #root {
 
 .hk-err {
   font-size: 10.5px;
-  color: rgba(248, 113, 113, 0.9);
+  color: rgb(var(--danger-rgb) / 0.9);
   white-space: nowrap;
 }
 
@@ -711,16 +711,16 @@ html.settings-page #root {
   justify-content: flex-end;
   flex-shrink: 1;
   min-width: 0;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(var(--glass) / 0.18);
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--glass) / 0.06);
 }
 
 .settings-seg-btn {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgb(var(--fg) / 0.6);
   font-size: 12px;
   padding: 6px 12px;
   cursor: pointer;
@@ -729,16 +729,16 @@ html.settings-page #root {
 }
 
 .settings-seg-btn + .settings-seg-btn {
-  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 1px solid rgb(var(--glass) / 0.14);
 }
 
 .settings-seg-btn:hover {
-  color: rgba(255, 255, 255, 0.85);
+  color: rgb(var(--fg) / 0.85);
 }
 
 .settings-seg-btn.on {
-  background: rgba(56, 189, 239, 0.18);
-  color: #7dd3fc;
+  background: rgb(var(--accent-rgb) / 0.18);
+  color: var(--accent-bright);
   font-weight: 600;
 }
 
@@ -750,15 +750,15 @@ html.settings-page #root {
   margin: 0 0 18px;
   padding: 4px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--glass) / 0.045);
+  border: 1px solid rgb(var(--glass) / 0.07);
   width: fit-content;
 }
 
 .settings-subtab {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.58);
+  color: rgb(var(--fg) / 0.58);
   font-size: 12.5px;
   font-family: inherit;
   padding: 7px 14px;
@@ -769,15 +769,15 @@ html.settings-page #root {
 }
 
 .settings-subtab:hover {
-  color: rgba(255, 255, 255, 0.86);
-  background: rgba(255, 255, 255, 0.06);
+  color: rgb(var(--fg) / 0.86);
+  background: rgb(var(--glass) / 0.06);
 }
 
 .settings-subtab.on {
-  background: rgba(56, 189, 239, 0.16);
-  color: #a5e0ff;
+  background: rgb(var(--accent-rgb) / 0.16);
+  color: var(--accent-light);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.38);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.38);
 }
 
 /* ===== 壁纸库、桌宠形象：控制中心与商店共用语言 ===== */
@@ -795,9 +795,9 @@ html.settings-page #root {
   gap: 6px;
   padding: 5px 12px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgb(var(--glass) / 0.1);
+  background: rgb(var(--glass) / 0.04);
+  color: rgb(var(--fg) / 0.55);
   font-size: 12px;
   font-family: inherit;
   cursor: pointer;
@@ -812,14 +812,14 @@ html.settings-page #root {
 }
 
 .wall-seg-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.82);
+  background: rgb(var(--glass) / 0.08);
+  color: rgb(var(--fg) / 0.82);
 }
 
 .wall-seg-btn.on {
-  background: rgba(56, 189, 239, 0.16);
-  border-color: rgba(56, 189, 239, 0.5);
-  color: #a5e0ff;
+  background: rgb(var(--accent-rgb) / 0.16);
+  border-color: rgb(var(--accent-rgb) / 0.5);
+  color: var(--accent-light);
 }
 
 .cc-wall-grid {
@@ -834,9 +834,9 @@ html.settings-page #root {
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgb(var(--glass) / 0.08);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--glass) / 0.04);
   color: inherit;
   font-family: inherit;
   text-align: left;
@@ -845,14 +845,14 @@ html.settings-page #root {
 }
 
 .cc-wall-card:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
+  border-color: rgb(var(--glass) / 0.16);
+  background: rgb(var(--glass) / 0.06);
   transform: translateY(-2px);
 }
 
 .cc-wall-card.active {
-  border-color: rgba(56, 189, 239, 0.65);
-  background: rgba(56, 189, 239, 0.1);
+  border-color: rgb(var(--accent-rgb) / 0.65);
+  background: rgb(var(--accent-rgb) / 0.1);
 }
 
 .cc-wall-thumb {
@@ -862,7 +862,7 @@ html.settings-page #root {
   aspect-ratio: 16 / 9;
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--glass) / 0.05);
 }
 
 .cc-wall-thumb img {
@@ -875,13 +875,13 @@ html.settings-page #root {
 .cc-wall-thumb i {
   font-style: normal;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgb(var(--fg) / 0.5);
 }
 
 .cc-wall-name {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.88);
+  color: rgb(var(--fg) / 0.88);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -889,7 +889,7 @@ html.settings-page #root {
 
 .cc-wall-kind {
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
 }
 
 /* 动态壁纸徽标：蓝色 + 呼吸小点，与静态区分 */
@@ -897,15 +897,15 @@ html.settings-page #root {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #7dd3fc;
+  color: var(--accent-bright);
 }
 
 .cc-wall-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #38bdef;
-  box-shadow: 0 0 6px rgba(56, 189, 239, 0.9);
+  background: var(--accent);
+  box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.9);
   animation: cc-wall-pulse 1.6s ease-in-out infinite;
 }
 
@@ -936,9 +936,9 @@ html.settings-page #root {
   align-items: center;
   gap: 8px;
   padding: 12px 8px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgb(var(--glass) / 0.08);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--glass) / 0.04);
   color: inherit;
   font-family: inherit;
   cursor: pointer;
@@ -946,14 +946,14 @@ html.settings-page #root {
 }
 
 .cc-pet-card:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
+  border-color: rgb(var(--glass) / 0.16);
+  background: rgb(var(--glass) / 0.06);
   transform: translateY(-2px);
 }
 
 .cc-pet-card.active {
-  border-color: rgba(56, 189, 239, 0.65);
-  background: rgba(56, 189, 239, 0.1);
+  border-color: rgb(var(--accent-rgb) / 0.65);
+  background: rgb(var(--accent-rgb) / 0.1);
 }
 
 .cc-pet-thumb {
@@ -964,7 +964,7 @@ html.settings-page #root {
   height: 96px;
   border-radius: 10px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgb(var(--glass) / 0.05);
 }
 
 .cc-pet-thumb img {
@@ -977,13 +977,13 @@ html.settings-page #root {
 .cc-pet-thumb i {
   font-style: normal;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgb(var(--fg) / 0.5);
 }
 
 .cc-pet-name {
   max-width: 100%;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgb(var(--fg) / 0.8);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1002,9 +1002,9 @@ html.settings-page #root {
   flex-direction: column;
   gap: 7px;
   padding: 13px 13px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgb(var(--glass) / 0.08);
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--glass) / 0.04);
   color: inherit;
   font-family: inherit;
   text-align: left;
@@ -1012,14 +1012,14 @@ html.settings-page #root {
 }
 
 .cc-pet-mode:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
+  border-color: rgb(var(--glass) / 0.16);
+  background: rgb(var(--glass) / 0.06);
   transform: translateY(-2px);
 }
 
 .cc-pet-mode.active {
-  border-color: rgba(56, 189, 239, 0.65);
-  background: rgba(56, 189, 239, 0.1);
+  border-color: rgb(var(--accent-rgb) / 0.65);
+  background: rgb(var(--accent-rgb) / 0.1);
 }
 
 .cc-pet-mode-head {
@@ -1032,25 +1032,25 @@ html.settings-page #root {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.25);
+  background: rgb(var(--glass) / 0.25);
   transition: background 0.14s, box-shadow 0.14s;
 }
 
 .cc-pet-mode.active .cc-pet-mode-dot {
-  background: #38bdef;
-  box-shadow: 0 0 8px rgba(56, 189, 239, 0.8);
+  background: var(--accent);
+  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.8);
 }
 
 .cc-pet-mode-name {
   font-size: 12px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.88);
+  color: rgb(var(--fg) / 0.88);
 }
 
 .cc-pet-mode-desc {
   font-size: 11px;
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.45);
+  color: rgb(var(--fg) / 0.45);
 }
 
 
@@ -1063,7 +1063,7 @@ html.settings-page #root {
   margin: 4px 0 2px;
   padding: 18px 20px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgb(var(--glass) / 0.09);
   background:
     radial-gradient(120% 150% at 0% 0%, rgba(99, 102, 241, 0.34), transparent 58%),
     linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(139, 92, 246, 0.16));
@@ -1079,10 +1079,10 @@ html.settings-page #root {
   font-size: 17px;
   font-weight: 700;
   letter-spacing: 0.5px;
-  color: #fff;
-  background: linear-gradient(135deg, #38bdf8, #8b5cf6);
+  color: rgb(var(--fg));
+  background: linear-gradient(135deg, var(--accent), var(--purple));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 1px 0 rgb(var(--glass) / 0.45),
     0 10px 22px -12px rgba(139, 92, 246, 0.9);
 }
 
@@ -1093,14 +1093,14 @@ html.settings-page #root {
 .about-name {
   font-size: 19px;
   font-weight: 600;
-  color: #fff;
+  color: rgb(var(--fg));
   letter-spacing: 0.2px;
 }
 
 .about-sub {
   margin-top: 4px;
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgb(var(--fg) / 0.5);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1113,9 +1113,9 @@ html.settings-page #root {
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.88);
-  background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgb(var(--fg) / 0.88);
+  background: rgb(var(--glass) / 0.1);
+  border: 1px solid rgb(var(--glass) / 0.16);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1123,9 +1123,9 @@ html.settings-page #root {
   font-size: 11.5px;
   padding: 3px 9px;
   border-radius: 7px;
-  color: rgba(255, 255, 255, 0.72);
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: rgb(var(--fg) / 0.72);
+  background: rgb(var(--glass) / 0.06);
+  border: 1px solid rgb(var(--glass) / 0.08);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1150,7 +1150,7 @@ html.settings-page #root {
   padding-top: 1px;
   font-size: 11px;
   font-weight: 600;
-  color: #7dd3fc;
+  color: var(--accent-bright);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1158,14 +1158,14 @@ html.settings-page #root {
   flex: 1;
   font-size: 12.5px;
   line-height: 1.65;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgb(var(--fg) / 0.62);
 }
 
 .about-foot {
   margin: 22px 2px 10px;
   text-align: center;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.28);
+  color: rgb(var(--fg) / 0.28);
 }
 
 /* 多语言兜底：德语/日语这类长词不应把导航撑成两行 */

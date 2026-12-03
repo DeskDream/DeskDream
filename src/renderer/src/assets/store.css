@@ -10,8 +10,8 @@ html.store-page #root {
 .store {
   height: 100vh;
   display: flex;
-  background: #14161d;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--panel-deep);
+  border: 1px solid rgb(var(--glass) / 0.09);
   border-radius: 14px;
   overflow: hidden;
 }
@@ -25,7 +25,7 @@ html.store-page #root {
   flex-direction: column;
   padding: 20px 12px 16px;
   background: #171a23;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgb(var(--glass) / 0.06);
 }
 
 .store-brand {
@@ -37,14 +37,14 @@ html.store-page #root {
 }
 
 .store-brand-name {
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 15px;
   font-weight: 650;
   letter-spacing: 0.4px;
 }
 
 .store-brand-sub {
-  color: rgba(255, 255, 255, 0.35);
+  color: rgb(var(--fg) / 0.35);
   font-size: 11px;
   letter-spacing: 1px;
 }
@@ -63,7 +63,7 @@ html.store-page #root {
   border: none;
   border-radius: 10px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgb(var(--fg) / 0.6);
   font-size: 13.5px;
   font-family: inherit;
   cursor: pointer;
@@ -72,13 +72,13 @@ html.store-page #root {
 }
 
 .store-nav-item:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: rgb(var(--glass) / 0.06);
+  color: rgb(var(--fg));
 }
 
 .store-nav-item.on {
-  background: rgba(56, 189, 239, 0.13);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.28);
+  background: rgb(var(--accent-rgb) / 0.13);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.28);
   color: #fff;
 }
 
@@ -107,7 +107,7 @@ html.store-page #root {
 
 .store-head-text h1 {
   margin: 0;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 20px;
   font-weight: 650;
   letter-spacing: 0.3px;
@@ -115,7 +115,7 @@ html.store-page #root {
 
 .store-head-text p {
   margin: 5px 0 0;
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 12px;
 }
 
@@ -124,7 +124,7 @@ html.store-page #root {
   overflow-y: auto;
   padding: 8px 26px 30px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-color: rgb(var(--glass) / 0.16) transparent;
 }
 
 .store-scroll::-webkit-scrollbar {
@@ -132,12 +132,12 @@ html.store-page #root {
 }
 
 .store-scroll::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--glass) / 0.16);
   border-radius: 4px;
 }
 
 .store-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(var(--glass) / 0.28);
 }
 
 .store-scroll::-webkit-scrollbar-track {
@@ -146,7 +146,7 @@ html.store-page #root {
 
 .store-sub {
   margin: 26px 2px 10px;
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 1px;
@@ -162,9 +162,9 @@ html.store-page #root {
   height: 30px;
   padding: 0 14px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgb(var(--glass) / 0.14);
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg) / 0.85);
   font-size: 12.5px;
   font-family: inherit;
   cursor: pointer;
@@ -173,7 +173,7 @@ html.store-page #root {
 }
 
 .store-btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgb(var(--glass) / 0.1);
 }
 
 .store-btn:disabled {
@@ -183,13 +183,13 @@ html.store-page #root {
 
 .store-btn.primary {
   border-color: transparent;
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  background: linear-gradient(135deg, var(--accent-deep), var(--violet));
   color: #fff;
   font-weight: 500;
 }
 
 .store-btn.primary:hover {
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  background: linear-gradient(135deg, var(--accent-deep), var(--violet));
   filter: brightness(1.12);
   transform: translateY(-1px);
 }
@@ -200,25 +200,25 @@ html.store-page #root {
 }
 
 .store-btn.ghost {
-  background: rgba(255, 255, 255, 0.03);
-  color: rgba(255, 255, 255, 0.72);
+  background: rgb(var(--glass) / 0.03);
+  color: rgb(var(--fg) / 0.72);
 }
 
 .store-btn.ghost:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: rgba(255, 255, 255, 0.92);
+  background: rgb(var(--glass) / 0.08);
+  border-color: rgb(var(--glass) / 0.2);
+  color: rgb(var(--fg) / 0.92);
 }
 
 .store-btn.danger {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.3);
+  color: var(--danger);
+  border-color: rgb(var(--danger-rgb) / 0.3);
   background: transparent;
 }
 
 .store-btn.danger:hover {
-  background: rgba(248, 113, 113, 0.1);
-  border-color: rgba(248, 113, 113, 0.45);
+  background: rgb(var(--danger-rgb) / 0.1);
+  border-color: rgb(var(--danger-rgb) / 0.45);
 }
 
 /* ---- 小部件卡片 ---- */
@@ -234,20 +234,20 @@ html.store-page #root {
   flex-direction: column;
   gap: 10px;
   padding: 10px 10px 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgb(var(--glass) / 0.04);
+  border: 1px solid rgb(var(--glass) / 0.08);
   border-radius: 16px;
   transition: background 0.15s, border-color 0.15s, transform 0.15s;
 }
 
 .store-wcard:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgb(var(--glass) / 0.06);
+  border-color: rgb(var(--glass) / 0.14);
   transform: translateY(-2px);
 }
 
 .store-wcard.in {
-  border-color: rgba(56, 189, 239, 0.24);
+  border-color: rgb(var(--accent-rgb) / 0.24);
 }
 
 .store-wcard-badge {
@@ -257,8 +257,8 @@ html.store-page #root {
   z-index: 1;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(14, 165, 233, 0.2);
-  border: 1px solid rgba(56, 189, 239, 0.4);
+  background: rgb(var(--accent-deep-rgb) / 0.2);
+  border: 1px solid rgb(var(--accent-rgb) / 0.4);
   color: rgba(186, 230, 253, 0.95);
   font-size: 10px;
   letter-spacing: 0.2px;
@@ -270,15 +270,15 @@ html.store-page #root {
   border-radius: 12px;
   padding: 16px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(150deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+  border: 1px solid rgb(var(--glass) / 0.08);
+  background: linear-gradient(150deg, rgb(var(--panel-2) / 0.9), rgb(var(--panel) / 0.95));
 }
 
 .store-wcard-art::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: radial-gradient(220px 90px at 82% 0%, rgba(255, 255, 255, 0.1), transparent 70%);
+  background: radial-gradient(220px 90px at 82% 0%, rgb(var(--glass) / 0.1), transparent 70%);
   pointer-events: none;
 }
 
@@ -293,7 +293,7 @@ html.store-page #root {
 }
 
 .store-wcard-name {
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 14px;
   font-weight: 600;
 }
@@ -302,15 +302,15 @@ html.store-page #root {
   flex-shrink: 0;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid rgba(56, 189, 239, 0.3);
-  background: rgba(14, 165, 233, 0.12);
-  color: rgba(56, 189, 239, 0.9);
+  border: 1px solid rgb(var(--accent-rgb) / 0.3);
+  background: rgb(var(--accent-deep-rgb) / 0.12);
+  color: rgb(var(--accent-rgb) / 0.9);
   font-size: 10px;
 }
 
 .store-wcard-desc {
   margin: 6px 0 0;
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 11.5px;
   line-height: 1.55;
   min-height: 36px;
@@ -354,7 +354,7 @@ html.store-page #root {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgb(var(--fg) / 0.85);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -362,9 +362,9 @@ html.store-page #root {
 .pv-cal-today {
   font-size: 32px;
   font-weight: 700;
-  color: #fff;
+  color: rgb(var(--fg));
   line-height: 1;
-  text-shadow: 0 0 18px rgba(56, 189, 239, 0.45);
+  text-shadow: 0 0 18px rgb(var(--accent-rgb) / 0.45);
 }
 
 .pv-cal-grid {
@@ -377,12 +377,12 @@ html.store-page #root {
 .pv-cal-grid i {
   height: 6px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgb(var(--glass) / 0.18);
 }
 
 .pv-cal-grid i.today {
-  background: #38bdf8;
-  box-shadow: 0 0 8px rgba(56, 189, 239, 0.8);
+  background: var(--accent);
+  box-shadow: 0 0 8px rgb(var(--accent-rgb) / 0.8);
 }
 
 .pv-memo {
@@ -396,13 +396,13 @@ html.store-page #root {
 .pv-memo i {
   height: 7px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(var(--glass) / 0.28);
 }
 
 .pv-memo i.w80 { width: 80%; }
 .pv-memo i.w70 { width: 70%; }
-.pv-memo i.w60 { width: 60%; background: rgba(255, 255, 255, 0.16); }
-.pv-memo i.w45 { width: 45%; background: rgba(255, 255, 255, 0.16); }
+.pv-memo i.w60 { width: 60%; background: rgb(var(--glass) / 0.16); }
+.pv-memo i.w45 { width: 45%; background: rgb(var(--glass) / 0.16); }
 
 .pv-weather {
   position: relative;
@@ -416,7 +416,7 @@ html.store-page #root {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #fbbf24;
+  background: var(--warn);
   box-shadow: 0 0 18px rgba(251, 191, 36, 0.75);
 }
 
@@ -427,7 +427,7 @@ html.store-page #root {
   width: 54px;
   height: 19px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgb(var(--glass) / 0.88);
 }
 
 .pv-weather-cloud::before {
@@ -438,14 +438,14 @@ html.store-page #root {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgb(var(--glass) / 0.88);
 }
 
 .pv-weather-temp {
   position: absolute;
   right: 4px;
   bottom: 0;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 32px;
   font-weight: 700;
   line-height: 1;
@@ -469,7 +469,7 @@ html.store-page #root {
 .pv-monitor-bar {
   height: 8px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.13);
+  background: rgb(var(--glass) / 0.13);
   overflow: hidden;
 }
 
@@ -477,7 +477,7 @@ html.store-page #root {
   display: block;
   height: 100%;
   border-radius: 4px;
-  background: linear-gradient(90deg, #34d399, #38bdf8);
+  background: linear-gradient(90deg, var(--ok), var(--accent));
 }
 
 .pv-monitor-spark {
@@ -503,7 +503,7 @@ html.store-page #root {
 }
 
 .pv-countdown-num {
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 42px;
   font-weight: 700;
   line-height: 1;
@@ -511,7 +511,7 @@ html.store-page #root {
 }
 
 .pv-countdown-label {
-  color: rgba(255, 255, 255, 0.65);
+  color: rgb(var(--fg) / 0.65);
   font-size: 11px;
 }
 
@@ -534,18 +534,18 @@ html.store-page #root {
   width: 12px;
   height: 12px;
   border-radius: 3.5px;
-  border: 1.5px solid rgba(255, 255, 255, 0.5);
+  border: 1.5px solid rgb(var(--glass) / 0.5);
 }
 
 .pv-todo-check.on {
-  background: #34d399;
-  border-color: #34d399;
+  background: var(--ok);
+  border-color: var(--ok);
 }
 
 .pv-todo-line {
   height: 7px;
   border-radius: 3.5px;
-  background: rgba(255, 255, 255, 0.26);
+  background: rgb(var(--glass) / 0.26);
 }
 
 .pv-spec {
@@ -559,7 +559,7 @@ html.store-page #root {
 .pv-spec i {
   flex: 1;
   border-radius: 2.5px;
-  background: linear-gradient(180deg, #a78bfa, #38bdf8);
+  background: linear-gradient(180deg, #a78bfa, var(--accent));
 }
 
 .pv-search {
@@ -576,16 +576,16 @@ html.store-page #root {
   gap: 6px;
   padding: 7px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--glass) / 0.16);
   font-size: 10px;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgb(var(--fg) / 0.72);
 }
 
 .pv-search-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  border: 1.5px solid rgb(var(--glass) / 0.65);
   border-right-color: transparent;
   transform: rotate(-45deg);
 }
@@ -601,7 +601,7 @@ html.store-page #root {
   display: block;
   height: 5px;
   border-radius: 2.5px;
-  background: rgba(255, 255, 255, 0.38);
+  background: rgb(var(--glass) / 0.38);
 }
 
 .pv-clip {
@@ -617,7 +617,7 @@ html.store-page #root {
   flex-direction: column;
   gap: 5px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.13);
+  background: rgb(var(--glass) / 0.13);
   padding: 7px 8px;
 }
 
@@ -625,7 +625,7 @@ html.store-page #root {
   display: block;
   height: 5px;
   border-radius: 2.5px;
-  background: rgba(255, 255, 255, 0.45);
+  background: rgb(var(--glass) / 0.45);
 }
 
 .pv-clip-card--back {
@@ -635,7 +635,7 @@ html.store-page #root {
 
 .pv-clip-card--front {
   top: 30px;
-  background: rgba(255, 255, 255, 0.19);
+  background: rgb(var(--glass) / 0.19);
 }
 
 .pv-notif {
@@ -652,7 +652,7 @@ html.store-page #root {
   gap: 7px;
   padding: 7px 8px;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.13);
+  background: rgb(var(--glass) / 0.13);
 }
 
 .pv-notif-dot {
@@ -661,7 +661,7 @@ html.store-page #root {
   height: 6px;
   margin-top: 2px;
   border-radius: 50%;
-  background: #38bdf8;
+  background: var(--accent);
 }
 
 .pv-notif-lines {
@@ -675,14 +675,14 @@ html.store-page #root {
   display: block;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.42);
+  background: rgb(var(--glass) / 0.42);
 }
 
 /* ---- 通用面板 / 行 ---- */
 
 .store-panel {
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--glass) / 0.035);
+  border: 1px solid rgb(var(--glass) / 0.07);
   border-radius: 14px;
   padding: 2px 16px;
 }
@@ -695,7 +695,7 @@ html.store-page #root {
 }
 
 .store-row + .store-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgb(var(--glass) / 0.06);
 }
 
 .store-row-info {
@@ -706,13 +706,13 @@ html.store-page #root {
 }
 
 .store-row-info b {
-  color: rgba(255, 255, 255, 0.9);
+  color: rgb(var(--fg) / 0.9);
   font-size: 13px;
   font-weight: 500;
 }
 
 .store-row-info span {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 11.5px;
   margin-top: 3px;
   overflow: hidden;
@@ -728,14 +728,14 @@ html.store-page #root {
   gap: 10px;
   margin-bottom: 8px;
   padding: 10px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgb(var(--glass) / 0.07);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
+  background: rgb(var(--glass) / 0.035);
 }
 
 .store-prog-label {
   flex: none;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgb(var(--fg) / 0.7);
   font-size: 12px;
 }
 
@@ -743,7 +743,7 @@ html.store-page #root {
   flex: 1;
   height: 4px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--glass) / 0.08);
   overflow: hidden;
 }
 
@@ -751,7 +751,7 @@ html.store-page #root {
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: #38bdf8;
+  background: var(--accent);
   transition: width 0.2s ease;
 }
 
@@ -773,7 +773,7 @@ html.store-page #root {
   flex: none;
   width: 36px;
   text-align: right;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgb(var(--fg) / 0.5);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -793,8 +793,8 @@ html.store-page #root {
   gap: 14px;
   padding: 14px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgb(var(--glass) / 0.08);
+  background: rgb(var(--glass) / 0.04);
   cursor: pointer;
   font-family: inherit;
   text-align: left;
@@ -802,14 +802,14 @@ html.store-page #root {
 }
 
 .store-pet:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--glass) / 0.06);
+  border-color: rgb(var(--glass) / 0.16);
   transform: translateY(-1px);
 }
 
 .store-pet.on {
-  border-color: rgba(56, 189, 239, 0.55);
-  background: rgba(14, 165, 233, 0.1);
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  background: rgb(var(--accent-deep-rgb) / 0.1);
 }
 
 .store-pet-art {
@@ -821,8 +821,8 @@ html.store-page #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(140deg, #6366f1, #a855f7);
-  color: rgba(255, 255, 255, 0.92);
+  background: linear-gradient(140deg, var(--violet), #a855f7);
+  color: rgb(var(--fg) / 0.92);
 }
 
 .store-pet-art img {
@@ -844,11 +844,11 @@ html.store-page #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0ea5e9;
-  border: 2px solid #14161d;
+  background: var(--accent-deep);
+  border: 2px solid var(--panel-deep);
   color: #fff;
   font-style: normal;
-  box-shadow: 0 2px 8px rgba(14, 165, 233, 0.45);
+  box-shadow: 0 2px 8px rgb(var(--accent-deep-rgb) / 0.45);
 }
 
 .store-pet-meta {
@@ -860,7 +860,7 @@ html.store-page #root {
 }
 
 .store-pet-meta b {
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
@@ -869,7 +869,7 @@ html.store-page #root {
 }
 
 .store-pet-meta span {
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 11.5px;
   white-space: nowrap;
   overflow: hidden;
@@ -880,8 +880,8 @@ html.store-page #root {
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  color: #7dd3fc;
+  background: rgb(var(--accent-rgb) / 0.16);
+  color: var(--accent-bright);
   font-size: 10px;
   font-weight: 500;
   font-style: normal;
@@ -894,7 +894,7 @@ html.store-page #root {
   right: 12px;
   padding: 2px 10px;
   border-radius: 999px;
-  color: rgba(255, 255, 255, 0.35);
+  color: rgb(var(--fg) / 0.35);
   font-size: 11px;
   line-height: 18px;
   opacity: 0;
@@ -906,14 +906,14 @@ html.store-page #root {
 }
 
 .store-pet-del:hover {
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.1);
+  color: var(--danger);
+  background: rgb(var(--danger-rgb) / 0.1);
 }
 
 .store-pet-del.armed {
   opacity: 1;
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.16);
+  color: var(--danger);
+  background: rgb(var(--danger-rgb) / 0.16);
   font-weight: 600;
 }
 
@@ -924,11 +924,11 @@ html.store-page #root {
   left: 12px;
   padding: 2px 10px;
   border-radius: 999px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgb(var(--fg) / 0.5);
   font-size: 11px;
   line-height: 18px;
   opacity: 0;
-  background: rgba(56, 189, 239, 0.12);
+  background: rgb(var(--accent-rgb) / 0.12);
   transition: opacity 0.12s, color 0.12s, background 0.12s;
 }
 
@@ -937,8 +937,8 @@ html.store-page #root {
 }
 
 .store-pet-motion:hover {
-  color: #7dd3fc;
-  background: rgba(56, 189, 239, 0.24);
+  color: var(--accent-bright);
+  background: rgb(var(--accent-rgb) / 0.24);
 }
 
 /* ---- 壁纸 ---- */
@@ -964,7 +964,7 @@ html.store-page #root {
 /* 动态壁纸分组下的说明：解释「缩略图在动 / 悬停看真实动效」，避免误以为只有一张能动 */
 .store-wall-hint {
   margin: 0 0 12px;
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
   font-size: 11.5px;
   line-height: 1.5;
 }
@@ -984,17 +984,17 @@ html.store-page #root {
   border-radius: 14px;
   overflow: hidden;
   background: #0b0d12;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgb(var(--glass) / 0.08);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .store-wall:hover .store-wall-art {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgb(var(--glass) / 0.2);
 }
 
 .store-wall.on .store-wall-art {
-  border-color: rgba(56, 189, 239, 0.75);
-  box-shadow: 0 0 0 2px rgba(56, 189, 239, 0.3);
+  border-color: rgb(var(--accent-rgb) / 0.75);
+  box-shadow: 0 0 0 2px rgb(var(--accent-rgb) / 0.3);
 }
 
 .wall-live {
@@ -1045,27 +1045,27 @@ html.store-page #root {
   gap: 4px;
   padding: 2px 8px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgb(var(--glass) / 0.16);
   background: rgba(9, 12, 18, 0.72);
   backdrop-filter: blur(6px);
-  color: rgba(255, 255, 255, 0.85);
+  color: rgb(var(--fg) / 0.85);
   font-size: 10.5px;
   font-style: normal;
   letter-spacing: 0.5px;
 }
 
 .store-wall-kind.dyn {
-  border-color: rgba(56, 189, 239, 0.45);
+  border-color: rgb(var(--accent-rgb) / 0.45);
   background: rgba(8, 32, 50, 0.78);
-  color: #a5e0ff;
+  color: var(--accent-light);
 }
 
 .store-wall-dot {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: #38bdef;
-  box-shadow: 0 0 6px rgba(56, 189, 239, 0.9);
+  background: var(--accent);
+  box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.9);
   animation: store-wall-pulse 1.6s ease-in-out infinite;
 }
 
@@ -1091,10 +1091,10 @@ html.store-page #root {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #0ea5e9;
-  border: 2px solid #14161d;
+  background: var(--accent-deep);
+  border: 2px solid var(--panel-deep);
   color: #fff;
-  box-shadow: 0 2px 8px rgba(14, 165, 233, 0.45);
+  box-shadow: 0 2px 8px rgb(var(--accent-deep-rgb) / 0.45);
 }
 
 .store-wall-del {
@@ -1105,7 +1105,7 @@ html.store-page #root {
   border-radius: 999px;
   background: rgba(10, 12, 16, 0.75);
   backdrop-filter: blur(6px);
-  color: rgba(255, 255, 255, 0.65);
+  color: rgb(var(--fg) / 0.65);
   font-size: 11px;
   line-height: 18px;
   opacity: 0;
@@ -1117,13 +1117,13 @@ html.store-page #root {
 }
 
 .store-wall-del:hover {
-  color: #f87171;
+  color: var(--danger);
 }
 
 .store-wall-del.armed {
   opacity: 1;
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.2);
+  color: var(--danger);
+  background: rgb(var(--danger-rgb) / 0.2);
   font-weight: 600;
 }
 
@@ -1135,7 +1135,7 @@ html.store-page #root {
 }
 
 .store-wall-meta b {
-  color: rgba(255, 255, 255, 0.92);
+  color: rgb(var(--fg) / 0.92);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -1144,7 +1144,7 @@ html.store-page #root {
 }
 
 .store-wall-meta span {
-  color: rgba(255, 255, 255, 0.38);
+  color: rgb(var(--fg) / 0.38);
   font-size: 11px;
   white-space: nowrap;
   overflow: hidden;
@@ -1168,13 +1168,13 @@ html.store-page #root {
 }
 
 .store-wall-now-info b {
-  color: rgba(255, 255, 255, 0.9);
+  color: rgb(var(--fg) / 0.9);
   font-size: 13px;
   font-weight: 500;
 }
 
 .store-wall-now-info span {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 11.5px;
 }
 
@@ -1182,7 +1182,7 @@ html.store-page #root {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgb(var(--fg) / 0.55);
   font-size: 11.5px;
   flex-shrink: 0;
 }
@@ -1195,14 +1195,14 @@ html.store-page #root {
   align-items: center;
   gap: 12px;
   padding: 34px 20px;
-  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border: 1px dashed rgb(var(--glass) / 0.14);
   border-radius: 16px;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 12.5px;
 }
 
 .store-empty > svg {
-  color: rgba(255, 255, 255, 0.25);
+  color: rgb(var(--fg) / 0.25);
 }
 
 .store-toast {
@@ -1213,8 +1213,8 @@ html.store-page #root {
   padding: 8px 16px;
   border-radius: 10px;
   background: rgba(18, 22, 30, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgb(var(--glass) / 0.12);
+  box-shadow: 0 6px 22px rgb(var(--scrim) / 0.4);
   color: #4ade80;
   font-size: 12px;
   pointer-events: none;
@@ -1222,7 +1222,7 @@ html.store-page #root {
 }
 
 .store-toast.err {
-  color: #f87171;
+  color: var(--danger);
 }
 
 /* ===== 嵌入控制中心：作为设置窗口里的「应用商店」页 ===== */
@@ -1256,7 +1256,7 @@ html.store-page #root {
 
 .store-embed-sub {
   margin-left: 4px;
-  color: rgba(255, 255, 255, 0.38);
+  color: rgb(var(--fg) / 0.38);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;

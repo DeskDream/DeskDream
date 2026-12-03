@@ -148,7 +148,35 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 - 自定义主题额外用 `dd-theme-color` / `dd-theme-alpha`；
 - 透明窗口里 `pointer-events: none` 不等于系统级点击穿透，必须配合主进程 `setIgnoreMouseEvents`。
 
-主题 token 化（CSS 变量）已列入后续计划，新增主题前先确认是否值得直接推动这一步。
+### 7.1 chrome 设计 token（tokens.css）
+
+设置页 / 商店 / Dock 编辑器 / 分区基座 / 灵动岛 / 右键菜单 / 桌宠舞台这些 chrome 窗口的
+颜色**不再写 `rgba(255,255,255,α)` 字面量**，一律引用 `assets/tokens.css` 的语义变量：
+
+| token | 语义 | 典型用法 |
+| --- | --- | --- |
+| `--fg` | 前景（文字/图标），RGB 三元组 | `color: rgb(var(--fg) / 0.85)` |
+| `--glass` | 玻璃填充与描边，RGB 三元组 | `background: rgb(var(--glass) / 0.06)`、`border: 1px solid rgb(var(--glass) / 0.14)` |
+| `--scrim` | 遮罩（黑，任何主题不变） | `background: rgb(var(--scrim) / 0.5)` |
+| `--panel` / `--panel-2` / `--panel-deep` | 悬浮面板底色 | 实底面板、下拉层 |
+| `--accent` / `--accent-deep` / `--accent-bright` / `--accent-light`（+ 两个 `--accent-*-rgb`） | 强调色两档 + 两级亮色 | 按钮、选中态、焦点环 |
+| `--danger` / `--danger-deep` / `--danger-light`（+ rgb 三元组）、`--warn`、`--ok` | 状态色 | 删除按钮、错误提示 |
+| `--violet` / `--purple` | 辅助彩 | 图表、分类点缀 |
+
+**为什么 fg 和 glass 要分开**：白色在暗色玻璃上同时承担「文字」和「玻璃填充」两个语义，
+浅色主题里文字要翻深、玻璃仍是白——`color:` 属性上的白色家族走 `--fg`，其余（background /
+border / box-shadow）走 `--glass`，浅色主题只翻 `--fg` 就成立。
+
+注意三元组必须**空格分隔**（`--fg: 255 255 255`），因为用法是斜杠透明度
+`rgb(var(--fg) / α)`；逗号形式 `rgb(255, 255, 255 / 0.5)` 是非法语法。
+（`--sk-rgb` 走的是旧式 `rgba(var(--sk-rgb), α)`，所以是逗号形式，两套不要混。）
+
+刻意**不**接入 token 的：启动台皮肤包（`themes.css`）、小部件独立配色（`widget.css` 末段，
+`--w-*` 令牌自成体系）——它们是窗口级皮肤，换主题时要整体换色相，不是翻一个前景变量。
+彩色背景（强调色实底 / 渐变）上的白字保留字面 `#fff`，不随 `--fg` 翻转；低透明度彩色
+hover 底（如 `rgb(var(--accent-rgb) / 0.12)` + 白字）目前也保留白字，做浅色主题时要回头统一处理。
+新增样式时优先用 token；确实需要新颜色先看能不能落在现有 token 的语义里，再加进 `tokens.css`。
+
 
 ## 7.5 多语言（i18n）
 

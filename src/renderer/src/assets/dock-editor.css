@@ -3,7 +3,7 @@
 html.dock-edit-page,
 html.dock-edit-page body,
 html.dock-edit-page #root {
-  background: #14161d;
+  background: var(--panel-deep);
   height: 100vh;
   overflow: hidden;
 }
@@ -12,7 +12,7 @@ html.dock-edit-page #root {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #14161d;
+  background: var(--panel-deep);
   color: #e5e7eb;
 }
 
@@ -33,7 +33,7 @@ html.dock-edit-page #root {
 
 .deditor-head-text h1 {
   margin: 0;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 18px;
   font-weight: 650;
   letter-spacing: 0.3px;
@@ -41,7 +41,7 @@ html.dock-edit-page #root {
 
 .deditor-head-text p {
   margin: 5px 0 0;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 12px;
 }
 
@@ -50,8 +50,8 @@ html.dock-edit-page #root {
   height: 30px;
   border: 0;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.7);
+  background: rgb(var(--glass) / 0.06);
+  color: rgb(var(--fg) / 0.7);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -60,7 +60,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-close:hover {
-  background: rgba(239, 68, 68, 0.3);
+  background: rgb(var(--danger-deep-rgb) / 0.3);
   color: #fff;
 }
 
@@ -72,8 +72,8 @@ html.dock-edit-page #root {
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--glass) / 0.035);
+  border: 1px solid rgb(var(--glass) / 0.07);
   border-radius: 16px;
   flex-shrink: 0;
 }
@@ -87,8 +87,8 @@ html.dock-edit-page #root {
   min-height: calc(var(--picon, 36px) + 16px);
   padding: 7px 10px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgb(var(--glass) / 0.05);
+  border: 1px solid rgb(var(--glass) / 0.07);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -116,7 +116,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-stage-empty {
-  color: rgba(255, 255, 255, 0.28);
+  color: rgb(var(--fg) / 0.28);
   font-size: 12px;
   padding: 0 4px;
 }
@@ -126,7 +126,7 @@ html.dock-edit-page #root {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgb(var(--fg) / 0.55);
   font-size: 12px;
 }
 
@@ -139,7 +139,7 @@ html.dock-edit-page #root {
   gap: 20px;
   flex-shrink: 0;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.55);
+  color: rgb(var(--fg) / 0.55);
 }
 
 .deditor-look-group {
@@ -150,35 +150,35 @@ html.dock-edit-page #root {
 
 .deditor-look-label {
   margin-right: 4px;
-  color: rgba(255, 255, 255, 0.42);
+  color: rgb(var(--fg) / 0.42);
 }
 
 .deditor-seg {
   height: 24px;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgb(var(--glass) / 0.08);
+  background: rgb(var(--glass) / 0.04);
+  color: rgb(var(--fg) / 0.6);
   font-size: 11.5px;
   cursor: pointer;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
 }
 
 .deditor-seg:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.85);
+  background: rgb(var(--glass) / 0.1);
+  color: rgb(var(--fg) / 0.85);
 }
 
 .deditor-seg.on {
-  background: rgba(56, 189, 239, 0.18);
-  border-color: rgba(56, 189, 239, 0.55);
+  background: rgb(var(--accent-rgb) / 0.18);
+  border-color: rgb(var(--accent-rgb) / 0.55);
   color: #bfe9fb;
 }
 
 .deditor-look-hint {
   margin-left: auto;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgb(var(--fg) / 0.3);
   font-variant-numeric: tabular-nums;
 }
 
@@ -199,7 +199,7 @@ html.dock-edit-page #root {
   min-height: 0;
   padding: 14px;
   background: #171a23;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgb(var(--glass) / 0.07);
   border-radius: 16px;
 }
 
@@ -213,14 +213,14 @@ html.dock-edit-page #root {
 
 .deditor-card-head h2 {
   margin: 0;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 13px;
   font-weight: 600;
   opacity: 0.92;
 }
 
 .deditor-count {
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--fg) / 0.4);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
@@ -239,9 +239,9 @@ html.dock-edit-page #root {
   height: 28px;
   padding: 0 11px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgb(var(--glass) / 0.14);
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg) / 0.82);
   font-size: 11.5px;
   font-family: inherit;
   cursor: pointer;
@@ -249,8 +249,8 @@ html.dock-edit-page #root {
 }
 
 .deditor-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: rgb(var(--glass) / 0.09);
+  border-color: rgb(var(--glass) / 0.22);
 }
 
 .deditor-btn:disabled {
@@ -271,7 +271,7 @@ html.dock-edit-page #root {
   left: 10px;
   top: 50%;
   transform: translateY(-50%);
-  color: rgba(255, 255, 255, 0.35);
+  color: rgb(var(--fg) / 0.35);
   pointer-events: none;
 }
 
@@ -280,9 +280,9 @@ html.dock-edit-page #root {
   box-sizing: border-box;
   padding: 8px 12px 8px 30px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
+  border: 1px solid rgb(var(--glass) / 0.12);
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg));
   font-size: 12.5px;
   font-family: inherit;
   outline: none;
@@ -290,7 +290,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-search:focus {
-  border-color: rgba(56, 189, 239, 0.55);
+  border-color: rgb(var(--accent-rgb) / 0.55);
 }
 
 .deditor-list {
@@ -303,7 +303,7 @@ html.dock-edit-page #root {
   margin-top: 10px;
   padding-right: 4px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  scrollbar-color: rgb(var(--glass) / 0.16) transparent;
 }
 
 .deditor-list::-webkit-scrollbar {
@@ -311,12 +311,12 @@ html.dock-edit-page #root {
 }
 
 .deditor-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgb(var(--glass) / 0.16);
   border-radius: 4px;
 }
 
 .deditor-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.28);
+  background: rgb(var(--glass) / 0.28);
 }
 
 .deditor-list::-webkit-scrollbar-track {
@@ -332,7 +332,7 @@ html.dock-edit-page #root {
   border-radius: 9px;
   border: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.88);
+  color: rgb(var(--fg) / 0.88);
   font-size: 12.5px;
   font-family: inherit;
   cursor: pointer;
@@ -342,12 +342,12 @@ html.dock-edit-page #root {
 }
 
 .deditor-row:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgb(var(--glass) / 0.06);
 }
 
 .deditor-row.active {
-  background: rgba(14, 165, 233, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(56, 189, 239, 0.22);
+  background: rgb(var(--accent-deep-rgb) / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.22);
 }
 
 .deditor-row.static {
@@ -359,8 +359,8 @@ html.dock-edit-page #root {
 }
 
 .deditor-row.drop-target {
-  box-shadow: inset 0 2px 0 0 #38bdf8;
-  background: rgba(56, 189, 239, 0.08);
+  box-shadow: inset 0 2px 0 0 var(--accent);
+  background: rgb(var(--accent-rgb) / 0.08);
 }
 
 .deditor-row img {
@@ -392,7 +392,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-check {
-  color: #38bdf8;
+  color: var(--accent);
   width: 16px;
   display: inline-flex;
   align-items: center;
@@ -423,7 +423,7 @@ html.dock-edit-page #root {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.48);
+  color: rgb(var(--fg) / 0.48);
   font-size: 12px;
   cursor: pointer;
   display: flex;
@@ -433,8 +433,8 @@ html.dock-edit-page #root {
 }
 
 .deditor-op:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  background: rgb(var(--glass) / 0.1);
+  color: rgb(var(--fg));
 }
 
 .deditor-op:disabled {
@@ -443,12 +443,12 @@ html.dock-edit-page #root {
 }
 
 .deditor-op.danger:hover {
-  background: rgba(239, 68, 68, 0.25);
-  color: #fca5a5;
+  background: rgb(var(--danger-deep-rgb) / 0.25);
+  color: var(--danger-light);
 }
 
 .deditor-empty {
-  color: rgba(255, 255, 255, 0.36);
+  color: rgb(var(--fg) / 0.36);
   font-size: 12.5px;
   text-align: center;
   padding: 30px 0;
@@ -457,7 +457,7 @@ html.dock-edit-page #root {
 .deditor-note {
   flex-shrink: 0;
   margin-top: 10px;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgb(var(--fg) / 0.3);
   font-size: 10.5px;
   line-height: 1.6;
 }
@@ -465,8 +465,8 @@ html.dock-edit-page #root {
 /* ---- 改名 / 换图标编辑面板 ---- */
 
 .deditor-edit-panel {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgb(var(--glass) / 0.05);
+  border: 1px solid rgb(var(--glass) / 0.09);
   border-radius: 10px;
   padding: 10px 12px;
   margin: 4px 4px 8px;
@@ -488,11 +488,11 @@ html.dock-edit-page #root {
 .deditor-name-input {
   flex: 1;
   min-width: 0;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--glass) / 0.06);
+  border: 1px solid rgb(var(--glass) / 0.12);
   border-radius: 8px;
   padding: 7px 10px;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 12.5px;
   font-family: inherit;
   outline: none;
@@ -500,7 +500,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-name-input:focus {
-  border-color: rgba(56, 189, 239, 0.6);
+  border-color: rgb(var(--accent-rgb) / 0.6);
 }
 
 .deditor-edit-ops {
@@ -512,9 +512,9 @@ html.dock-edit-page #root {
 }
 
 .deditor-mini {
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(var(--glass) / 0.14);
   background: transparent;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgb(var(--fg) / 0.78);
   font-size: 11.5px;
   padding: 5px 10px;
   border-radius: 7px;
@@ -524,8 +524,8 @@ html.dock-edit-page #root {
 }
 
 .deditor-mini:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.26);
+  background: rgb(var(--glass) / 0.08);
+  border-color: rgb(var(--glass) / 0.26);
 }
 
 .deditor-mini:disabled {
@@ -534,24 +534,24 @@ html.dock-edit-page #root {
 }
 
 .deditor-mini.primary {
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  background: linear-gradient(135deg, var(--accent-deep), var(--violet));
   border-color: transparent;
   color: #fff;
 }
 
 .deditor-mini.primary:hover:not(:disabled) {
   filter: brightness(1.12);
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  background: linear-gradient(135deg, var(--accent-deep), var(--violet));
 }
 
 .deditor-mini.danger {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.3);
+  color: var(--danger);
+  border-color: rgb(var(--danger-rgb) / 0.3);
 }
 
 .deditor-mini.danger:hover:not(:disabled) {
-  background: rgba(248, 113, 113, 0.12);
-  border-color: rgba(248, 113, 113, 0.5);
+  background: rgb(var(--danger-rgb) / 0.12);
+  border-color: rgb(var(--danger-rgb) / 0.5);
 }
 
 .deditor-edit-gap {
@@ -561,8 +561,8 @@ html.dock-edit-page #root {
 /* ---- 添加网页表单 ---- */
 
 .deditor-webform {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgb(var(--glass) / 0.04);
+  border: 1px solid rgb(var(--glass) / 0.08);
   border-radius: 10px;
   padding: 10px 12px;
   margin-top: 10px;
@@ -572,11 +572,11 @@ html.dock-edit-page #root {
 .deditor-input {
   width: 100%;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(var(--glass) / 0.06);
+  border: 1px solid rgb(var(--glass) / 0.12);
   border-radius: 8px;
   padding: 7px 10px;
-  color: #fff;
+  color: rgb(var(--fg));
   font-size: 12.5px;
   font-family: inherit;
   outline: none;
@@ -588,7 +588,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-input:focus {
-  border-color: rgba(56, 189, 239, 0.6);
+  border-color: rgb(var(--accent-rgb) / 0.6);
 }
 
 .deditor-webform-ops {
@@ -598,7 +598,7 @@ html.dock-edit-page #root {
 }
 
 .deditor-webform-err {
-  color: #f87171;
+  color: var(--danger);
   font-size: 11.5px;
   margin-top: 8px;
 }
