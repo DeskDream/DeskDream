@@ -969,10 +969,14 @@ function PetMain(): React.JSX.Element {
   // Live2D 模型 motion3.json 的 Sound 字段（模型包自带语音）由 pixi-live2d-display
   // 在播动作时自动播放；SoundManager 是模块级静态单例，改它的 volume 即全局生效。
   // 设置页滑条写入 dd-pet-volume（0-100，0 = 静音），未设置时默认 70%。
+  // 注意：cubism4 模块在求值时检查 window.Live2DCubismCore，必须先等 Core 注入
+  // 完成（与 Live2D 舞台共用同一 pending Promise），否则模块级抛错且失败被缓存，
+  // 会连累正式的模型加载。
   useEffect(() => {
     let dead = false
     const apply = async (): Promise<void> => {
       try {
+        await ensureLive2DCore()
         const mod = (await import('pixi-live2d-display/cubism4')) as unknown as {
           SoundManager: { volume: number }
         }
