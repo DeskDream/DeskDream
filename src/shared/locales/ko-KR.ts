@@ -618,6 +618,10 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'pet.groove.desc': '시스템에서 음악이 재생되면 비트에 맞춰 흔들립니다',
   'pet.aware.name': '데스크톱 인지',
   'pet.aware.desc': '앞에 있는 앱, 시간, 오래 앉아 있음을 감지해 반응합니다. 코딩 중에는 조용히',
+  'pet.settings.voice': '소리',
+  'pet.volume.name': '모션 보이스 볼륨',
+  'pet.volume.desc': '모델 팩에 포함된 보이스(모션 파일의 Sound 필드) 볼륨. 0이면 음소거',
+  'pet.volume.mute': '음소거',
   'pet.life.name': '자유 활동',
   'pet.life.desc': '가만히 두면 데스크톱을 거닐거나 기지개를 켜고 졸기도 합니다',
   'pet.settings.behavior': '행동',
@@ -692,6 +696,7 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'hk.setFailed': '설정에 실패했습니다',
   'hk.inactive': '적용 안 됨',
 
+  'about.log.1117': '이번 업데이트: 펫이 모델 팩에 포함된 보이스를 지원 — 가져온 Live2D 모델의 모션에 음성(Sound 필드)이 있으면 모션 재생 시 자동으로 재생됩니다(MMD 모델+모션+wav 세트도 동일). 컨트롤 센터에 소리 페이지를 추가해 볼륨 조절과 음소거가 가능합니다.',
   'about.log.1116': '이번 업데이트: 런처 → Dock 동기화 수정 — 동기화 시 Dock가 런처의 모든 항목으로 즉시 채워지고, 런처에 추가한 앱/웹사이트도 Dock에 자동으로 나타납니다. 검색 위젯에 Sogou/Zhihu/Bilibili/Douyin/GitHub 5개 플랫폼 추가. 호버 오브 개편 — 정적 썸네일 대신 글래스 구슬 안에 미니 라이브 모델 표시. 전역 단축키「펫 표시/숨기기」추가(기본값 Ctrl+Alt+P, 단축키 페이지에서 변경 가능).',
   'about.log.1115': '이번 업데이트: 정적 배경화면(및 가져온 이미지·동영상 배경화면)이 전환 후 검은 화면으로 보이던 문제 수정 — 보안상 배경화면 창에는 preload를 붙이지 않는데, 배경화면 페이지가 시작 시 window.api를 호출해 오류로 렌더링이 중단되던 것. preload 없는 창도 정상 동작하도록 바꿔 정적 배경화면이 다시 표시됩니다.',
   'about.log.1114': '이번 업데이트: 스마트 검색 드롭다운 메뉴와 추천 패널을 클릭할 수 없던 문제 수정 — 팝업이 카드 영역을 벗어나면 보드가 클릭 통과로 끊기므로, 열려 있는 동안 해당 영역을 인터랙티브 핫존으로 보고.',

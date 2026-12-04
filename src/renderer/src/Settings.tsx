@@ -423,6 +423,13 @@ export default function Settings(): React.JSX.Element {
     return v === null ? false : v !== '0'
   })
   const [petAware, setPetAware] = useState(() => localStorage.getItem('dd-pet-aware') !== '0')
+  /** 桌宠动作配音音量（模型包 motion3.json 自带语音）；未设置时默认 70，0 = 静音 */
+  const [petVolume, setPetVolume] = useState(() => {
+    const raw = localStorage.getItem('dd-pet-volume')
+    if (raw === null) return 70
+    const v = Number(raw)
+    return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 70
+  })
   const [dockSync, setDockSync] = useState<boolean>(loadDockSync)
   const [dockCount, setDockCount] = useState(0)
   const [islandVisible, setIslandVisible] = useState(true)
@@ -669,6 +676,12 @@ export default function Settings(): React.JSX.Element {
     const next = !value
     set(next)
     saveConfig(key, next ? '1' : '0')
+  }
+
+  /** 拖动音量滑条：桌宠窗口监听 storage 即时生效 */
+  const changePetVolume = (v: number): void => {
+    setPetVolume(v)
+    saveConfig('dd-pet-volume', String(v))
   }
 
   const changePetMode = (m: PetMode): void => {
@@ -1322,6 +1335,24 @@ export default function Settings(): React.JSX.Element {
                   />
                 </Row>
               </Section>
+              <Section title={t('pet.settings.voice')}>
+                <Row name={t('pet.volume.name')} desc={t('pet.volume.desc')}>
+                  <label className="settings-custom-row">
+                    <input
+                      type="range"
+                      className="settings-custom-alpha"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={petVolume}
+                      onChange={(e) => changePetVolume(Number(e.target.value))}
+                    />
+                    <span className="settings-custom-hex">
+                      {petVolume === 0 ? t('pet.volume.mute') : `${petVolume}%`}
+                    </span>
+                  </label>
+                </Row>
+              </Section>
             </>
           )}
 
@@ -1567,6 +1598,10 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.7</span>
+                    <span className="about-log-text">{t('about.log.1117')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.6</span>
                     <span className="about-log-text">{t('about.log.1116')}</span>

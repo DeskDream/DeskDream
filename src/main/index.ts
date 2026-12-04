@@ -857,6 +857,11 @@ if (process.env.DD_DEBUG_PORT) {
 // 壁纸类应用的标准解法：直接关掉这条特性（帧率上限仍由 setFrameRate 控制）。
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 
+// 桌宠动作配音：motion3.json 的 Sound 字段由 pixi-live2d-display 用 <audio> 自动播放。
+// Chromium 默认自动播放策略会在无用户手势时拒播（闲聊动作在启动后随时可能触发），
+// 桌宠本质是常驻媒体应用，直接放开自动播放限制。
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
 app.whenReady().then(async () => {
   if (shouldQuit) return
   // 开发模式下清掉 HTTP 缓存，避免窗口加载到上一次构建的旧 renderer 代码

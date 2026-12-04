@@ -17,6 +17,7 @@ const CONFIG_KEYS = [
   'dd-pet-walk',
   'dd-pet-fur',
   'dd-pet-custom',
+  'dd-pet-volume',
   'dd-theme',
   'dd-theme-color',
   'dd-theme-alpha',

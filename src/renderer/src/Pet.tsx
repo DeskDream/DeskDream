@@ -965,6 +965,34 @@ function PetMain(): React.JSX.Element {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
+  /* ---------- 动作配音音量 ---------- */
+  // Live2D 模型 motion3.json 的 Sound 字段（模型包自带语音）由 pixi-live2d-display
+  // 在播动作时自动播放；SoundManager 是模块级静态单例，改它的 volume 即全局生效。
+  // 设置页滑条写入 dd-pet-volume（0-100，0 = 静音），未设置时默认 70%。
+  useEffect(() => {
+    let dead = false
+    const apply = async (): Promise<void> => {
+      try {
+        const mod = (await import('pixi-live2d-display/cubism4')) as unknown as {
+          SoundManager: { volume: number }
+        }
+        const v = Number(localStorage.getItem('dd-pet-volume'))
+        if (!dead) mod.SoundManager.volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : 0.7
+      } catch {
+        /* Live2D 引擎不可用时没有配音，忽略 */
+      }
+    }
+    void apply()
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key === 'dd-pet-volume') void apply()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => {
+      dead = true
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+
   // 桌面感知：前台应用 + 系统空闲，20s 一次（主进程侧只是一次 Win32 查询）
   useEffect(() => {
     if (!awareOn) {
