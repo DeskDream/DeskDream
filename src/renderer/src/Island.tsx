@@ -614,19 +614,25 @@ export default function Island(): React.JSX.Element {
       // 触发带：顶部中央 280×20（窗口内坐标，居中）
       const zoneHit = pos.y < 20 && Math.abs(pos.x - 210) < 140
       zoneRef.current = zoneHit
-      const el = document.elementFromPoint(pos.x, pos.y) as HTMLElement | null
+      // 光标是否还在岛窗口内：主进程轮询会送出窗口外坐标（负值/超界）。
+      // 卡片展开期间，窗口内的留白/间隙不算「离开」——否则单帧未命中就会
+      // 收起卡片 + 穿透窗口，之后的点击全部落到桌面（删通知/媒体按钮失效）
+      const inWindow = pos.x >= 0 && pos.y >= 0 && pos.x < window.innerWidth && pos.y < window.innerHeight
+      const el = inWindow ? (document.elementFromPoint(pos.x, pos.y) as HTMLElement | null) : null
       const isoHit = !!el?.closest('[data-iso]')
-      if (zoneHit || isoHit) {
+      // 悬停范围：命中交互内容，或卡片已展开时光标仍在窗口内
+      const hoverZone = isoHit || (inWindow && expandedRef.current)
+      if (zoneHit || hoverZone) {
         outSince = 0
         setShownSafe(true)
         setFadedSafe(false)
       }
-      const wantInteractive = shownRef.current && isoHit
+      const wantInteractive = shownRef.current && hoverZone
       if (wantInteractive !== !ignoreRef.current) {
         ignoreRef.current = !wantInteractive
         window.api.setIslandIgnoreMouse(!wantInteractive)
       }
-      if (isoHit) {
+      if (hoverZone) {
         setExpandedSafe(true)
       } else {
         setExpandedSafe(false)

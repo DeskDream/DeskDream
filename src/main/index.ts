@@ -852,6 +852,13 @@ if (process.env.DD_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-allow-origins', '*')
 }
 
+// DD_NO_GPU=1 时禁用硬件加速（软件渲染）：远程/受限会话拿不到 GPU 时 GPU 进程会反复
+// exit_code=5 崩溃并 FATAL 退出，此时用它本地启动排查界面
+if (process.env.DD_NO_GPU) {
+  app.commandLine.appendSwitch('disable-gpu')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+}
+
 // 动态壁纸挂在 WorkerW 之下、z 序全屏最底，Chromium 的原生遮挡检测会把它当成
 // 「被完全遮挡」而把渲染帧率节流到停摆——表现为壁纸开起来过一会儿就不动了。
 // 壁纸类应用的标准解法：直接关掉这条特性（帧率上限仍由 setFrameRate 控制）。

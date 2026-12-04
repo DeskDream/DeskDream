@@ -5,8 +5,8 @@ import { cleanText } from '../shared/text'
  *
  * 形态：主屏顶部居中一块固定尺寸透明窗口（420×300），胶囊贴在顶部，展开卡片向下弹出；
  * 平时整窗鼠标穿透（forward 模式），光标悬停胶囊/卡片时由渲染端解除穿透。
- * 不抢焦点（focusable:false + showInactive）；只在桌面显示（进入应用/全屏整窗隐藏防误触，
- * 回桌面恢复；可「固定显示」常驻不隐藏）。
+ * 不抢焦点（focusable:false + showInactive）；前台全屏应用自动让位（隐藏，退出恢复）；
+ * 可「固定显示」常驻不隐藏（Alt+I / 设置页开关）。
  *
  * 能力：
  *  - 收起态：时间 + CPU/内存微缩信息
@@ -359,9 +359,10 @@ function pollFullscreen(): void {
     // 全屏检测跟随胶囊所在屏，多屏时只看那块屏的前台窗口
     const { width, height } = islandDisplay().bounds
     const fs = isForegroundFullscreen(width, height)
-    // 固定显示 → 永不让位；否则全屏应用 / 离开桌面都整窗隐藏（灵动岛只在桌面出现，
-    // 与桌面分区 / 小部件同一出场逻辑）
-    const wantHide = !islandPinned() && !fsOverride && !summonKeep && (fs || !desktop)
+    // 固定显示 → 永不让位；否则只在全屏应用时整窗隐藏让位。
+    // 注意不能按「是否在桌面」收：用户常有常驻前台的小工具（如桌宠/助手类窗口），
+    // 按前台应用收会让灵动岛几乎永远不可见（「自己隐藏看不到」）
+    const wantHide = !islandPinned() && !fsOverride && !summonKeep && fs
     if (wantHide && islandWindow.isVisible()) {
       hiddenByFullscreen = true
       islandWindow.hide()
