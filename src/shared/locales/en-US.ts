@@ -687,6 +687,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'hk.setFailed': 'Could not save',
   'hk.inactive': 'Inactive',
 
+  'about.log.1115': 'This release: fixed static wallpapers (and imported image/video wallpapers) showing a black screen — the wallpaper window intentionally ships without a preload for security, and the wallpaper page crashed at startup calling window.api; it now tolerates preload-less windows and static wallpapers render again.',
   'about.log.1114': 'This release: fixed the smart search dropdown menu and suggestion panel being unclickable — popups extend past the card rect and the board got cut off by click-through; while a popup is open its area is now reported as an interactive hotzone.',
   'about.log.1113': 'This release: fixed fence resizing — dragging a handle past the edge no longer gets cut off by click-through (root cause), and resize cursors are restored; fixed the launcher sync toggle doing nothing — when the pin list is empty it is now seeded from launcher items, and Dock reordering syncs to the launcher instantly.',
   'about.log.1112': 'This release: the launcher now follows the Dock pin order when synced; fence resize handles are now visible on all edges and corners with larger hit zones; dynamic wallpapers move noticeably more (faster drift, sweeps, twinkle and meteors); the Store "added" badge is now a clean circular check; context menus share one unified layout.',

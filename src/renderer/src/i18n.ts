@@ -48,8 +48,10 @@ export function initI18n(): void {
     saveConfig(LOCALE_KEY, current)
   }
   document.documentElement.lang = current
-  // 其它窗口（或托盘菜单）切换语言时同步过来
-  window.api.onLocaleChanged((l) => {
+  // 其它窗口（或托盘菜单）切换语言时同步过来。
+  // 壁纸窗口不挂 preload（web 壁纸是第三方页面，不能拿到 window.api），
+  // 这里必须容忍 window.api 缺失，否则壁纸页 boot 直接抛错黑屏。
+  window.api?.onLocaleChanged((l) => {
     const next = normalizeLocale(l)
     if (next === current) return
     current = next
@@ -71,7 +73,7 @@ export function setLocale(l: Locale): void {
   saveConfig(LOCALE_KEY, next)
   document.documentElement.lang = next
   emit()
-  window.api.setLocale(next)
+  window.api?.setLocale(next)
 }
 
 /** 模块级翻译，用于常量表与非组件上下文（不触发重渲染） */
