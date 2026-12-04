@@ -980,7 +980,9 @@ function PetMain(): React.JSX.Element {
         const mod = (await import('pixi-live2d-display/cubism4')) as unknown as {
           SoundManager: { volume: number }
         }
-        const v = Number(localStorage.getItem('dd-pet-volume'))
+        // 注意 Number(null) === 0：必须先判 null 再转数字，否则未设置过音量的用户默认静音
+        const raw = localStorage.getItem('dd-pet-volume')
+        const v = raw === null ? NaN : Number(raw)
         if (!dead) mod.SoundManager.volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : 0.7
       } catch {
         /* Live2D 引擎不可用时没有配音，忽略 */

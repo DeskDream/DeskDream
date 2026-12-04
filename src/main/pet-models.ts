@@ -336,14 +336,42 @@ export function handlePetModelProtocol(): void {
       if (!file) return new Response('not found', { status: 404 })
       const st = await stat(file)
       if (!st.isFile()) return new Response('not found', { status: 404 })
-      const buf = await readFile(file)
       const ext = file.slice(file.lastIndexOf('.')).toLowerCase()
       const type = MIME[ext] ?? 'application/octet-stream'
+      const buf = await readFile(file)
+      // 媒体元素（audio/video，如模型包自带的动作配音）用 Range 请求做流式加载：
+      // 不返回 206 分段的话 Chromium 判定源不支持（MEDIA_ERR_SRC_NOT_SUPPORTED），
+      // fetch 能拿到文件但 <audio> 死活放不出来。
+      const m = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') ?? '')
+      if (m) {
+        const total = buf.length
+        const start = m[1] ? Number(m[1]) : 0
+        const end = m[2] ? Math.min(Number(m[2]), total - 1) : total - 1
+        if (start >= total || start > end) {
+          return new Response(null, {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${total}` }
+          })
+        }
+        const chunk = buf.subarray(start, end + 1)
+        return new Response(new Uint8Array(chunk), {
+          status: 206,
+          headers: {
+            'Content-Type': type,
+            'Content-Length': String(chunk.length),
+            'Content-Range': `bytes ${start}-${end}/${total}`,
+            'Accept-Ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-cache'
+          }
+        })
+      }
       return new Response(new Uint8Array(buf), {
         status: 200,
         headers: {
           'Content-Type': type,
           'Content-Length': String(buf.length),
+          'Accept-Ranges': 'bytes',
           'Access-Control-Allow-Origin': '*',
           'Cache-Control': 'no-cache'
         }
