@@ -324,7 +324,10 @@ export const petModelScheme = {
     secure: true,
     supportFetchAPI: true,
     corsEnabled: true,
-    stream: true
+    stream: true,
+    // 音频等媒体元素加载会过 CSP/URL 安全检查：bypassCSP + stream 让
+    // 模型包自带语音（motion3.json 的 Sound 字段）能被 <audio> 直接加载
+    bypassCSP: true
   }
 }
 
