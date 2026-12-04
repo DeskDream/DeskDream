@@ -20,7 +20,7 @@ import {
   getIslandVisible,
   getIslandWindow,
   onIslandMood,
-  toggleIslandLocked,
+  toggleIslandPinned,
   toggleIslandSummon
 } from './island'
 import { initHotkeys, hotkeyAccel } from './hotkeys'
@@ -953,7 +953,7 @@ app.whenReady().then(async () => {
   initHotkeys({
     launcher: toggleLauncher,
     'island-summon': toggleIslandSummon,
-    'island-lock': toggleIslandLocked,
+    'island-pin': toggleIslandPinned,
     // 跟随模式容易「关掉后找不到入口」：一键在立绘 / 跟随之间来回切
     'pet-follow': () => setPetModeInternal(petMode === 'follow' ? 'desktop' : 'follow'),
     // 桌宠显隐：右键隐藏后（或被挡住找不到时）一键找回/收起

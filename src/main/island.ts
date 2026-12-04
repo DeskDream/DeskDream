@@ -5,7 +5,8 @@ import { cleanText } from '../shared/text'
  *
  * 形态：主屏顶部居中一块固定尺寸透明窗口（420×300），胶囊贴在顶部，展开卡片向下弹出；
  * 平时整窗鼠标穿透（forward 模式），光标悬停胶囊/卡片时由渲染端解除穿透。
- * 不抢焦点（focusable:false + showInactive），前台全屏应用自动让位（隐藏，退出恢复）。
+ * 不抢焦点（focusable:false + showInactive）；只在桌面显示（进入应用/全屏整窗隐藏防误触，
+ * 回桌面恢复；可「固定显示」常驻不隐藏）。
  *
  * 能力：
  *  - 收起态：时间 + CPU/内存微缩信息
@@ -105,7 +106,7 @@ const ISLAND_HEIGHT = 380
 let islandWindow: BrowserWindow | null = null
 let islandVisible = true
 let hiddenByFullscreen = false
-/** 热键在应用全屏时唤出：临时压过全屏让位，全屏结束后自动清除 */
+/** 热键在应用/全屏里唤出：临时压过「只在桌面显示」的自动隐藏，回过一次桌面后清除 */
 let fsOverride = false
 /** 顶部边缘悬停唤出计时（仅手动隐藏时生效） */
 let dwellSince = 0
@@ -191,6 +192,7 @@ export function setIslandVisible(show: boolean): void {
   } else {
     fsOverride = false
     dwellSince = 0
+    summonKeep = false
     if (islandWindow && !islandWindow.isDestroyed()) islandWindow.hide()
   }
 }
@@ -273,31 +275,36 @@ function applyIslandIgnore(ignore: boolean): void {
       console.log('[island] ignore-mouse ->', ignore)
     }
     islandIgnoreApplied = ignore
+    // 广播真实状态：渲染端 ignoreRef 只在页面加载时对账过一次，hide/show 循环里
+    // showIsland 会强制穿透，渲染端若不同步就会以为「已可交互」不再发解除请求，
+    // 岛从此永远点不动（推送删不掉、媒体按钮无效）
+    broadcast(IPC.islandIgnoreSync, ignore)
   } catch (err) {
     console.error('[island] apply ignore failed:', err)
   }
 }
 
-// ===== 锁定模式（Alt+I 全局快捷键切换）=====
-// 锁定后整窗永久穿透（悬停不展开、不挡点击），但推送通知仍然上岛可见
+// ===== 固定显示（Alt+I 全局快捷键切换，设置页灵动岛页也有开关）=====
+// 固定后胶囊常驻显示：离开桌面 / 进入全屏应用都不自动隐藏，杜绝「找不到」
 
-let islandLocked = false
+const PIN_KEY = 'dd-island-pinned'
 
-function setIslandLocked(v: boolean): void {
-  islandLocked = v
-  broadcast(IPC.islandLocked, v)
-  if (islandWindow && !islandWindow.isDestroyed()) {
-    applyIslandIgnore(true)
-  }
+function islandPinned(): boolean {
+  return (configAll()[PIN_KEY] ?? '0') === '1'
 }
 
-export function getIslandLocked(): boolean {
-  return islandLocked
+function setIslandPinned(v: boolean): void {
+  configSet(PIN_KEY, v ? '1' : '0')
+  broadcast(IPC.islandPinned, v)
 }
 
-export function toggleIslandLocked(): boolean {
-  setIslandLocked(!islandLocked)
-  return islandLocked
+export function getIslandPinned(): boolean {
+  return islandPinned()
+}
+
+export function toggleIslandPinned(): boolean {
+  setIslandPinned(!islandPinned())
+  return islandPinned()
 }
 
 // ===== 桌宠联动：推送上岛 / 剪贴板更新时通知桌宠做反应 =====
@@ -330,28 +337,37 @@ function watchClipboard(): void {
 
 /** 前台是否为桌面（无前台窗口或系统壳窗口）：此时渲染端保持胶囊常显，不做悬停才出现 */
 let desktopForeground = false
+/** 热键在应用里手动唤出后保持显示，直到前台回到一次桌面再恢复自动隐藏 */
+let summonKeep = false
 
 function pollFullscreen(): void {
   try {
     if (!islandWindow || islandWindow.isDestroyed()) return
-    // 全屏检测跟随胶囊所在屏，多屏时只看那块屏的前台窗口
-    const { width, height } = islandDisplay().bounds
-    const fs = isForegroundFullscreen(width, height)
-    if (!fs) fsOverride = false
-    if (fs && islandWindow.isVisible() && !fsOverride) {
-      hiddenByFullscreen = true
-      islandWindow.hide()
-    } else if (!fs && hiddenByFullscreen) {
-      hiddenByFullscreen = false
-      if (islandVisible) showIsland()
-    }
+    // 桌面前台判定：无前台窗口 / 系统壳 / 本进程自己的桌面类窗口都算"在桌面"
     const hwnd = Number(GetForegroundWindow())
     let desktop = !hwnd || !IsWindowVisibleW(hwnd)
     if (!desktop) {
-      // 桌面壳窗口 + 本进程自己的桌面类窗口（分区/小部件/胶囊等）都算"在桌面"
       const pidBuf = Buffer.alloc(4)
       GetWindowThreadProcessIdW(hwnd, pidBuf)
       desktop = SHELL_CLASSES.has(windowClass(hwnd)) || pidBuf.readUInt32LE(0) === process.pid
+    }
+    // 回过一次桌面后，手动唤出的例外失效，恢复正常自动隐藏
+    if (desktop) {
+      fsOverride = false
+      summonKeep = false
+    }
+    // 全屏检测跟随胶囊所在屏，多屏时只看那块屏的前台窗口
+    const { width, height } = islandDisplay().bounds
+    const fs = isForegroundFullscreen(width, height)
+    // 固定显示 → 永不让位；否则全屏应用 / 离开桌面都整窗隐藏（灵动岛只在桌面出现，
+    // 与桌面分区 / 小部件同一出场逻辑）
+    const wantHide = !islandPinned() && !fsOverride && !summonKeep && (fs || !desktop)
+    if (wantHide && islandWindow.isVisible()) {
+      hiddenByFullscreen = true
+      islandWindow.hide()
+    } else if (!wantHide && hiddenByFullscreen) {
+      hiddenByFullscreen = false
+      if (islandVisible) showIsland()
     }
     if (desktop !== desktopForeground) {
       desktopForeground = desktop
@@ -1198,6 +1214,7 @@ export function toggleIslandSummon(): void {
   }
   if (hiddenByFullscreen) {
     fsOverride = true
+    summonKeep = true
     hiddenByFullscreen = false
   }
   setIslandVisible(true)
@@ -1226,10 +1243,9 @@ export function initIsland(): void {
     pushIslandNotification(`${app} · ${title}`, body, 8, source, { key })
   })
 
-  // 渲染端根据光标命中切换穿透（锁定时强制保持穿透）
+  // 渲染端根据光标命中切换穿透
   ipcMain.on(IPC.islandIgnoreMouse, (_e, ignore: boolean) => {
     if (process.env.DD_CURSOR_DEBUG) console.log('[cursor] island want', !!ignore, Date.now())
-    if (islandLocked) return
     if (islandIgnoreApplied !== !!ignore) applyIslandIgnore(!!ignore)
   })
   // 渲染端重载后对账：拿主进程实际应用的穿透状态初始化本地镜像
@@ -1270,11 +1286,11 @@ export function initIsland(): void {
     setIslandVisible(!!show)
     return getIslandVisible()
   })
-  // 锁定状态查询（切换入口在控制中心灵动岛页 / Alt+I 快捷键）
-  ipcMain.handle(IPC.islandGetLocked, () => getIslandLocked())
-  ipcMain.handle(IPC.islandSetLocked, (_e, v: boolean) => {
-    setIslandLocked(!!v)
-    return islandLocked
+  // 固定显示 / 只在桌面显示（切换入口在控制中心灵动岛页 / Alt+I 快捷键）
+  ipcMain.handle(IPC.islandGetPinned, () => getIslandPinned())
+  ipcMain.handle(IPC.islandSetPinned, (_e, v: boolean) => {
+    setIslandPinned(!!v)
+    return getIslandPinned()
   })
   // 多屏跟随：默认跟随光标所在屏，关闭后固定在主屏
   ipcMain.handle(IPC.islandGetFollow, () => followCursor())

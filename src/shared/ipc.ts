@@ -76,7 +76,7 @@ export const IPC = {
   islandDesktopFg: 'island:desktop-fg',
   islandGetDesktopFg: 'island:get-desktop-fg',
   islandGetFollow: 'island:get-follow',
-  islandGetLocked: 'island:get-locked',
+  islandGetPinned: 'island:get-pinned',
   /** 查询主进程当前实际应用的穿透状态（渲染端重载后对账用） */
   islandGetIgnore: 'island:get-ignore',
   islandGetMedia: 'island:get-media',
@@ -85,7 +85,9 @@ export const IPC = {
   islandLyricsRefresh: 'island:lyrics-refresh',
   islandGetVisible: 'island:get-visible',
   islandIgnoreMouse: 'island:ignore-mouse',
-  islandLocked: 'island:locked',
+  /** 主进程穿透状态变化广播：渲染端同步 ignoreRef，防止 hide/show 循环后镜像脱钩 */
+  islandIgnoreSync: 'island:ignore-sync',
+  islandPinned: 'island:pinned',
   islandLyrics: 'island:lyrics',
   islandMedia: 'island:media',
   islandMediaAction: 'island:media-action',
@@ -95,7 +97,7 @@ export const IPC = {
   islandPushDismiss: 'island:push-dismiss',
   islandPushRemove: 'island:push-remove',
   islandSetFollow: 'island:set-follow',
-  islandSetLocked: 'island:set-locked',
+  islandSetPinned: 'island:set-pinned',
   islandSetVisible: 'island:set-visible',
   // launcher
   launcherExternalAdd: 'launcher:external-add',

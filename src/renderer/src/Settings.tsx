@@ -433,7 +433,7 @@ export default function Settings(): React.JSX.Element {
   const [dockSync, setDockSync] = useState<boolean>(loadDockSync)
   const [dockCount, setDockCount] = useState(0)
   const [islandVisible, setIslandVisible] = useState(true)
-  const [islandLocked, setIslandLocked] = useState(false)
+  const [islandPinned, setIslandPinned] = useState(false)
   const [sysNotify, setSysNotify] = useState<boolean>(() => localStorage.getItem(SYS_NOTIFY_KEY) !== '0')
   const [islandFollow, setIslandFollow] = useState<boolean>(() => localStorage.getItem('dd-island-follow') !== '0')
   const [islandLyrics, setIslandLyrics] = useState<boolean>(() => localStorage.getItem('dd-island-lyrics') !== '0')
@@ -546,7 +546,7 @@ export default function Settings(): React.JSX.Element {
     window.api.getAutoStart().then(setAutoStart).catch(() => {})
     window.api.getStartupMode().then(setStartupMode).catch(() => {})
     window.api.islandGetVisible().then(setIslandVisible).catch(() => {})
-    window.api.islandGetLocked().then(setIslandLocked).catch(() => {})
+    window.api.islandGetPinned().then(setIslandPinned).catch(() => {})
     window.api.hotkeyGet().then(setHotkeys).catch(() => {})
     window.api.islandGetFollow().then(setIslandFollow).catch(() => {})
     window.api.getLauncherEnabled().then(setLauncherEnabled).catch(() => {})
@@ -696,10 +696,10 @@ export default function Settings(): React.JSX.Element {
     void window.api.islandSetVisible(next).catch(() => {})
   }
 
-  const toggleIslandLock = (): void => {
-    const next = !islandLocked
-    setIslandLocked(next)
-    void window.api.islandSetLocked(next).catch(() => {})
+  const toggleIslandPin = (): void => {
+    const next = !islandPinned
+    setIslandPinned(next)
+    void window.api.islandSetPinned(next).catch(() => {})
   }
 
   const toggleSysNotify = (): void => {
@@ -883,7 +883,7 @@ export default function Settings(): React.JSX.Element {
     {
       id: 'island',
       name: t('ov.island'),
-      desc: islandVisible ? (islandLocked ? t('ov.island.on.locked') : t('ov.island.on')) : t('ov.island.off'),
+      desc: islandVisible ? (islandPinned ? t('ov.island.on.pin') : t('ov.island.on')) : t('ov.island.off'),
       target: 'island',
       toggle: { on: islandVisible, onChange: toggleIsland }
     },
@@ -1372,8 +1372,8 @@ export default function Settings(): React.JSX.Element {
                 <Row name={t('island.show.name')} desc={t('island.show.desc')}>
                   <Toggle on={islandVisible} onChange={toggleIsland} />
                 </Row>
-                <Row name={t('island.lock.name')} desc={t('island.lock.desc')}>
-                  <Toggle on={islandLocked} onChange={toggleIslandLock} />
+                <Row name={t('island.pin.name')} desc={t('island.pin.desc')}>
+                  <Toggle on={islandPinned} onChange={toggleIslandPin} />
                 </Row>
                 <Row name={t('island.sysnotify.name')} desc={t('island.sysnotify.desc')}>
                   <Toggle on={sysNotify} onChange={toggleSysNotify} />
@@ -1610,6 +1610,22 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.15</span>
+                    <span className="about-log-text">{t('about.log.1125')}</span>
+                  </li>
+                  <li>
+                    <span className="about-log-ver">1.1.14</span>
+                    <span className="about-log-text">{t('about.log.1124')}</span>
+                  </li>
+                  <li>
+                    <span className="about-log-ver">1.1.13</span>
+                    <span className="about-log-text">{t('about.log.1123')}</span>
+                  </li>
+                  <li>
+                    <span className="about-log-ver">1.1.12</span>
+                    <span className="about-log-text">{t('about.log.1122')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.11</span>
                     <span className="about-log-text">{t('about.log.1121')}</span>

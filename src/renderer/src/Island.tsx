@@ -162,9 +162,9 @@ function Equalizer({ live }: { live: boolean }): React.JSX.Element {
 const WX_LOC_KEY = 'dd-weather-loc'
 const WX_DATA_KEY = 'dd-weather-data'
 
-/** 从封面提取主色调（跳过近白/近黑的像素），返回 "r, g, b" 供 rgba 拼接 */
-function useArtAccent(art: string | undefined): string | null {
-  const [accent, setAccent] = useState<string | null>(null)
+/** 从封面提取主色调（跳过近白/近黑的像素）。raw 供描边/阴影/进度条，text 提亮到可读亮度供歌词文字 */
+function useArtAccent(art: string | undefined): { raw: string; text: string } | null {
+  const [accent, setAccent] = useState<{ raw: string; text: string } | null>(null)
   useEffect(() => {
     if (!art) {
       setAccent(null)
@@ -181,9 +181,9 @@ function useArtAccent(art: string | undefined): string | null {
         if (!ctx) return
         ctx.drawImage(img, 0, 0, 20, 20)
         const d = ctx.getImageData(0, 0, 20, 20).data
-        let r = 0
-        let g = 0
-        let b = 0
+        let rSum = 0
+        let gSum = 0
+        let bSum = 0
         let n = 0
         for (let i = 0; i < d.length; i += 4) {
           if (d[i + 3] < 128) continue
@@ -191,13 +191,30 @@ function useArtAccent(art: string | undefined): string | null {
           const mn = Math.min(d[i], d[i + 1], d[i + 2])
           if (mx > 228 && mx - mn < 20) continue
           if (mx < 22) continue
-          r += d[i]
-          g += d[i + 1]
-          b += d[i + 2]
+          rSum += d[i]
+          gSum += d[i + 1]
+          bSum += d[i + 2]
           n++
         }
         if (alive && n > 0) {
-          setAccent(`${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(b / n)}`)
+          const r = Math.round(rSum / n)
+          const g = Math.round(gSum / n)
+          const b = Math.round(bSum / n)
+          // 深色封面取出的主色调贴在深色卡片上就是「黑字」：文字用色一律提亮到可读亮度
+          const lum = (cr: number, cg: number, cb: number): number => 0.2126 * cr + 0.7152 * cg + 0.0722 * cb
+          const l = lum(r, g, b)
+          const MIN_TEXT_LUM = 155
+          let tr = r
+          let tg = g
+          let tb = b
+          if (l < MIN_TEXT_LUM) {
+            // 线性混白到目标亮度：mix = c + (255-c)*t，lum 线性可解
+            const t = Math.min(1, (MIN_TEXT_LUM - l) / (255 - l))
+            tr = Math.round(r + (255 - r) * t)
+            tg = Math.round(g + (255 - g) * t)
+            tb = Math.round(b + (255 - b) * t)
+          }
+          setAccent({ raw: `${r}, ${g}, ${b}`, text: `${tr}, ${tg}, ${tb}` })
         }
       } catch {
         /* 取色失败保持默认配色 */
@@ -227,12 +244,12 @@ export default function Island(): React.JSX.Element {
   /** 歌词开关（设置页可关；默认开） */
   const [lyricsOn, setLyricsOn] = useState(() => localStorage.getItem('dd-island-lyrics') !== '0')
   const [osd, setOsd] = useState<OsdState | null>(null)
-  const [locked, setLocked] = useState(false)
+  const [pinned, setPinned] = useState(false)
   const [weather, setWeather] = useState<WeatherData | null>(null)
   const [idle, setIdle] = useState(true)
   const [shown, setShown] = useState(false)
   const ignoreRef = useRef<boolean>(false)
-  const lockedRef = useRef(false)
+  const pinnedRef = useRef(false)
   const idleRef = useRef(true)
   const shownRef = useRef(false)
   const zoneRef = useRef(false)
@@ -291,10 +308,10 @@ export default function Island(): React.JSX.Element {
       concealIfIdle()
     }, Math.max(item.seconds, 8) * 1000)
   }
-  /** 鼠标离开后收尾：推送 toast / 常驻审批期间保持实色；桌面前台保持实色常显；倒计时进行中保留微标；未读只留顶部小圆点 */
+  /** 鼠标离开后收尾：推送 toast / 常驻审批期间保持实色；固定显示或桌面前台保持实色常显；倒计时进行中保留微标；未读只留顶部小圆点 */
   const concealIfIdle = (): void => {
     if (zoneRef.current) return
-    if (toastRef.current || desktopRef.current || hasPinnedPush()) {
+    if (pinnedRef.current || toastRef.current || desktopRef.current || hasPinnedPush()) {
       setShownSafe(true)
       setFadedSafe(false)
       return
@@ -503,10 +520,10 @@ export default function Island(): React.JSX.Element {
     }
     window.addEventListener('storage', onLyricsFlag)
     void window.api
-      .islandGetLocked()
+      .islandGetPinned()
       .then((v) => {
-        lockedRef.current = v
-        setLocked(v)
+        pinnedRef.current = v
+        setPinned(v)
       })
       .catch(() => {})
     // 对账：页面热更新重载后 ignoreRef 归零，而主进程实际可能还在穿透态。
@@ -523,10 +540,15 @@ export default function Island(): React.JSX.Element {
         })
         .catch(() => {})
     }
-    const offLocked = window.api.onIslandLocked((v) => {
-      lockedRef.current = v
-      setLocked(v)
-      if (!v && desktopRef.current) {
+    // hide/show 循环后主进程会强制穿透（showIsland），广播真实状态保持镜像一致，
+    // 否则渲染端以为「已可交互」不再发解除请求，岛从此点不动
+    const offIgnoreSync = window.api.onIslandIgnoreSync((v) => {
+      ignoreRef.current = v
+    })
+    const offPinned = window.api.onIslandPinned((v) => {
+      pinnedRef.current = v
+      setPinned(v)
+      if (v || desktopRef.current) {
         setShownSafe(true)
         setFadedSafe(false)
       }
@@ -535,7 +557,8 @@ export default function Island(): React.JSX.Element {
       offMedia()
       offLyrics()
       window.removeEventListener('storage', onLyricsFlag)
-      offLocked()
+      offPinned()
+      offIgnoreSync()
     }
   }, [])
 
@@ -584,29 +607,13 @@ export default function Island(): React.JSX.Element {
 
   // 悬停唤出 + 穿透切换：由主进程光标轮询驱动（穿透模式下 mouseenter 不可靠）
   // 默认隐藏；光标进入顶部中央触发带 → 胶囊出现；命中 [data-iso] → 解除穿透并展开；
-  // 离开 400ms → 收起；有未读推送/倒计时则保留微标，否则完全隐藏；锁定时全程隐藏穿透
+  // 离开 400ms → 收起；固定显示/未读推送/倒计时则保留胶囊或微标
   useEffect(() => {
     let outSince = 0
     const onCursor = (pos: { x: number; y: number }): void => {
       // 触发带：顶部中央 280×20（窗口内坐标，居中）
       const zoneHit = pos.y < 20 && Math.abs(pos.x - 210) < 140
       zoneRef.current = zoneHit
-      if (lockedRef.current) {
-        setExpandedSafe(false)
-        // 锁定时也不吞掉刚到的推送 / 待审批卡：仅静默期隐藏
-        if (toastRef.current || hasPinnedPush()) {
-          setShownSafe(true)
-          setFadedSafe(false)
-        } else {
-          setShownSafe(false)
-          setFadedSafe(true)
-        }
-        if (!ignoreRef.current) {
-          ignoreRef.current = true
-          window.api.setIslandIgnoreMouse(true)
-        }
-        return
-      }
       const el = document.elementFromPoint(pos.x, pos.y) as HTMLElement | null
       const isoHit = !!el?.closest('[data-iso]')
       if (zoneHit || isoHit) {
@@ -660,11 +667,15 @@ export default function Island(): React.JSX.Element {
     }
   }, [shown, expanded])
 
-  // 前台切到 / 离开桌面：桌面上胶囊常显，离开后恢复「悬停才出现」
+  // 前台切到 / 离开桌面：桌面上胶囊常显，离开后恢复「悬停才出现」（固定显示时始终常显）
   useEffect(() => {
     const apply = (onDesktop: boolean): void => {
       desktopRef.current = onDesktop
-      if (lockedRef.current) return
+      if (pinnedRef.current) {
+        setShownSafe(true)
+        setFadedSafe(false)
+        return
+      }
       if (onDesktop) {
         setShownSafe(true)
         setFadedSafe(false)
@@ -836,7 +847,7 @@ export default function Island(): React.JSX.Element {
               )}
             </>
           )}
-          {locked && <IconLock size={11} className="iso-lock" />}
+          {pinned && <IconLock size={11} className="iso-lock" />}
           {mode !== 'push' && unreadCount > 0 && (
             <span className="iso-dot" title={t('island.unread', { count: unreadCount })} />
           )}
@@ -914,15 +925,15 @@ export default function Island(): React.JSX.Element {
               style={
                 accent
                   ? {
-                      borderColor: `rgba(${accent}, 0.28)`,
-                      boxShadow: `0 10px 30px rgba(${accent}, 0.18)`
+                      borderColor: `rgba(${accent.raw}, 0.28)`,
+                      boxShadow: `0 10px 30px rgba(${accent.raw}, 0.18)`
                     }
                   : undefined
               }
             >
               <span
                 className="iso-hero-art media"
-                style={accent ? { boxShadow: `0 6px 18px rgba(${accent}, 0.45)` } : undefined}
+                style={accent ? { boxShadow: `0 6px 18px rgba(${accent.raw}, 0.45)` } : undefined}
               >
                 {media.art ? (
                   <img className="iso-hero-cover" src={media.art} alt="" draggable={false} />
@@ -939,7 +950,7 @@ export default function Island(): React.JSX.Element {
                   <div
                     className="iso-hero-lyric"
                     key={`${curLyric.t}|${curLyric.text}`}
-                    style={accent ? { color: `rgb(${accent})` } : undefined}
+                    style={accent ? { color: `rgb(${accent.text})` } : undefined}
                   >
                     {curLyric.text}
                   </div>
@@ -951,7 +962,7 @@ export default function Island(): React.JSX.Element {
                         className="iso-progress-fill"
                         style={{
                           width: `${mediaPct}%`,
-                          ...(accent ? { background: `rgb(${accent})` } : {})
+                          ...(accent ? { background: `rgb(${accent.raw})` } : {})
                         }}
                       />
                     </div>
@@ -963,19 +974,30 @@ export default function Island(): React.JSX.Element {
                 )}
               </div>
               <div className="iso-hero-ops">
-                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('prev')} title={t('island.media.prev')}>
-                  <IconPrev size={14} />
-                </button>
-                <button
-                  className="iso-icon-btn primary"
-                  onClick={() => window.api.islandMediaAction('toggle')}
-                  title={playing ? t('island.media.pause') : t('island.media.play')}
-                >
-                  {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
-                </button>
-                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('next')} title={t('island.media.next')}>
-                  <IconNext size={14} />
-                </button>
+                {/* 酷狗不注册系统媒体控制也不响应媒体键/WM_APPCOMMAND，无法外部遥控：置灰并提示 */}
+                {media.app === 'KuGou' ? (
+                  <span className="iso-hero-ops-hint" title={t('island.media.kugouHint')}>
+                    <IconPrev size={13} />
+                    <IconPause size={13} />
+                    <IconNext size={13} />
+                  </span>
+                ) : (
+                  <>
+                    <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('prev')} title={t('island.media.prev')}>
+                      <IconPrev size={14} />
+                    </button>
+                    <button
+                      className="iso-icon-btn primary"
+                      onClick={() => window.api.islandMediaAction('toggle')}
+                      title={playing ? t('island.media.pause') : t('island.media.play')}
+                    >
+                      {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+                    </button>
+                    <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('next')} title={t('island.media.next')}>
+                      <IconNext size={14} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}

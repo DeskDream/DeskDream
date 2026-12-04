@@ -471,11 +471,13 @@
     transform: none;
   }
 }
-/* 展开卡片里的一行歌词：压在歌手下方，突出但不抢封面 */
+/* 展开卡片里的一行歌词：压在歌手下方，突出但不抢封面；
+   封面主色调过暗时不着色，保持前景色兜底（避免深色字贴深色底） */
 .iso-hero-lyric {
   margin-top: 4px;
   font-size: 12px;
   font-weight: 500;
+  color: rgb(var(--fg) / 0.82);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -487,6 +489,16 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+/* 酷狗等无法外部遥控的播放器：置灰的提示组 */
+.iso-hero-ops-hint {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 6px;
+  color: rgb(var(--fg) / 0.28);
+  cursor: default;
 }
 
 .iso-icon-btn {

@@ -234,6 +234,7 @@ declare global {
       dropFilePaths: (files: File[]) => string[]
       setIslandIgnoreMouse: (ignore: boolean) => void
       getIslandIgnore: () => Promise<boolean>
+      onIslandIgnoreSync: (cb: (ignore: boolean) => void) => () => void
       islandGetVisible: () => Promise<boolean>
       islandSetVisible: (show: boolean) => Promise<boolean>
       onIslandPush: (cb: (item: {
@@ -288,11 +289,11 @@ declare global {
         lines: { t: number; text: string }[]
       }>
       islandLyricsRefresh: () => void
-      islandGetLocked: () => Promise<boolean>
-      islandSetLocked: (locked: boolean) => Promise<boolean>
+      islandGetPinned: () => Promise<boolean>
+      islandSetPinned: (pinned: boolean) => Promise<boolean>
       islandGetFollow: () => Promise<boolean>
       islandSetFollow: (on: boolean) => Promise<boolean>
-      onIslandLocked: (cb: (locked: boolean) => void) => () => void
+      onIslandPinned: (cb: (pinned: boolean) => void) => () => void
       clipboardHistory: () => Promise<{ text: string; ts: number }[]>
       clipboardClearHistory: () => Promise<void>
       clipboardWrite: (text: string) => void

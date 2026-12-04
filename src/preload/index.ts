@@ -558,6 +558,12 @@ const api = {
   },
   /** 渲染端重载后对账：主进程实际应用的穿透状态 */
   getIslandIgnore: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetIgnore),
+  /** 主进程穿透状态变化广播（hide/show 循环后同步 ignoreRef） */
+  onIslandIgnoreSync: (cb: (ignore: boolean) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, ignore: boolean): void => cb(!!ignore)
+    ipcRenderer.on(IPC.islandIgnoreSync, listener)
+    return () => ipcRenderer.removeListener(IPC.islandIgnoreSync, listener)
+  },
   islandGetVisible: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetVisible),
   islandSetVisible: (show: boolean): Promise<boolean> => ipcRenderer.invoke(IPC.islandSetVisible, !!show),
   /** 主进程推送卡片上岛（同一 id 到达时原地更新） */
@@ -655,17 +661,17 @@ const api = {
   islandLyricsRefresh: (): void => {
     ipcRenderer.send(IPC.islandLyricsRefresh)
   },
-  /** 锁定模式（Alt+I）：查询 + 变化推送 */
-  islandGetLocked: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetLocked),
-  islandSetLocked: (locked: boolean): Promise<boolean> =>
-    ipcRenderer.invoke(IPC.islandSetLocked, !!locked),
+  /** 固定显示（Alt+I）：查询 + 变化推送；灵动岛固定为只在桌面显示（无开关） */
+  islandGetPinned: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetPinned),
+  islandSetPinned: (pinned: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.islandSetPinned, !!pinned),
   /** 多屏跟随：跟随光标所在屏 / 固定主屏 */
   islandGetFollow: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetFollow),
   islandSetFollow: (on: boolean): Promise<boolean> => ipcRenderer.invoke(IPC.islandSetFollow, !!on),
-  onIslandLocked: (cb: (locked: boolean) => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, locked: boolean): void => cb(locked)
-    ipcRenderer.on(IPC.islandLocked, listener)
-    return () => ipcRenderer.removeListener(IPC.islandLocked, listener)
+  onIslandPinned: (cb: (pinned: boolean) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, pinned: boolean): void => cb(pinned)
+    ipcRenderer.on(IPC.islandPinned, listener)
+    return () => ipcRenderer.removeListener(IPC.islandPinned, listener)
   },
   /** 剪贴板历史（剪贴板小部件用） */
   clipboardHistory: (): Promise<{ text: string; ts: number }[]> => ipcRenderer.invoke(IPC.clipboardGetHistory),
