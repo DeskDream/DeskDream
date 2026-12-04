@@ -950,7 +950,17 @@ app.whenReady().then(async () => {
     'island-summon': toggleIslandSummon,
     'island-lock': toggleIslandLocked,
     // 跟随模式容易「关掉后找不到入口」：一键在立绘 / 跟随之间来回切
-    'pet-follow': () => setPetModeInternal(petMode === 'follow' ? 'desktop' : 'follow')
+    'pet-follow': () => setPetModeInternal(petMode === 'follow' ? 'desktop' : 'follow'),
+    // 桌宠显隐：右键隐藏后（或被挡住找不到时）一键找回/收起
+    'pet-show': () => {
+      const win = petWindow
+      if (!win || win.isDestroyed()) return
+      if (win.isVisible()) {
+        win.hide()
+      } else {
+        setPetModeInternal(petMode)
+      }
+    }
   })
 
   screen.on('display-metrics-changed', () => {

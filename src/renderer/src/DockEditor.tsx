@@ -117,14 +117,33 @@ export default function DockEditor(): React.JSX.Element {
     setSyncOn(on)
     setEditing(null)
     if (on) {
-      // 开同步：以「当前 Dock 快照」为准重建固定列表——快照里有什么 Dock 就继续显示什么，
-      // 切换瞬间一个图标都不丢；直接沿用旧 pins 的话，从没同步过的用户会看到 Dock 突然清空
-      // （这正是「开了同步但内容不对」的主要来源）
-      const ids = dockEntries.map((e) => e.id)
-      if (ids.length > 0) persist(ids)
+      // 开同步：以「启动台全部条目」为准重建固定列表——用户对同步的预期就是
+      // 「点一下，Dock 变成启动台的样子」。沿用旧 pins 或旧 Dock 快照都会出现
+      // 「点完同步 Dock 没跟上/反而空了」（快照可能是历史空数据，pins 可能没固定全）。
+      // 启动台为空时才保留现有 pins，避免把用户已固定的空状态硬清掉。
+      const all = [...launcherApps.map((a) => a.id), ...webEntries.map((w) => w.id)]
+      if (all.length > 0) persist(all)
       else setPins(loadDockPins())
     } else {
-      setDockEntries(ensureDockEntries())
+      // 关同步：Dock 换用独立快照。快照为空（历史数据丢失留下的 "[]"）时
+      // 按当前固定列表现生成一份并落盘，避免关同步的瞬间 Dock 被清空。
+      const snap = ensureDockEntries()
+      if (snap.length > 0) {
+        setDockEntries(snap)
+      } else {
+        const derived: DockEntry[] = []
+        for (const key of pins) {
+          const w = webById.get(key)
+          if (w) {
+            derived.push({ id: w.id, name: w.name, target: w.url, icon: w.icon, isWeb: true })
+            continue
+          }
+          const a = appById.get(key)
+          if (a) derived.push({ id: a.id, name: a.name, target: a.target, icon: a.icon, isWeb: false })
+        }
+        if (derived.length > 0) persistLocal(derived)
+        else setDockEntries(snap)
+      }
     }
   }
 

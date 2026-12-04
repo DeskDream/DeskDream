@@ -219,6 +219,9 @@ export default function Dock(): React.JSX.Element {
   // 另一个坑：从没固定过任何东西的用户开同步后 pins 是空的，Dock 直接清空、
   // 启动台也「没变化」——此时用启动台条目（名字序）自动播种 pins，
   // 让 Dock 立刻有内容、启动台立刻有可跟随的顺序，用户随后拖 Dock 即自定义排序。
+  // 注意这里只做「剔除死键 + 空播种」，不自动补未固定的条目：
+  // 同步模式下的「移除」是解除固定，自动补会把刚移除的图标立刻复活。
+  // 新增条目进固定列表由各创建入口负责（App.tsx / DockEditor.tsx / acceptEntries）。
   useEffect(() => {
     if (!syncOn || pins === null) return
     const known = new Set([...launcherApps.map((a) => a.id), ...webEntries.map((w) => w.id)])

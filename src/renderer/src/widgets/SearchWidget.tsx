@@ -19,7 +19,12 @@ interface Engine {
 const ENGINES: Engine[] = [
   { id: 'bing', name: 'Bing', badge: 'B', color: '#0f6cbd', url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}` },
   { id: 'google', name: 'Google', badge: 'G', color: '#4285f4', url: (q) => `https://www.google.com/search?q=${encodeURIComponent(q)}` },
-  { id: 'baidu', name: 'Baidu', nameKey: 'widget.search.engineBaidu', badge: '百', color: '#2932e1', url: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}` }
+  { id: 'baidu', name: 'Baidu', nameKey: 'widget.search.engineBaidu', badge: '百', color: '#2932e1', url: (q) => `https://www.baidu.com/s?wd=${encodeURIComponent(q)}` },
+  { id: 'sogou', name: 'Sogou', nameKey: 'widget.search.engineSogou', badge: '搜', color: '#fb553e', url: (q) => `https://www.sogou.com/web?query=${encodeURIComponent(q)}` },
+  { id: 'zhihu', name: 'Zhihu', nameKey: 'widget.search.engineZhihu', badge: '知', color: '#0084ff', url: (q) => `https://www.zhihu.com/search?type=content&q=${encodeURIComponent(q)}` },
+  { id: 'bilibili', name: 'Bilibili', nameKey: 'widget.search.engineBili', badge: 'B', color: '#fb7299', url: (q) => `https://search.bilibili.com/all?keyword=${encodeURIComponent(q)}` },
+  { id: 'douyin', name: 'Douyin', nameKey: 'widget.search.engineDouyin', badge: '抖', color: '#161823', url: (q) => `https://www.douyin.com/search/${encodeURIComponent(q)}?type=video` },
+  { id: 'github', name: 'GitHub', badge: 'H', color: '#24292f', url: (q) => `https://github.com/search?q=${encodeURIComponent(q)}` }
 ]
 
 const ENGINE_KEY = 'dd-search-engine'

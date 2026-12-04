@@ -3014,6 +3014,8 @@
   left: 4px;
   z-index: 40;
   min-width: 148px;
+  max-height: 262px;
+  overflow-y: auto;
   padding: 5px;
   display: flex;
   flex-direction: column;

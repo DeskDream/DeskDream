@@ -178,6 +178,7 @@ export default function App(): React.JSX.Element {
       const next = [...existing, ...fresh]
       saveLauncherApps(next)
       setLauncherApps(next)
+      if (loadDockSync()) for (const f of fresh) autoPinIfSynced(f.id)
     })
     return off
   }, [])
@@ -285,6 +286,18 @@ export default function App(): React.JSX.Element {
     }
   }
 
+  /** 同步模式下新条目自动固定到 Dock（「启动台同步 Dock」的核心保证：
+   * 在启动台加的应用/网页，Dock 立即出现）。独立模式不动固定列表。 */
+  const autoPinIfSynced = (key: string): void => {
+    if (!loadDockSync()) return
+    try {
+      const pins = JSON.parse(localStorage.getItem('dd-dock-pins-v2') ?? '[]') as string[]
+      if (!pins.includes(key)) saveConfig('dd-dock-pins-v2', JSON.stringify([...pins, key]))
+    } catch {
+      /* 忽略 */
+    }
+  }
+
   const deleteEntry = (item: Entry): void => {
     if (item.isWeb) {
       const nextWeb = webEntries.filter((w) => w.id !== item.id)
@@ -313,6 +326,7 @@ export default function App(): React.JSX.Element {
           const next = [...launcherApps, ...fresh]
           saveLauncherApps(next)
           setLauncherApps(next)
+          if (loadDockSync()) for (const f of fresh) autoPinIfSynced(f.id)
         }
       }
     } finally {
@@ -364,6 +378,7 @@ export default function App(): React.JSX.Element {
       const nextWeb = [...webEntries, entry]
       saveWebEntries(nextWeb)
       setWebEntries(nextWeb)
+      autoPinIfSynced(entry.id)
       setAddOpen(false)
       setAddUrl('')
       setAddName('')

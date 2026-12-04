@@ -35,29 +35,22 @@ body.pet-page {
   animation: none;
 }
 
-/* ---- 形态：悬浮球（不放模型，只展示缩略图圆球） ---- */
+/* ---- 形态：悬浮球（玻璃光球 + 迷你活模型；立绘保持挂载直接缩小，不再用静态缩略图） ---- */
 .pet-root.pet-mode-ball {
-  align-items: center;
-  padding-bottom: 0;
+  align-items: flex-end;
+  padding-bottom: 4px;
 }
 
-/* 立绘保持挂载但不参与布局：切回桌面立绘时无需重建 Live2D */
-.pet-root.pet-mode-ball .pet-figure {
-  display: none;
-}
-
-.pet-ball {
-  position: relative;
-  width: 84px;
-  height: 84px;
-  padding: 6px;
-  border: none;
+/* 玻璃光球垫在角色脚下：体积感 + 悬浮呼吸（translate 属性动画，不与 transform 缩放打架） */
+.pet-root.pet-mode-ball::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 88px;
+  height: 88px;
+  translate: -50% 0;
   border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  /* 玻璃球：顶部高光 + 深色球体 + 底部反光，双层径向渐变叠出体积感 */
   background:
     radial-gradient(circle at 30% 22%, rgb(var(--glass) / 0.42), rgb(var(--glass) / 0.05) 40%),
     radial-gradient(circle at 50% 66%, rgba(96, 165, 250, 0.34), rgba(16, 20, 34, 0.95) 72%);
@@ -67,9 +60,33 @@ body.pet-page {
     inset 0 -10px 16px rgb(var(--glass) / 0.06),
     0 0 16px rgba(96, 165, 250, 0.22);
   backdrop-filter: blur(8px);
-  /* 慢速悬浮呼吸（用 translate 属性，不和 hover 的 transform 打架） */
   animation: pet-ball-float 3.6s ease-in-out infinite;
-  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.18s ease;
+  transition: box-shadow 0.18s ease;
+  pointer-events: none;
+}
+
+/* 顶部高光弧：玻璃质感的关键 */
+.pet-root.pet-mode-ball::after {
+  content: '';
+  position: absolute;
+  left: 28%;
+  bottom: 64%;
+  width: 42%;
+  height: 20%;
+  border-radius: 50%;
+  background: linear-gradient(rgb(var(--glass) / 0.55), rgb(var(--glass) / 0));
+  transform: rotate(-16deg);
+  animation: pet-ball-float 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* 迷你活模型：整只立绘缩小站进光球（缩放比例与窗口 96px 匹配，底部对齐地面） */
+.pet-root.pet-mode-ball .pet-figure {
+  transform: scale(0.22);
+  transform-origin: bottom center;
+  cursor: pointer;
+  animation: pet-ball-float 3.6s ease-in-out infinite;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* 悬浮呼吸 */
@@ -83,45 +100,21 @@ body.pet-page {
   }
 }
 
-/* 顶部高光弧：玻璃质感的关键 */
-.pet-ball::after {
-  content: '';
-  position: absolute;
-  top: 7%;
-  left: 16%;
-  width: 48%;
-  height: 24%;
-  border-radius: 50%;
-  background: linear-gradient(rgb(var(--glass) / 0.55), rgb(var(--glass) / 0));
-  transform: rotate(-16deg);
-  pointer-events: none;
-}
-
-.pet-ball:hover {
-  animation-play-state: paused;
-  transform: scale(1.1);
+/* 悬停：光球亮环 + 角色微微放大 */
+.pet-root.pet-mode-ball:hover::before {
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.5),
     inset 0 0 0 1px rgb(var(--glass) / 0.2),
     0 0 0 2px rgba(56, 189, 239, 0.5),
     0 0 24px rgba(56, 189, 239, 0.32);
 }
-
-.pet-ball img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top center;
-  border-radius: 50%;
-  pointer-events: none;
+.pet-root.pet-mode-ball:hover .pet-figure {
+  transform: scale(0.24);
 }
 
-.pet-ball-fallback {
-  font-size: 17px;
-  font-weight: 700;
-  color: rgb(var(--fg) / 0.88);
-  letter-spacing: 1px;
-  text-shadow: 0 1px 4px rgb(var(--scrim) / 0.4);
+/* 位移形变的形态不播放挤压动画（动画会覆盖 transform 导致角色滑一下） */
+.pet-root.pet-mode-ball .pet-figure.squash {
+  animation: none;
 }
 
 .pet-root {

@@ -2,7 +2,7 @@ import type { MsgKey } from './locales'
 
 /** 全局热键定义：主进程注册与控制中心录制共用，默认值改这里即可 */
 
-export type HotkeyId = 'launcher' | 'island-summon' | 'island-lock' | 'pet-follow'
+export type HotkeyId = 'launcher' | 'island-summon' | 'island-lock' | 'pet-follow' | 'pet-show'
 
 export interface HotkeyDef {
   id: HotkeyId
@@ -31,6 +31,12 @@ export const HOTKEY_DEFS: HotkeyDef[] = [
     labelKey: 'hk.petFollow.label',
     descKey: 'hk.petFollow.desc',
     def: 'Alt+P'
+  },
+  {
+    id: 'pet-show',
+    labelKey: 'hk.petShow.label',
+    descKey: 'hk.petShow.desc',
+    def: 'Ctrl+Alt+P'
   }
 ]
 

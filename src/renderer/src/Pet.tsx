@@ -754,7 +754,7 @@ function PetMain(): React.JSX.Element {
         return
       }
       const el = document.elementFromPoint(e.clientX, e.clientY)
-      const over = !!el?.closest('.pet-figure, .pet-ball, .ctx-menu')
+      const over = !!el?.closest('.pet-figure, .ctx-menu')
       if (over !== !ignoreRef.current) {
         ignoreRef.current = !over
         window.api.setPetIgnoreMouse(!over)
@@ -781,7 +781,7 @@ function PetMain(): React.JSX.Element {
       let t = Infinity
       let r = -Infinity
       let b = -Infinity
-      for (const el of document.querySelectorAll<HTMLElement>('.pet-figure, .pet-ball')) {
+      for (const el of document.querySelectorAll<HTMLElement>('.pet-figure')) {
         const rect = el.getBoundingClientRect()
         if (rect.width < 2 || rect.height < 2) continue
         const cs = getComputedStyle(el)
@@ -1206,26 +1206,6 @@ function PetMain(): React.JSX.Element {
   return (
     <div className={`pet-root pet-mode-${form}`}>
       {menuNode}
-      {/* 悬浮球：点击展开回桌面立绘，右键切形态；立绘保持挂载（CSS 隐藏）避免切换时重建模型 */}
-      {form === 'ball' && (
-        <button
-          type="button"
-          className="pet-ball"
-          title={model ? t('pet.ball.title', { name: model.name }) : t('pet.ball.expand')}
-          onClick={() => {
-            interactRef.current = Date.now()
-            pickForm('desktop')
-          }}
-          onContextMenu={petMenu}
-          onMouseEnter={prewarmCtxMenu}
-        >
-          {model?.thumb ? (
-            <img src={model.thumb} alt="" draggable={false} />
-          ) : (
-            <span className="pet-ball-fallback">{model?.name?.slice(0, 2) ?? 'DD'}</span>
-          )}
-        </button>
-      )}
       <div
         className={`pet-figure skin-${skinMode} mode-${mode}${squash ? ' squash' : ''}${
           activity === 'groove' ? ' groove' : ''
@@ -1233,9 +1213,14 @@ function PetMain(): React.JSX.Element {
         onContextMenu={petMenu}
         onMouseEnter={prewarmCtxMenu}
         onClick={() => {
+          interactRef.current = Date.now()
+          // 悬浮球：点一下展开回桌面立绘（球里是活模型，不需要额外的缩略图球）
+          if (formRef.current === 'ball') {
+            pickForm('desktop')
+            return
+          }
           // 边缘挂件不能拖动，点击给个反馈动作（立绘形态的点击在拖拽逻辑里处理）
           if (formRef.current !== 'edge') return
-          interactRef.current = Date.now()
           motionRef.current?.()
           exprRef.current?.('happy')
           say(randLine(bubbles))
@@ -1246,7 +1231,13 @@ function PetMain(): React.JSX.Element {
           exprRef.current?.('shy')
           say(t(randKey(DBL_KEYS)))
         }}
-        title={form === 'edge' ? t('pet.figure.titleEdge') : t('pet.figure.title')}
+        title={
+          form === 'edge'
+            ? t('pet.figure.titleEdge')
+            : form === 'ball'
+              ? t('pet.ball.expand')
+              : t('pet.figure.title')
+        }
       >
         {bubble && <span className="pet-bubble">{bubble}</span>}
         {mode === 'sleep' && <span className="pet-zzz">Z</span>}
