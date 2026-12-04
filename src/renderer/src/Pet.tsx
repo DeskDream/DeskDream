@@ -95,6 +95,18 @@ interface L2DModel {
   }
 }
 
+/** pixi-live2d-display SoundManager 的最小结构（动态导入，音量控制 + blob 补丁） */
+interface SoundManagerLike {
+  volume: number
+  audios: HTMLAudioElement[]
+  blobPatched?: boolean
+  add(
+    file: string,
+    onFinish?: () => void,
+    onError?: (e: unknown) => void
+  ): HTMLAudioElement
+}
+
 /* ============================================================
  * Live2D 舞台：pixi + pixi-live2d-display 动态加载，渲染单只模型
  * ============================================================ */
@@ -978,12 +990,48 @@ function PetMain(): React.JSX.Element {
       try {
         await ensureLive2DCore()
         const mod = (await import('pixi-live2d-display/cubism4')) as unknown as {
-          SoundManager: { volume: number }
+          SoundManager: SoundManagerLike
         }
+        const SM = mod.SoundManager
+        if (!SM) return
         // 注意 Number(null) === 0：必须先判 null 再转数字，否则未设置过音量的用户默认静音
         const raw = localStorage.getItem('dd-pet-volume')
         const v = raw === null ? NaN : Number(raw)
-        if (!dead) mod.SoundManager.volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : 0.7
+        if (!dead) SM.volume = Number.isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : 0.7
+        // Chromium 媒体栈对自定义协议 URL 有安全检查（Media load rejected by URL
+        // safety check），<audio> 直接拒绝加载 dd-petmodel:// 地址（fetch 却正常）。
+        // 这里把 SoundManager.add 换成 blob URL 方案：先 fetch 音频文件再创建
+        // blob 源，媒体元素对 blob: 一定可加载。动作播放时 add → 立即 play 的
+        // 竞态也一并处理：真正 play 放到 blob 就绪之后。
+        if (!SM.blobPatched) {
+          SM.blobPatched = true
+          SM.add = (file, onFinish, onError) => {
+            const audio = new Audio()
+            audio.volume = SM.volume
+            audio.preload = 'auto'
+            audio.addEventListener('ended', () => {
+              if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src)
+              onFinish?.()
+            })
+            audio.addEventListener('error', (e) => onError?.((e as ErrorEvent).error))
+            void fetch(file)
+              .then((r) => {
+                if (!r.ok) throw new Error(`voice fetch ${r.status}`)
+                return r.blob()
+              })
+              .then((blob) => {
+                audio.src = URL.createObjectURL(blob)
+                void audio.play().catch((e) => {
+                  audio.dispatchEvent(new ErrorEvent('error', { error: e }))
+                })
+              })
+              .catch((e) => {
+                audio.dispatchEvent(new ErrorEvent('error', { error: e }))
+              })
+            SM.audios.push(audio)
+            return audio
+          }
+        }
       } catch {
         /* Live2D 引擎不可用时没有配音，忽略 */
       }
