@@ -41,15 +41,15 @@ body.pet-page {
   padding-bottom: 4px;
 }
 
-/* 玻璃光球垫在角色脚下：体积感 + 悬浮呼吸（translate 属性动画，不与 transform 缩放打架） */
+/* 玻璃光球垫在角色脚下：体积感 + 悬浮呼吸（translate 属性动画，不与 transform 缩放打架）。
+   居中用 left 计算而不是 translate：悬浮动画的关键帧会重写 translate，把球推偏。 */
 .pet-root.pet-mode-ball::before {
   content: '';
   position: absolute;
-  left: 50%;
+  left: 4px;
   bottom: 0;
   width: 88px;
   height: 88px;
-  translate: -50% 0;
   border-radius: 50%;
   background:
     radial-gradient(circle at 30% 22%, rgb(var(--glass) / 0.42), rgb(var(--glass) / 0.05) 40%),
