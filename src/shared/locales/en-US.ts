@@ -698,6 +698,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'hk.setFailed': 'Could not save',
   'hk.inactive': 'Inactive',
 
+  'about.log.1121': 'This release: fixed missing lyrics with KuGou — the new KuGou client never registers with Windows media controls (SMTC), so the island now watches the KuGou window title to detect songs and match lyrics online; progress is estimated from track change (KuGou gives no pause signal, so lyrics keep moving while paused); other players unaffected.',
   'about.log.1120': 'This release: lyrics on the Dynamic Island — the current lyric line shows in sync while music plays; works with QQ Music/Kugou/NetEase Cloud Music/Qishui Music and any player using system media controls, matched online per song, toggleable in Island settings.',
   'about.log.1119': 'This release: fixed the pet not moving when Groove to music was enabled — the old beat detector was over-smoothed, wiping out drum transients so no beat was ever detected; it now uses spectral flux (frame-to-frame bass jumps) with an adaptive threshold, so the beat is reliably detected at any volume.',
   'about.log.1118': 'This release: pet voice fix — switching motions no longer cuts off the previous voice clip, so lines play out in full (most noticeable on the startled line); MengMeng gains more line variants, randomly picked on every head/body pat.',

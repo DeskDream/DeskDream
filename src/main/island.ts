@@ -764,6 +764,9 @@ let mediaState: IslandMedia = {
   dur: 0
 }
 let mediaSig = ''
+// 酷狗兜底来源：没有播放进度，用「标题首次出现的时间」当 0 秒起点估算
+let kgStartAt = 0
+let kgLastSong = ''
 
 /** SMTC 轮询脚本：Windows.Media.Control WinRT 投影，每 2s 输出一行 JSON（封面只在换曲时抓取） */
 const MEDIA_PS = `
@@ -796,10 +799,60 @@ function Get-Thumb($ref) {
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
 $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 $Playing = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing
+# 新版酷狗不注册 SMTC，但它的隐藏窗口标题里带"歌手 - 歌名 - 酷狗"，作为兜底数据源
+if (-not ('KgWinEnum' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class KgWinEnum {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lp);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lp);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  // 酷狗的窗口标题是滚动跑马灯（"落日微醺 - 歌名 - 酷狗音乐 " 循环），任意相位都能重建完整文本
+  public static string FindSongTitle(int[] pids) {
+    string found = "";
+    EnumWindows((h, lp) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      int target = (int)pid;
+      bool hit = false;
+      foreach (int p in pids) { if (p == target) { hit = true; break; } }
+      if (hit && found.Length == 0) {
+        var sb = new StringBuilder(512);
+        int len = GetWindowText(h, sb, 512);
+        if (len > 8) {
+          string t = sb.ToString(0, len).Trim();
+          if (t.Contains("酷狗") && !t.StartsWith("桌面歌词")) {
+            int sep = t.IndexOf("酷狗音乐");
+            string cand;
+            if (sep >= 0) {
+              string after = sep + 4 <= t.Length ? t.Substring(sep + 4) : "";
+              cand = (after + t.Substring(0, sep)).Trim().TrimEnd('-').Trim();
+            } else {
+              cand = t.Trim().TrimEnd('-').Trim();
+            }
+            if (cand.EndsWith("酷狗音乐")) cand = cand.Substring(0, cand.Length - 4).Trim().TrimEnd('-').Trim();
+            else if (cand.EndsWith("酷狗")) cand = cand.Substring(0, cand.Length - 2).Trim().TrimEnd('-').Trim();
+            int dash = cand.IndexOf(" - ");
+            if (dash > 0 && dash < cand.Length - 3) { found = cand; return false; }
+          }
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+}
 $lastSig = ''
 $lastThumb = ''
+# 酷狗标题只在部分时刻带歌名（换曲/缓冲事件时）：拿不到时沿用最后已知歌曲
+$kgLast = ''
+$defaultOut = '{"title":"","artist":"","app":"","status":"None","art":"","pos":0,"dur":0}'
 while ($true) {
-  $out = '{"title":"","artist":"","app":"","status":"None","art":"","pos":0,"dur":0}'
+  $out = $defaultOut
   try {
     $sessions = @($manager.GetSessions())
     $best = $null
@@ -824,6 +877,35 @@ while ($true) {
       $out = @{ title = "$($props.Title)"; artist = "$($props.Artist)"; app = "$($best.SourceAppUserModelId)"; status = $st; art = $lastThumb; pos = $pos; dur = $dur } | ConvertTo-Json -Compress
     }
   } catch { }
+  if ($out -eq $defaultOut) {
+    # SMTC 没有会话 → 试酷狗隐藏窗口标题兜底（拿不到/解析异常时沿用最后已知歌曲）
+    try {
+      $kgPids = @(Get-Process KuGou -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+      if ($kgPids.Count -eq 0) {
+        $kgLast = ''
+      } else {
+        $body = ''
+        $raw = [KgWinEnum]::FindSongTitle([int[]]$kgPids)
+        if ($raw) { $body = ($raw -replace '^音乐\\s+','').Trim() }
+        # 校验：清洗后不能残留"酷狗"字样（跑马灯切在"酷狗音乐"词中间会出脏数据）
+        if ($body -and ($body -notmatch '酷狗')) {
+          $parts = @($body -split '\\s+-\\s+')
+          if ($parts.Count -ge 2 -and $parts[0] -and $parts[1]) {
+            $kgLast = $body
+            $song = ($parts[1..($parts.Count - 1)] -join ' - ')
+            $out = @{ title = $song; artist = "$($parts[0])"; app = 'KuGou'; status = 'Playing'; art = ''; pos = 0; dur = 0 } | ConvertTo-Json -Compress
+          }
+        }
+        if ($out -eq $defaultOut -and $kgLast -and ($kgLast -notmatch '酷狗')) {
+          $parts = @($kgLast -split '\\s+-\\s+')
+          if ($parts.Count -ge 2 -and $parts[0] -and $parts[1]) {
+            $song = ($parts[1..($parts.Count - 1)] -join ' - ')
+            $out = @{ title = $song; artist = "$($parts[0])"; app = 'KuGou'; status = 'Playing'; art = ''; pos = 0; dur = 0 } | ConvertTo-Json -Compress
+          }
+        }
+      }
+    } catch { }
+  }
   [Console]::Out.WriteLine($out)
   [Console]::Out.Flush()
   Start-Sleep -Milliseconds 1000
@@ -834,7 +916,8 @@ async function startMediaMonitor(): Promise<void> {
   try {
     mediaStopped = false
     const scriptPath = join(app.getPath('userData'), 'media-monitor.ps1')
-    await writeFile(scriptPath, MEDIA_PS, 'utf-8')
+    // BOM 必须带：PowerShell 5.1 对无 BOM 文件按 ANSI 读，脚本里的中文匹配串会乱码
+    await writeFile(scriptPath, '\ufeff' + MEDIA_PS, 'utf-8')
     mediaProc = spawn(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
@@ -859,6 +942,19 @@ async function startMediaMonitor(): Promise<void> {
             art,
             pos: Math.max(0, Number(j.pos) || 0),
             dur: Math.max(0, Number(j.dur) || 0)
+          }
+          // 酷狗来源没有真实进度：从换曲时刻起线性估算。
+          // 跑马灯滚动会随机丢空格，先去空格归一化，避免换曲判定与歌词 key 抖动
+          if (state.app === 'KuGou' && state.status === 'Playing' && state.title) {
+            state.title = state.title.replace(/\s+/g, '')
+            state.artist = state.artist.replace(/\s+/g, '')
+            const key = `${state.title}|${state.artist}`
+            if (key !== kgLastSong) {
+              kgLastSong = key
+              kgStartAt = Date.now()
+            }
+            state.pos = Math.round((Date.now() - kgStartAt) / 100) / 10
+            state.dur = 0
           }
           const sig = `${state.title}|${state.artist}|${state.status}|${state.app}`
           const changed = sig !== mediaSig

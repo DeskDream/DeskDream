@@ -341,7 +341,8 @@ export default function Island(): React.JSX.Element {
     const t = window.setInterval(() => {
       const b = mediaRef.current
       if (!b.dur) {
-        setMediaPos(0)
+        // 无总时长（如酷狗窗口标题来源）：播放中照样推进，歌词才能逐行走
+        setMediaPos(b.playing && b.pos > 0 ? b.pos + (Date.now() - b.at) / 1000 : 0)
         return
       }
       setMediaPos(Math.min(b.dur, b.playing ? b.pos + (Date.now() - b.at) / 1000 : b.pos))
