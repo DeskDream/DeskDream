@@ -635,6 +635,8 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'island.lock.desc': 'Fully click-through and never expands on hover',
   'island.sysnotify.name': 'System notifications',
   'island.sysnotify.desc': 'Reads local Windows notifications so new messages from Qoder, QQ, browsers and more appear on the island; WeChat 4.x does not use system notifications',
+  'island.lyrics.name': 'Show lyrics',
+  'island.lyrics.desc': 'While music plays, the island shows the current lyric line in sync (works with QQ Music/Kugou/NetEase/Qishui and any player using system media controls; lyrics matched online per song)',
   'island.follow.name': 'Follow the cursor’s monitor',
   'island.follow.desc': 'On multi-monitor setups, place the capsule on the monitor with the cursor',
   'island.osd.caps': 'Caps Lock',
@@ -696,6 +698,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'hk.setFailed': 'Could not save',
   'hk.inactive': 'Inactive',
 
+  'about.log.1120': 'This release: lyrics on the Dynamic Island — the current lyric line shows in sync while music plays; works with QQ Music/Kugou/NetEase Cloud Music/Qishui Music and any player using system media controls, matched online per song, toggleable in Island settings.',
   'about.log.1119': 'This release: fixed the pet not moving when Groove to music was enabled — the old beat detector was over-smoothed, wiping out drum transients so no beat was ever detected; it now uses spectral flux (frame-to-frame bass jumps) with an adaptive threshold, so the beat is reliably detected at any volume.',
   'about.log.1118': 'This release: pet voice fix — switching motions no longer cuts off the previous voice clip, so lines play out in full (most noticeable on the startled line); MengMeng gains more line variants, randomly picked on every head/body pat.',
   'about.log.1117': 'This release: the pet now plays voice clips bundled with model packs — if an imported Live2D model has sounds attached to its motions (the Sound field), they play automatically with the motion (same for MMD model-motion-wav sets); a new Voice page in the control center adjusts the volume or mutes it.',

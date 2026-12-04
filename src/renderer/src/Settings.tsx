@@ -436,6 +436,7 @@ export default function Settings(): React.JSX.Element {
   const [islandLocked, setIslandLocked] = useState(false)
   const [sysNotify, setSysNotify] = useState<boolean>(() => localStorage.getItem(SYS_NOTIFY_KEY) !== '0')
   const [islandFollow, setIslandFollow] = useState<boolean>(() => localStorage.getItem('dd-island-follow') !== '0')
+  const [islandLyrics, setIslandLyrics] = useState<boolean>(() => localStorage.getItem('dd-island-lyrics') !== '0')
   const [hotkeys, setHotkeys] = useState<HotkeyState[]>([])
 
   const setOneHotkey = async (id: HotkeyId, accel: string): Promise<HotkeySetResult> => {
@@ -712,6 +713,14 @@ export default function Settings(): React.JSX.Element {
     setIslandFollow(next)
     saveConfig('dd-island-follow', next ? '1' : '0')
     void window.api.islandSetFollow(next).catch(() => {})
+  }
+
+  /** 灵动岛歌词开关：写入后灵动岛窗口经 storage 事件即时生效；刚打开时让主进程重新取词 */
+  const toggleIslandLyrics = (): void => {
+    const next = !islandLyrics
+    setIslandLyrics(next)
+    saveConfig('dd-island-lyrics', next ? '1' : '0')
+    if (next) window.api.islandLyricsRefresh()
   }
 
   /** 总览「启动台」开关：功能启停（关 = Dock 不显示按钮 + 热键失效，状态持久化） */
@@ -1372,6 +1381,9 @@ export default function Settings(): React.JSX.Element {
                 <Row name={t('island.follow.name')} desc={t('island.follow.desc')}>
                   <Toggle on={islandFollow} onChange={toggleIslandFollow} />
                 </Row>
+                <Row name={t('island.lyrics.name')} desc={t('island.lyrics.desc')}>
+                  <Toggle on={islandLyrics} onChange={toggleIslandLyrics} />
+                </Row>
               </Section>
               <Section title={t('section.capabilities')}>
                 <div className="settings-guide">
@@ -1598,6 +1610,10 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.10</span>
+                    <span className="about-log-text">{t('about.log.1120')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.9</span>
                     <span className="about-log-text">{t('about.log.1119')}</span>

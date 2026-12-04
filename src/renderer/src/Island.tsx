@@ -74,6 +74,21 @@ interface MediaState {
   dur: number
 }
 
+interface LyricLine {
+  t: number
+  text: string
+}
+
+/** pos 时刻的当前歌词行（lines 已按时间升序；提前 0.2s 切行更贴耳感） */
+function curLyricLine(lines: LyricLine[], pos: number): LyricLine | null {
+  let found: LyricLine | null = null
+  for (const l of lines) {
+    if (l.t <= pos + 0.2) found = l
+    else break
+  }
+  return found
+}
+
 interface OsdState {
   kind: 'volume' | 'caps'
   level?: number
@@ -208,6 +223,9 @@ export default function Island(): React.JSX.Element {
   const [timerLeft, setTimerLeft] = useState(0)
   const [media, setMedia] = useState<MediaState | null>(null)
   const [mediaPos, setMediaPos] = useState(0)
+  const [lyrics, setLyrics] = useState<{ key: string; lines: LyricLine[] }>({ key: '', lines: [] })
+  /** 歌词开关（设置页可关；默认开） */
+  const [lyricsOn, setLyricsOn] = useState(() => localStorage.getItem('dd-island-lyrics') !== '0')
   const [osd, setOsd] = useState<OsdState | null>(null)
   const [locked, setLocked] = useState(false)
   const [weather, setWeather] = useState<WeatherData | null>(null)
@@ -469,6 +487,21 @@ export default function Island(): React.JSX.Element {
       )
     })
     void window.api
+      .islandGetLyrics()
+      .then(setLyrics)
+      .catch(() => {})
+    const offLyrics = window.api.onIslandLyrics((l) => {
+      setLyrics(l)
+    })
+    // 设置页开关歌词：换窗 storage 事件同步；刚打开时让主进程按当前歌曲重新取词
+    const onLyricsFlag = (e: StorageEvent): void => {
+      if (e.key !== 'dd-island-lyrics') return
+      const on = e.newValue !== '0'
+      setLyricsOn(on)
+      if (on) window.api.islandLyricsRefresh()
+    }
+    window.addEventListener('storage', onLyricsFlag)
+    void window.api
       .islandGetLocked()
       .then((v) => {
         lockedRef.current = v
@@ -499,6 +532,8 @@ export default function Island(): React.JSX.Element {
     })
     return () => {
       offMedia()
+      offLyrics()
+      window.removeEventListener('storage', onLyricsFlag)
       offLocked()
     }
   }, [])
@@ -719,6 +754,10 @@ export default function Island(): React.JSX.Element {
   const topWakeable = !!pushes[0] && !!(pushes[0].source || pushes[0].openUri)
   const ratio = timer && timer.total > 0 ? Math.max(0, Math.min(100, (timerLeft / timer.total) * 100)) : 0
   const mediaPct = media && media.dur > 0 ? Math.max(0, Math.min(100, (mediaPos / media.dur) * 100)) : 0
+  /** 当前歌词行：开关开 + 在播 + 歌词确实属于正在放这首歌 */
+  const lyricOk =
+    lyricsOn && playing && !!media && lyrics.key !== '' && lyrics.key === `${media.title}|${media.artist}`
+  const curLyric = lyricOk ? curLyricLine(lyrics.lines, mediaPos) : null
   /** 胶囊底边的细进度线：媒体播放进度 / 推送进度 */
   const shellPct =
     mode === 'media'
@@ -780,7 +819,9 @@ export default function Island(): React.JSX.Element {
           {mode === 'media' && (
             <>
               <Equalizer live={playing} />
-              <span className="iso-head-title">{media?.title}</span>
+              <span className="iso-head-title iso-lyric" key={curLyric?.text ?? media?.title ?? ''}>
+                {curLyric ? curLyric.text : media?.title}
+              </span>
             </>
           )}
           {mode === 'idle' && (
@@ -893,6 +934,15 @@ export default function Island(): React.JSX.Element {
                 <div className="iso-hero-sub">
                   {media.artist || media.app || (playing ? t('island.media.playing') : t('island.media.paused'))}
                 </div>
+                {curLyric && (
+                  <div
+                    className="iso-hero-lyric"
+                    key={`${curLyric.t}|${curLyric.text}`}
+                    style={accent ? { color: `rgb(${accent})` } : undefined}
+                  >
+                    {curLyric.text}
+                  </div>
+                )}
                 {media.dur > 0 && (
                   <>
                     <div className="iso-progress">

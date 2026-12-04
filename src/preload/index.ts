@@ -643,6 +643,18 @@ const api = {
   islandMediaAction: (action: 'prev' | 'toggle' | 'next'): void => {
     ipcRenderer.send(IPC.islandMediaAction, action)
   },
+  /** 歌词（SMTC 当前歌曲匹配的带时间戳 LRC）：换曲时推送全量行 */
+  onIslandLyrics: (cb: (lyrics: { key: string; lines: { t: number; text: string }[] }) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, lyrics): void => cb(lyrics)
+    ipcRenderer.on(IPC.islandLyrics, listener)
+    return () => ipcRenderer.removeListener(IPC.islandLyrics, listener)
+  },
+  islandGetLyrics: (): Promise<{ key: string; lines: { t: number; text: string }[] }> =>
+    ipcRenderer.invoke(IPC.islandGetLyrics),
+  /** 打开歌词开关后请求主进程按当前歌曲重新取词 */
+  islandLyricsRefresh: (): void => {
+    ipcRenderer.send(IPC.islandLyricsRefresh)
+  },
   /** 锁定模式（Alt+I）：查询 + 变化推送 */
   islandGetLocked: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetLocked),
   islandSetLocked: (locked: boolean): Promise<boolean> =>

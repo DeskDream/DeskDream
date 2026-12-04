@@ -80,9 +80,13 @@ export const IPC = {
   /** 查询主进程当前实际应用的穿透状态（渲染端重载后对账用） */
   islandGetIgnore: 'island:get-ignore',
   islandGetMedia: 'island:get-media',
+  islandGetLyrics: 'island:get-lyrics',
+  /** 渲染端打开歌词开关后请求主进程按当前歌曲重新取词 */
+  islandLyricsRefresh: 'island:lyrics-refresh',
   islandGetVisible: 'island:get-visible',
   islandIgnoreMouse: 'island:ignore-mouse',
   islandLocked: 'island:locked',
+  islandLyrics: 'island:lyrics',
   islandMedia: 'island:media',
   islandMediaAction: 'island:media-action',
   islandOsd: 'island:osd',

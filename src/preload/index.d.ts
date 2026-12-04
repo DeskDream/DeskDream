@@ -279,6 +279,15 @@ declare global {
         dur: number
       }>
       islandMediaAction: (action: 'prev' | 'toggle' | 'next') => void
+      onIslandLyrics: (cb: (lyrics: {
+        key: string
+        lines: { t: number; text: string }[]
+      }) => void) => () => void
+      islandGetLyrics: () => Promise<{
+        key: string
+        lines: { t: number; text: string }[]
+      }>
+      islandLyricsRefresh: () => void
       islandGetLocked: () => Promise<boolean>
       islandSetLocked: (locked: boolean) => Promise<boolean>
       islandGetFollow: () => Promise<boolean>

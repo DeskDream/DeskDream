@@ -24,7 +24,8 @@ const CONFIG_KEYS = [
   'dd-weather-loc',
   'dd-weather-data',
   'dd-island-sysnotify',
-  'dd-island-follow'
+  'dd-island-follow',
+  'dd-island-lyrics'
 ] as const
 
 const managed = new Set<string>(CONFIG_KEYS)

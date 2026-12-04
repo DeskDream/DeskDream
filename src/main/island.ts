@@ -817,15 +817,16 @@ while ($true) {
       $dur = 0
       try {
         $tl = $best.GetTimelineProperties()
-        $pos = [int][Math]::Max(0, $tl.Position.TotalSeconds)
-        $dur = [int][Math]::Max(0, $tl.EndTime.TotalSeconds)
+        # 带小数：歌词按秒对齐，整秒截断会带来 ±0.5s 抖动
+        $pos = [Math]::Round([Math]::Max(0, $tl.Position.TotalSeconds), 1)
+        $dur = [Math]::Round([Math]::Max(0, $tl.EndTime.TotalSeconds), 1)
       } catch { }
       $out = @{ title = "$($props.Title)"; artist = "$($props.Artist)"; app = "$($best.SourceAppUserModelId)"; status = $st; art = $lastThumb; pos = $pos; dur = $dur } | ConvertTo-Json -Compress
     }
   } catch { }
   [Console]::Out.WriteLine($out)
   [Console]::Out.Flush()
-  Start-Sleep -Milliseconds 2000
+  Start-Sleep -Milliseconds 1000
 }
 `
 
@@ -861,11 +862,22 @@ async function startMediaMonitor(): Promise<void> {
           }
           const sig = `${state.title}|${state.artist}|${state.status}|${state.app}`
           const changed = sig !== mediaSig
-          // 进度每 2s 同步一次；封面只在换曲/变化时随包发送，渲染端沿用上一张
+          // 进度每 1s 同步一次；封面只在换曲/变化时随包发送，渲染端沿用上一张
           if (changed || state.status !== 'None') {
             mediaSig = sig
             mediaState = state
             broadcast(IPC.islandMedia, changed ? state : { ...state, art: '' })
+          }
+          // 换曲 → 重新匹配歌词；停止播放 → 清空
+          const songKey = state.title && state.status !== 'None' ? `${state.title}|${state.artist}` : ''
+          if (songKey !== lastLyricSong) {
+            lastLyricSong = songKey
+            if (songKey && lyricsEnabled()) void ensureLyrics(state.title, state.artist)
+            else if (!songKey) {
+              lyricKey = ''
+              lyricLines = []
+              broadcast(IPC.islandLyrics, { key: '', lines: [] })
+            }
           }
         } catch {
           /* 非 JSON 行忽略 */
@@ -900,6 +912,143 @@ function stopMediaMonitor(): void {
 
 export function getIslandMedia(): IslandMedia {
   return { ...mediaState }
+}
+
+// ===== 灵动岛歌词（SMTC 歌曲信息 → 网易云按"歌名+歌手"匹配取带时间戳 LRC） =====
+// QQ音乐/酷狗/网易云/汽水等播放器都接入系统媒体控制，所以不依赖任何一家私有
+// 接口：统一从系统拿到"正在放什么、放到第几秒"，歌词按歌曲信息联网匹配。
+// LRC 解析在 shared/lrc.ts（渲染端与测试共用）。
+export type { LyricLine as IslandLyricLine } from '../shared/lrc'
+import { parseLrc as parseLrcRaw } from '../shared/lrc'
+import type { LyricLine } from '../shared/lrc'
+
+export interface IslandLyrics {
+  /** 歌曲标识（title|artist），渲染端用来判断歌词是否属于当前播放的歌 */
+  key: string
+  lines: LyricLine[]
+}
+
+const LYRICS_KEY = 'dd-island-lyrics'
+
+function lyricsEnabled(): boolean {
+  return (configAll()[LYRICS_KEY] ?? '1') !== '0'
+}
+
+let lyricKey = ''
+let lyricLines: LyricLine[] = []
+let lyricSeq = 0
+/** 最近换曲的标识；为空 = 没有在放歌 */
+let lastLyricSong = ''
+/** LRU：最近 40 首的歌词，切回常听的歌不用重新联网 */
+const lyricCache = new Map<string, LyricLine[]>()
+
+function parseLrc(raw: string): LyricLine[] {
+  return parseLrcRaw(raw)
+}
+
+async function fetchJson(url: string, form?: string): Promise<{ [k: string]: unknown } | null> {
+  try {
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), 8000)
+    const res = await fetch(url, {
+      method: form ? 'POST' : 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        Referer: 'https://music.163.com',
+        ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {})
+      },
+      body: form,
+      signal: ac.signal
+    })
+    clearTimeout(timer)
+    if (!res.ok) return null
+    return (await res.json()) as { [k: string]: unknown }
+  } catch {
+    return null
+  }
+}
+
+/** 搜索结果里翻唱/变体很多：按歌名相似度 + 歌手重合打分后依次取词（前 3 个候选） */
+function normSong(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/\s+/g, '')
+    .replace(/[（(【[].*?[)）\]】]/g, '')
+}
+
+function scoreCandidate(c: { name: string; artists: string }, title: string, artist: string): number {
+  const n = normSong(c.name)
+  const t = normSong(title)
+  let s = 0
+  if (n === t) s += 100
+  else if (n.startsWith(t)) s += 60
+  else if (n.includes(t)) s += 30
+  const al = c.artists.toLowerCase()
+  const toks = artist.toLowerCase().split(/[/、,，&]+/).map((x) => x.trim()).filter(Boolean)
+  for (const tok of toks) if (tok && al.includes(tok)) s += 40
+  return s
+}
+
+async function fetchLyrics(title: string, artist: string): Promise<LyricLine[]> {
+  interface SearchSong {
+    id: number
+    name: string
+    artists?: { name: string }[]
+  }
+  const candidates: { id: number; name: string; artists: string }[] = []
+  const seen = new Set<number>()
+  const queries = [`${title} ${artist}`.trim(), title]
+  for (const q of queries) {
+    const j = await fetchJson(
+      `https://music.163.com/api/search/get/web?s=${encodeURIComponent(q)}&type=1&limit=8&offset=0`
+    )
+    const songs =
+      ((j?.result as { songs?: SearchSong[] } | undefined)?.songs as SearchSong[] | undefined) ?? []
+    for (const s of songs) {
+      if (!s?.id || seen.has(s.id)) continue
+      seen.add(s.id)
+      candidates.push({ id: s.id, name: String(s.name ?? ''), artists: (s.artists ?? []).map((a) => a.name).join('/') })
+    }
+    if (candidates.length >= 10) break
+  }
+  candidates.sort((x, y) => scoreCandidate(y, title, artist) - scoreCandidate(x, title, artist))
+  for (const c of candidates.slice(0, 3)) {
+    const j = await fetchJson(`https://music.163.com/api/song/lyric?os=pc&id=${c.id}&lv=-1&kv=-1&tv=-1`)
+    const raw = String((j?.lrc as { lyric?: string } | undefined)?.lyric ?? '')
+    const lines = parseLrc(raw)
+    if (lines.length >= 5) return lines
+  }
+  return []
+}
+
+async function ensureLyrics(title: string, artist: string): Promise<void> {
+  const key = `${title}|${artist}`
+  const seq = ++lyricSeq
+  const cached = lyricCache.get(key)
+  if (cached) {
+    lyricKey = key
+    lyricLines = cached
+    broadcast(IPC.islandLyrics, { key, lines: cached })
+    return
+  }
+  // 取词期间先清空，避免上一首的歌词贴到新歌上
+  lyricKey = ''
+  lyricLines = []
+  broadcast(IPC.islandLyrics, { key: '', lines: [] })
+  const lines = await fetchLyrics(title, artist)
+  if (seq !== lyricSeq) return
+  lyricCache.set(key, lines)
+  if (lyricCache.size > 40) {
+    const oldest = lyricCache.keys().next().value
+    if (oldest !== undefined) lyricCache.delete(oldest)
+  }
+  lyricKey = key
+  lyricLines = lines
+  broadcast(IPC.islandLyrics, { key, lines })
+}
+
+export function getIslandLyrics(): IslandLyrics {
+  return { key: lyricKey, lines: lyricLines }
 }
 
 // ===== 音量 / CapsLock 轻提示（只读轮询，不注入按键、不改系统状态） =====
@@ -1040,6 +1189,11 @@ export function initIsland(): void {
   })
   // 媒体：查询当前状态 + 播控（prev/toggle/next → 虚拟媒体键）
   ipcMain.handle(IPC.islandGetMedia, () => getIslandMedia())
+  ipcMain.handle(IPC.islandGetLyrics, () => getIslandLyrics())
+  // 渲染端打开歌词开关：重置换曲标记，下一个媒体帧（≤1s）自动按当前歌曲重新取词
+  ipcMain.on(IPC.islandLyricsRefresh, () => {
+    lastLyricSong = ''
+  })
   ipcMain.on(IPC.islandMediaAction, (_e, action: string) => {
     if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)
     else if (action === 'next') sendMediaKey(VK_MEDIA_NEXT_TRACK)
