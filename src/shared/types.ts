@@ -60,7 +60,6 @@ export interface WidgetConfig {
     | 'weather'
     | 'monitor'
     | 'countdown'
-    | 'spectrum'
     | 'todo'
     | 'clipboard'
     | 'notifications'

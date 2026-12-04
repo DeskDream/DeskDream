@@ -598,7 +598,7 @@ function startPushServer(): void {
           ok: true,
           service: 'DeskDream Island',
           usage:
-            'POST /push {"id":"build-1","title":"...","body":"...","seconds":8,"progress":42,"open_uri":"https://...","actions":[{"label":"同意","id":"yes"}],"callback":"http://127.0.0.1:9000/cb"} | DELETE /push/{id} | POST /widget {"type":"calendar|memo|weather|monitor|countdown|spectrum|todo|clipboard|notifications"}'
+            'POST /push {"id":"build-1","title":"...","body":"...","seconds":8,"progress":42,"open_uri":"https://...","actions":[{"label":"同意","id":"yes"}],"callback":"http://127.0.0.1:9000/cb"} | DELETE /push/{id} | POST /widget {"type":"calendar|memo|weather|monitor|countdown|todo|clipboard|notifications"}'
         })
       )
       return

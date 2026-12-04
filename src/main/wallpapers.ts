@@ -406,9 +406,10 @@ function showWallpaperWindow(id: string, kind: WallpaperKind, entry: string): vo
       wallTarget && wallTarget.id === id && wallTarget.kind === kind && wallTarget.entry === entry
     wallTarget = target
     if (!same) navigateWall(win, target)
-    // 窗口被复用时帧率可能还是上一次暂停态的 1fps，这里按当前状态校正
+    // 窗口被复用时帧率可能还是上一次暂停态的 1fps，这里按当前状态校正。
+    // 节流必须永远关闭：壁纸窗在 z 序最底会被 Chromium 判成遮挡而冻帧（暂停用 setFrameRate 实现）
     win.webContents.setFrameRate(paused ? 1 : 30)
-    win.webContents.setBackgroundThrottling(!paused)
+    win.webContents.setBackgroundThrottling(false)
     // 窗口保持挂载；若此前被隐藏（异常状态）则恢复显示
     if (!win.isVisible()) {
       mountWallpaper(win)
@@ -444,7 +445,7 @@ function showWallpaperWindow(id: string, kind: WallpaperKind, entry: string): vo
       backgroundThrottling: false
     }
   })
-  created.webContents.setBackgroundThrottling(!paused)
+  created.webContents.setBackgroundThrottling(false)
   created.webContents.setFrameRate(paused ? 1 : 30)
   // web 壁纸是第三方页面：只负责渲染，不允许导航或新开窗口
   lockThirdPartyWindow(created)
@@ -558,7 +559,7 @@ export function setWallpaperPaused(p: boolean): void {
   void saveState()
   if (wallWindow && !wallWindow.isDestroyed()) {
     wallWindow.webContents.setFrameRate(p ? 1 : 30)
-    wallWindow.webContents.setBackgroundThrottling(!p)
+    wallWindow.webContents.setBackgroundThrottling(false)
   }
 }
 

@@ -381,9 +381,9 @@ const api = {
   fenceDragMove: (id: string, x: number, y: number): void => {
     ipcRenderer.send(IPC.fenceDragMove, id, x, y)
   },
-  /** 右下角手柄调整大小（transparent 窗口边缘原生拖拽不可靠） */
-  fenceResize: (id: string, width: number, height: number): void => {
-    ipcRenderer.send(IPC.fenceResize, id, width, height)
+  /** 八方向缩放（transparent 窗口边缘原生拖拽不可靠）；west/north 需带新原点 */
+  fenceResize: (id: string, width: number, height: number, x?: number, y?: number): void => {
+    ipcRenderer.send(IPC.fenceResize, id, width, height, x, y)
   },
   /** 拖动/缩放结束：解算到不与小部件重叠的位置 */
   fenceSettle: (id: string): void => {

@@ -456,41 +456,102 @@
   background-color: rgb(var(--panel-2) / 0.38);
 }
 
-/* ===== 右下角调节手柄：悬停显示，拖拽改窗口大小（transparent 窗口边缘拖拽不可靠） ===== */
+/* ===== 八方向缩放手柄：四边 + 四角，悬停分区时淡入 ===== */
+/* .fence overflow:hidden，手柄一律贴内缘放置（负偏移会被裁掉） */
 
 .fence-resize {
   position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 18px;
-  height: 18px;
   z-index: 20;
-  cursor: nwse-resize;
-  border-radius: 5px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 3px;
   opacity: 0;
   transition: opacity 0.15s;
 }
 
-.fence:hover .fence-resize,
-.fence-resize:active {
-  opacity: 0.55;
+/* 四边：细长热区 */
+.fence-resize--n,
+.fence-resize--s {
+  left: 14px;
+  right: 14px;
+  height: 7px;
+  cursor: ns-resize;
 }
 
-.fence-resize:hover {
-  opacity: 1;
+.fence-resize--n {
+  top: 0;
 }
 
-.fence-resize::before {
+.fence-resize--s {
+  bottom: 0;
+}
+
+.fence-resize--e,
+.fence-resize--w {
+  top: 14px;
+  bottom: 14px;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.fence-resize--e {
+  right: 0;
+}
+
+.fence-resize--w {
+  left: 0;
+}
+
+/* 四角：方块热区 */
+.fence-resize--ne,
+.fence-resize--nw,
+.fence-resize--se,
+.fence-resize--sw {
+  width: 16px;
+  height: 16px;
+}
+
+.fence-resize--nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.fence-resize--se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+
+.fence-resize--ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.fence-resize--sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+/* 右下角保留一个可见的小拐角提示（原单手柄的观感） */
+.fence-resize--se::before {
   content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
   width: 9px;
   height: 9px;
   border-right: 2.5px solid currentColor;
   border-bottom: 2.5px solid currentColor;
   border-radius: 1px;
+}
+
+.fence:hover .fence-resize,
+.fence-resize:active {
+  opacity: 0.45;
+}
+
+.fence-resize:hover {
+  opacity: 0.9;
 }
 
 /* 关闭确认：复用小部件确认浮层样式，层级抬到调节手柄之上 */

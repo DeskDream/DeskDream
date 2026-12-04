@@ -116,8 +116,16 @@ export default function DockEditor(): React.JSX.Element {
     saveDockSync(on)
     setSyncOn(on)
     setEditing(null)
-    if (on) setPins(loadDockPins())
-    else setDockEntries(ensureDockEntries())
+    if (on) {
+      // 开同步：以「当前 Dock 快照」为准重建固定列表——快照里有什么 Dock 就继续显示什么，
+      // 切换瞬间一个图标都不丢；直接沿用旧 pins 的话，从没同步过的用户会看到 Dock 突然清空
+      // （这正是「开了同步但内容不对」的主要来源）
+      const ids = dockEntries.map((e) => e.id)
+      if (ids.length > 0) persist(ids)
+      else setPins(loadDockPins())
+    } else {
+      setDockEntries(ensureDockEntries())
+    }
   }
 
   const persistLook = (patch: Partial<DockLook>): void => {

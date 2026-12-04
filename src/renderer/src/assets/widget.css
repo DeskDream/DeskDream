@@ -3607,22 +3607,6 @@
   border-color: rgba(255, 255, 255, 0.6);
 }
 
-/* —— 频谱 · 深夜紫（衬托紫→蓝音柱） —— */
-.widget--spectrum {
-  --w-ink: #fff;
-  --w-ink-2: rgba(255, 255, 255, 0.7);
-  --w-ink-3: rgba(255, 255, 255, 0.5);
-  --w-fill: rgba(255, 255, 255, 0.12);
-  --w-fill-2: rgba(255, 255, 255, 0.22);
-  --w-accent: #a78bfa;
-  --w-accent-ink: #c4b5fd;
-  --w-accent-fill: rgba(167, 139, 250, 0.26);
-  background:
-    radial-gradient(120% 80% at 50% 110%, rgba(139, 92, 246, 0.5), transparent 60%),
-    linear-gradient(165deg, #181b3d 0%, #2a2160 55%, #491d8f 100%);
-  border-color: rgba(167, 139, 250, 0.32);
-}
-
 /* —— 浅纸卡可读性校准 ——
    深色卡上「白字 + 低透明度」是层次，换到纸卡上同样的透明度会发灰，
    所以纸卡按深墨色重新给一档更实的次级文字。 */

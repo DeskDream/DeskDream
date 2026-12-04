@@ -16,6 +16,7 @@ import {
   APPS_KEY,
   WEB_KEY,
   DOCK_SYNC_KEY,
+  DOCK_PINS_KEY,
   DOCK_LOCAL_KEY,
   DOCK_ICON_KEY,
   DOCK_GAP_KEY,
@@ -63,7 +64,7 @@ export default function Dock(): React.JSX.Element {
         setPins(loadDockPins())
       } else if (e.key === DOCK_LOCAL_KEY) {
         setDockEntries(loadDockEntries())
-      } else if (e.key === 'dd-dock-pins-v2') {
+      } else if (e.key === DOCK_PINS_KEY) {
         try {
           setPins(e.newValue ? (JSON.parse(e.newValue) as string[]) : [])
         } catch {
@@ -174,11 +175,56 @@ export default function Dock(): React.JSX.Element {
     return resolved
   }, [syncOn, dockEntries, launcherApps, pins, webEntries])
 
+  // ===== 图标过多：先自动缩小（最小 30px），缩到底仍放不下再折叠成「+N」=====
+  // 旧行为是 .dock-root overflow:hidden 直接裁掉超出的图标，用户毫无感知地丢图标。
+  const [vw, setVw] = useState(window.innerWidth)
+  useEffect(() => {
+    const onResize = (): void => setVw(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  const MIN_ICON = 30
+  // 胶囊内固定件的经验宽度：分隔线 + 添加按钮 + 启动台按钮 + 胶囊内边距
+  const FIXED_W = 160
+  /** 放得下时的实际图标边长（≤ 用户设定值；图标少时不缩） */
+  const effIcon = useMemo(() => {
+    const n = dockApps.length
+    if (n === 0) return look.icon
+    const avail = vw - 32 - FIXED_W
+    const fit = Math.floor((avail - look.gap * n) / n) - 8
+    return Math.max(MIN_ICON, Math.min(look.icon, fit))
+  }, [vw, dockApps.length, look.icon, look.gap])
+  /** 缩到最小仍放不下时的可见数量（其余收进 +N） */
+  const maxVisible = useMemo(() => {
+    const n = dockApps.length
+    if (n === 0) return 0
+    const avail = vw - 32 - FIXED_W
+    const fitAll = Math.floor((avail - look.gap * n) / n) - 8
+    if (fitAll >= MIN_ICON) return n
+    // 减掉溢出按钮自己占的一个槽位
+    return Math.max(0, Math.floor((avail + look.gap) / (MIN_ICON + 8 + look.gap)) - 1)
+  }, [vw, dockApps.length, look.gap])
+  // slice 是前缀截取：itemRefs 的下标仍与 dockApps 对齐，放大/拖拽排序不受影响
+  const visibleApps = maxVisible >= dockApps.length ? dockApps : dockApps.slice(0, maxVisible)
+  const overflowCount = dockApps.length - visibleApps.length
+
   // scales 必须与 dockApps 长度严格同步：图标列表变化（运行中追加/取消固定）
   // 后如果 scales 还是旧长度，按索引取值会错位，表现为「一群图标一起缩放」
   useEffect(() => {
     setScales((prev) => (prev.length === dockApps.length ? prev : dockApps.map(() => 1)))
   }, [dockApps])
+
+  // 同步模式下清理已失效的固定项：启动台条目被删后 pins 里会留下死键，
+  // 解析时被静默跳过，表现为「开了同步但 Dock 少图标/对不上」
+  useEffect(() => {
+    if (!syncOn || pins === null) return
+    const known = new Set([...launcherApps.map((a) => a.id), ...webEntries.map((w) => w.id)])
+    const alive = pins.filter((k) => known.has(k))
+    if (alive.length !== pins.length) {
+      setPins(alive)
+      saveDockPins(alive)
+    }
+  }, [syncOn, pins, launcherApps, webEntries])
 
   // 拖拽排序/删除的事件监听在 drag 期间只注册一次，闭包里的 state 会过期，统一走 ref 读最新值
   const dockAppsRef = useRef(dockApps)
@@ -500,7 +546,7 @@ export default function Dock(): React.JSX.Element {
       className="dock-root"
       style={
         {
-          '--dock-icon': `${look.icon}px`,
+          '--dock-icon': `${effIcon}px`,
           '--dock-gap': `${look.gap}px`
         } as React.CSSProperties
       }
@@ -523,8 +569,8 @@ export default function Dock(): React.JSX.Element {
       >
         {/* 只在应用图标区域内计算放大，启动台按钮/空白处不受影响 */}
         <div className="dock-apps" onMouseMove={handleMove} onMouseLeave={handleLeave}>
-          {dockApps.length === 0 && <span className="dock-empty-hint">{t('dock.empty.hint')}</span>}
-          {dockApps.map((a, i) => {
+          {visibleApps.length === 0 && <span className="dock-empty-hint">{t('dock.empty.hint')}</span>}
+          {visibleApps.map((a, i) => {
             const isRunning = isItemRunning(a.target, a.name)
             const isDragging = drag?.id === a.id
             return (
@@ -568,6 +614,16 @@ export default function Dock(): React.JSX.Element {
               </div>
             )
           })}
+          {overflowCount > 0 && (
+            <div
+              className="dock-item"
+              onClick={() => window.api.toggleLauncher()}
+              title={t('dock.overflow.tip', { count: overflowCount })}
+            >
+              <span className="dock-label">{t('dock.overflow.tip', { count: overflowCount })}</span>
+              <span className="dock-overflow">+{overflowCount}</span>
+            </div>
+          )}
         </div>
         <div className="dock-sep" />
         {/* 添加应用：直接打开 Dock 编辑器（不用再去右键菜单找） */}

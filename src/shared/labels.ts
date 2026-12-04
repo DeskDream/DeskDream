@@ -12,7 +12,6 @@ export const WIDGET_LABEL: Record<string, MsgKey> = {
   weather: 'widget.kind.weather',
   monitor: 'widget.kind.monitor',
   countdown: 'widget.kind.countdown',
-  spectrum: 'widget.kind.spectrum',
   todo: 'widget.kind.todo',
   clipboard: 'widget.kind.clipboard',
   notifications: 'widget.kind.notifications',

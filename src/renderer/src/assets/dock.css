@@ -46,6 +46,28 @@ html.dock-page #root {
   white-space: nowrap;
 }
 
+/* 溢出折叠：图标缩到最小仍放不下时，收进「+N」，点击打开启动台 */
+.dock-overflow {
+  width: var(--dock-icon, 44px);
+  height: var(--dock-icon, 44px);
+  border-radius: calc(var(--dock-icon, 44px) * 0.25);
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--dock-icon, 44px) * 0.34);
+  font-weight: 600;
+  color: rgb(var(--fg) / 0.72);
+  background: rgb(var(--glass) / 0.1);
+  border: 1px dashed rgb(var(--glass) / 0.3);
+  transition: background 0.12s, color 0.12s;
+}
+
+.dock-item:hover .dock-overflow {
+  background: rgb(var(--glass) / 0.18);
+  color: rgb(var(--fg));
+}
+
 .dock-item {
   position: relative;
   width: calc(var(--dock-icon, 44px) + 8px);

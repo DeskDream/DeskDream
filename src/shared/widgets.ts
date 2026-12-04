@@ -20,7 +20,6 @@ export type BuiltinWidgetType =
   | 'weather'
   | 'monitor'
   | 'countdown'
-  | 'spectrum'
   | 'todo'
   | 'clipboard'
   | 'notifications'
@@ -91,12 +90,6 @@ export const WIDGETS: WidgetMeta[] = [
     type: 'countdown',
     name: '倒计时',
     desc: '距离目标日期还有几天',
-    defaultLayout: '1x1'
-  },
-  {
-    type: 'spectrum',
-    name: '音频频谱',
-    desc: '跟随系统声音起舞的音柱',
     defaultLayout: '1x1'
   },
   {

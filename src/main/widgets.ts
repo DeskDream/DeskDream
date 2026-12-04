@@ -71,7 +71,6 @@ export interface WidgetDef {
     | 'weather'
     | 'monitor'
     | 'countdown'
-    | 'spectrum'
     | 'todo'
     | 'clipboard'
     | 'notifications'
@@ -142,6 +141,10 @@ async function load(): Promise<void> {
   if (loaded) return
   const r = await loadJson<WidgetConfig[]>(configPath())
   if (Array.isArray(r.value)) configs = r.value
+  // 已下架的内置类型（音频频谱）：配置里残留的直接丢弃并回写，避免渲染端拿到未知类型
+  const before = configs.length
+  configs = configs.filter((c) => c.type === 'custom-html' || widgetMeta(c.type) !== undefined)
+  if (configs.length !== before) void save()
   // 一次性迁移（旧版每个部件尺寸各不相同）：按最接近的布局预设归一，
   // 并重排为整齐的行式布局；写 layoutV 防止覆盖用户之后的手动摆放。
   let dirty = false

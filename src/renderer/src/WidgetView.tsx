@@ -4,7 +4,6 @@ import { MemoWidget } from './widgets/MemoWidget'
 import { WeatherWidget } from './widgets/WeatherWidget'
 import { MonitorWidget } from './widgets/MonitorWidget'
 import { CountdownWidget } from './widgets/CountdownWidget'
-import { SpectrumWidget } from './widgets/SpectrumWidget'
 import { TodoWidget } from './widgets/TodoWidget'
 import { ClipboardWidget } from './widgets/ClipboardWidget'
 import { NotificationsWidget } from './widgets/NotificationsWidget'
@@ -26,7 +25,6 @@ const REGISTRY: Record<string, () => React.JSX.Element> = {
   weather: () => <WeatherWidget />,
   monitor: () => <MonitorWidget />,
   countdown: () => <CountdownWidget />,
-  spectrum: () => <SpectrumWidget />,
   todo: () => <TodoWidget />,
   clipboard: () => <ClipboardWidget />,
   notifications: () => <NotificationsWidget />,

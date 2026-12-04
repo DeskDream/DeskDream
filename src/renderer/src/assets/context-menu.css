@@ -1,19 +1,22 @@
-/* ===== 自绘右键菜单（独立置顶小窗口，page=menu） ===== */
+/* ===== 自绘右键菜单（独立置顶小窗口，page=menu） =====
+ * 统一设计语言 v2：深色玻璃 + 细描边 + 大圆角，桌面分区 / Dock / 小部件 / 桌宠
+ * 四处右键共用这一份样式，任何调整都会同步到全部入口。 */
 
 .ctx-menu {
   position: fixed;
   z-index: 9999;
   /* 父容器可能是 pointer-events:none 的透明覆盖层（如 Dock），菜单必须自己恢复可点击 */
   pointer-events: auto;
-  min-width: 200px;
-  padding: 5px;
-  border-radius: 14px;
-  background: linear-gradient(180deg, rgba(33, 35, 44, 0.985), rgba(24, 26, 33, 0.985));
-  border: 1px solid rgb(var(--glass) / 0.09);
+  min-width: 210px;
+  padding: 6px;
+  border-radius: 15px;
+  background: linear-gradient(180deg, rgba(32, 34, 43, 0.92), rgba(22, 24, 31, 0.94));
+  backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid rgb(var(--glass) / 0.1);
   box-shadow:
-    0 18px 44px rgba(0, 0, 0, 0.5),
-    0 2px 8px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgb(var(--glass) / 0.06);
+    0 24px 60px rgb(var(--scrim) / 0.55),
+    0 4px 14px rgb(var(--scrim) / 0.35),
+    inset 0 1px 0 rgb(var(--glass) / 0.08);
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -22,6 +25,19 @@
     'Microsoft YaHei UI',
     sans-serif;
   user-select: none;
+  animation: ctx-in 0.13s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  transform-origin: top left;
+}
+
+@keyframes ctx-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 /* 弹出式菜单窗口：窗口本身就是菜单，铺满窗口左上角 */
@@ -51,29 +67,36 @@
 .ctx-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   width: 100%;
   min-height: 34px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: rgb(var(--fg) / 0.88);
+  color: rgb(var(--fg) / 0.86);
   font-size: 12.5px;
+  font-weight: 500;
   font-family: inherit;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition:
+    background 0.1s ease,
+    color 0.1s ease;
 }
 
 .ctx-item:hover {
-  background: rgb(var(--glass) / 0.08);
+  background: rgb(var(--accent-rgb) / 0.16);
   color: rgb(var(--fg));
 }
 
+.ctx-item:active {
+  background: rgb(var(--accent-rgb) / 0.26);
+}
+
 .ctx-item.on {
-  background: rgb(var(--glass) / 0.05);
+  background: rgb(var(--glass) / 0.06);
 }
 
 .ctx-ico {
@@ -82,12 +105,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: rgb(var(--fg) / 0.48);
-  transition: color 0.12s ease;
+  color: rgb(var(--fg) / 0.44);
+  transition: color 0.1s ease;
 }
 
 .ctx-item:hover .ctx-ico {
-  color: rgb(var(--fg) / 0.8);
+  color: rgb(var(--fg) / 0.82);
 }
 
 .ctx-item.on .ctx-ico {
@@ -149,7 +172,7 @@
 .ctx-layouts {
   display: flex;
   gap: 5px;
-  padding: 3px 5px 6px;
+  padding: 4px 5px 7px;
 }
 
 .ctx-layout {
@@ -164,15 +187,18 @@
   padding: 8px 4px 6px;
   border: 1px solid transparent;
   border-radius: 10px;
-  background: rgb(var(--glass) / 0.035);
+  background: rgb(var(--glass) / 0.04);
   color: rgb(var(--fg) / 0.7);
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition:
+    background 0.1s ease,
+    border-color 0.1s ease,
+    color 0.1s ease;
 }
 
 .ctx-layout:hover {
-  background: rgb(var(--glass) / 0.08);
+  background: rgb(var(--glass) / 0.09);
   color: rgb(var(--fg));
 }
 
@@ -186,7 +212,7 @@
 }
 
 .ctx-layout.on {
-  background: rgb(var(--accent-rgb) / 0.1);
+  background: rgb(var(--accent-rgb) / 0.12);
   border-color: rgb(var(--accent-rgb) / 0.5);
   color: #cfe9ff;
 }
@@ -215,17 +241,18 @@
 
 /* 分组标题 */
 .ctx-header {
-  padding: 8px 10px 4px;
-  color: rgb(var(--fg) / 0.36);
+  padding: 9px 10px 5px;
+  color: rgb(var(--fg) / 0.34);
   font-size: 10.5px;
-  letter-spacing: 0.08em;
+  font-weight: 600;
+  letter-spacing: 0.09em;
   user-select: none;
 }
 
 .ctx-sep {
   height: 1px;
-  margin: 5px 7px;
-  background: rgb(var(--glass) / 0.07);
+  margin: 5px 8px;
+  background: rgb(var(--glass) / 0.09);
 }
 
 /* 危险操作 */
@@ -238,6 +265,10 @@
 }
 
 .ctx-item.danger:hover {
-  background: rgb(var(--danger-deep-rgb) / 0.16);
+  background: rgb(var(--danger-deep-rgb) / 0.18);
   color: var(--danger-light);
+}
+
+.ctx-item.danger:active {
+  background: rgb(var(--danger-deep-rgb) / 0.28);
 }

@@ -144,8 +144,10 @@ export function decideBehavior(input: BehaviorInput): BehaviorDecision {
     }
   }
 
-  // 7) 长时间没互动：在闲逛 / 伸懒腰 / 打盹之间摇一次，不叠加台词
-  if (input.idleMs > 100_000) {
+  // 7) 长时间没互动：在闲逛 / 伸懒腰 / 打盹之间摇一次，不叠加台词。
+  //    有音乐在放时跳过（energy ≥ 0.12）：开着律动时它在跳舞，关了律动也
+  //    不该在歌声里自己乱走——这正是「听歌时桌宠自己位移」的来源。
+  if (input.idleMs > 100_000 && input.energy < 0.12) {
     const r = Math.random()
     if (r < 0.32) {
       return { activity: 'roam', roamDir: Math.random() < 0.5 ? -1 : 1, intensity: 0, line: undefined }

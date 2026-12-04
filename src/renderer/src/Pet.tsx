@@ -931,9 +931,13 @@ function PetMain(): React.JSX.Element {
 
   /* ---------- 行为状态机：闲逛 / 打盹 / 伸懒腰 / 专注 / 律动 ---------- */
 
-  /** 三个行为开关（控制中心可关，默认全开） */
-  const flagOn = (key: string): boolean => localStorage.getItem(key) !== '0'
-  const [grooveOn, setGrooveOn] = useState(() => flagOn('dd-pet-groove'))
+  /** 三个行为开关（控制中心可关）。除律动外默认全开；律动默认关——
+   * 听歌就点头摇摆是特色，但「默认 Everyone 一放歌桌宠就抖」太吵，改成主动开启 */
+  const flagOn = (key: string, def = true): boolean => {
+    const v = localStorage.getItem(key)
+    return v === null ? def : v !== '0'
+  }
+  const [grooveOn, setGrooveOn] = useState(() => flagOn('dd-pet-groove', false))
   const [awareOn, setAwareOn] = useState(() => flagOn('dd-pet-aware'))
   const [lifeOn, setLifeOn] = useState(() => flagOn('dd-pet-life'))
   const [activity, setActivity] = useState<PetActivity>('idle')
@@ -953,7 +957,7 @@ function PetMain(): React.JSX.Element {
   useEffect(() => {
     const onStorage = (e: StorageEvent): void => {
       if (e.key !== null && !e.key.startsWith('dd-pet-')) return
-      setGrooveOn(flagOn('dd-pet-groove'))
+      setGrooveOn(flagOn('dd-pet-groove', false))
       setAwareOn(flagOn('dd-pet-aware'))
       setLifeOn(flagOn('dd-pet-life'))
     }
@@ -1025,10 +1029,28 @@ function PetMain(): React.JSX.Element {
     return () => window.clearTimeout(id)
   }, [beatState.beat])
 
+  // 音频/翻译/闲逛步进都走 ref：它们变化频繁（能量每 50ms 一变、切语言换 t），
+  // 若进 effect 依赖会导致 4s 决策循环被反复重建——旧写法正是「一切语言 /
+  // 一放歌桌宠就随机抖动或位移」的根源（重跑时立即 tick 了一次）。
+  const beatRef = useRef(beatState)
+  beatRef.current = beatState
+  const sayRef = useRef(say)
+  sayRef.current = say
+  const tRef = useRef(t)
+  tRef.current = t
+  const roamStepRef = useRef(roamStep)
+  roamStepRef.current = roamStep
+  const startedTickRef = useRef(false)
+  /** 自上次决策以来出现过的新节拍数（真节拍，不再是能量阈值） */
+  const seenBeatRef = useRef(0)
+
   // 主决策循环：4s 一拍，把所有输入交给纯函数，再翻译成窗口动作
   useEffect(() => {
     if (form !== 'desktop' || skinMode === 'empty') return
     const tick = (): void => {
+      const beat = beatRef.current
+      const hasNewBeat = grooveOn && beat.beat !== seenBeatRef.current
+      seenBeatRef.current = beat.beat
       const minute = sittingRef.current.update(Date.now(), ambientRef.current.idle)
       setLongSitting(minute)
       const d = decideBehavior({
@@ -1036,8 +1058,8 @@ function PetMain(): React.JSX.Element {
         idleMs: Date.now() - interactRef.current,
         systemIdle: ambientRef.current.idle,
         foreground: awareOn ? ambientRef.current.exe : '',
-        energy: grooveOn ? beatState.energy : 0,
-        beat: grooveOn && beatState.energy > 0.2,
+        energy: grooveOn ? beat.energy : 0,
+        beat: hasNewBeat,
         greeted: greetedRef.current,
         longSittingMin: lifeOn ? minute : 0,
         lastTalkAt: lastTalkRef.current
@@ -1050,7 +1072,7 @@ function PetMain(): React.JSX.Element {
           setMode('sleep')
           if (d.line) {
             lastTalkRef.current = Date.now()
-            say(t(d.line))
+            sayRef.current(tRef.current(d.line))
           }
         }
         return
@@ -1059,7 +1081,7 @@ function PetMain(): React.JSX.Element {
 
       if (d.line) {
         lastTalkRef.current = Date.now()
-        say(t(d.line))
+        sayRef.current(tRef.current(d.line))
       }
       if (d.activity === 'greet') {
         greetedRef.current = true
@@ -1072,17 +1094,22 @@ function PetMain(): React.JSX.Element {
       }
       // 闲逛：只在自由活动开着、且用户没在拖动时执行
       if (d.activity === 'roam' && lifeOn && modeRef.current === 'idle') {
-        roamStep(d.roamDir)
+        roamStepRef.current(d.roamDir)
       }
       // 空闲随机换个表情，保持「活着」的感觉
       if (Math.random() < 0.12) {
         exprRef.current?.(IDLE_EXPR_KINDS[Math.floor(Math.random() * IDLE_EXPR_KINDS.length)])
       }
     }
-    tick()
+    // 立即决策仅限首次进入桌面形态；此后语言切换等导致的重跑只重置定时器，
+    // 不再补一拍随机行为（切语言不该有概率触发闲逛/伸懒腰）
+    if (!startedTickRef.current) {
+      startedTickRef.current = true
+      tick()
+    }
     const id = window.setInterval(tick, 4000)
     return () => window.clearInterval(id)
-  }, [form, skinMode, awareOn, grooveOn, lifeOn, beatState.energy, say, t, roamStep])
+  }, [form, skinMode, awareOn, grooveOn, lifeOn])
 
   /* ---------- 灵动岛联动：推送 / 复制 → 桌宠表情、动作和台词 ---------- */
   const moodAtRef = useRef(0)

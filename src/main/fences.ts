@@ -252,21 +252,23 @@ export function dragMove(id: string, x: number, y: number): void {
   scheduleSave()
 }
 
-/** 右下角手柄调整大小：组件板内按配置改尺寸并推给渲染端 */
-export function resizeFence(id: string, width: number, height: number): void {
+/** 分区缩放：渲染端八方向手柄调用；west/north 方向需同时移动原点（x/y 可选） */
+export function resizeFence(id: string, width: number, height: number, x?: number, y?: number): void {
   const c = configs.find((x) => x.id === id)
   if (!c) return
   if (!Number.isFinite(width) || !Number.isFinite(height)) return
   const r = fenceRect(c)
   const w = Math.max(140, Math.round(width))
   const h = Math.max(140, Math.round(height))
-  // 缩放也不允许超出屏幕右/下边界
-  const { x, y } = clampToBoard(r.x, r.y, w, h)
-  c.x = x
-  c.y = y
+  const px = Number.isFinite(x) ? Math.round(x as number) : r.x
+  const py = Number.isFinite(y) ? Math.round(y as number) : r.y
+  // 缩放也不允许超出屏幕边界
+  const { x: cx, y: cy } = clampToBoard(px, py, w, h)
+  c.x = cx
+  c.y = cy
   c.width = w
   c.height = h
-  sendBoardEvent(IPC.fenceBoardMove, { id, x, y, width: w, height: h })
+  sendBoardEvent(IPC.fenceBoardMove, { id, x: cx, y: cy, width: w, height: h })
   scheduleSave()
 }
 

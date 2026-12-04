@@ -852,6 +852,11 @@ if (process.env.DD_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-allow-origins', '*')
 }
 
+// 动态壁纸挂在 WorkerW 之下、z 序全屏最底，Chromium 的原生遮挡检测会把它当成
+// 「被完全遮挡」而把渲染帧率节流到停摆——表现为壁纸开起来过一会儿就不动了。
+// 壁纸类应用的标准解法：直接关掉这条特性（帧率上限仍由 setFrameRate 控制）。
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+
 app.whenReady().then(async () => {
   if (shouldQuit) return
   // 开发模式下清掉 HTTP 缓存，避免窗口加载到上一次构建的旧 renderer 代码
@@ -1511,8 +1516,15 @@ app.whenReady().then(async () => {
   ipcMain.on(IPC.fenceDragMove, (_e, id: string, x: number, y: number) => {
     if (typeof id === 'string') dragMove(id, x, y)
   })
-  ipcMain.on(IPC.fenceResize, (_e, id: string, w: number, h: number) => {
-    if (typeof id === 'string') resizeFence(id, Number(w), Number(h))
+  ipcMain.on(IPC.fenceResize, (_e, id: string, w: number, h: number, x?: number, y?: number) => {
+    if (typeof id !== 'string') return
+    resizeFence(
+      id,
+      Number(w),
+      Number(h),
+      Number.isFinite(Number(x)) ? Number(x) : undefined,
+      Number.isFinite(Number(y)) ? Number(y) : undefined
+    )
   })
   ipcMain.on(IPC.fenceSettle, (_e, id: string) => {
     if (typeof id === 'string') settleFence(id)

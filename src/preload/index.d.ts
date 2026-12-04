@@ -189,7 +189,7 @@ declare global {
       setFenceLocked: (id: string, locked: boolean) => Promise<FenceConfig | null>
       fenceDragStart: (id: string) => Promise<{ x: number; y: number } | null>
       fenceDragMove: (id: string, x: number, y: number) => void
-      fenceResize: (id: string, width: number, height: number) => void
+      fenceResize: (id: string, width: number, height: number, x?: number, y?: number) => void
       fenceSettle: (id: string) => void
       fenceInputFocus: (id: string) => void
       fenceInputBlur: (id: string) => void

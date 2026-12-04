@@ -23,7 +23,6 @@ const BUILTIN: { type: string; descKey: MsgKey; tagKey: MsgKey }[] = [
   { type: 'weather', descKey: 'store.w.weather.desc', tagKey: 'store.tag.life' },
   { type: 'monitor', descKey: 'store.w.monitor.desc', tagKey: 'store.tag.tool' },
   { type: 'countdown', descKey: 'store.w.countdown.desc', tagKey: 'store.tag.efficiency' },
-  { type: 'spectrum', descKey: 'store.w.spectrum.desc', tagKey: 'store.tag.vibe' },
   { type: 'todo', descKey: 'store.w.todo.desc', tagKey: 'store.tag.efficiency' },
   { type: 'clipboard', descKey: 'store.w.clipboard.desc', tagKey: 'store.tag.tool' },
   { type: 'notifications', descKey: 'store.w.notifications.desc', tagKey: 'store.tag.tool' },
@@ -101,15 +100,6 @@ function WidgetPreview({ type }: { type: string }): React.JSX.Element {
             <i className={`pv-todo-check${r.done ? ' on' : ''}`} />
             <i className="pv-todo-line" style={{ width: r.width }} />
           </div>
-        ))}
-      </div>
-    )
-  }
-  if (type === 'spectrum') {
-    return (
-      <div className="pv-spec">
-        {[32, 58, 88, 46, 74, 38, 82, 52, 28].map((h, i) => (
-          <i key={i} style={{ height: `${h}%` }} />
         ))}
       </div>
     )
@@ -614,6 +604,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                           <span className="store-wcard-name">
                             {WIDGET_LABEL[w.type] ? t(WIDGET_LABEL[w.type]) : w.type}
                           </span>
+                          <i className="store-badge-official">{t('store.badge.official')}</i>
                           <span className="store-wcard-tag">{t(w.tagKey)}</span>
                         </div>
                         <p className="store-wcard-desc">{t(w.descKey)}</p>
@@ -699,6 +690,9 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     <span className="store-pet-meta">
                       <b>
                         {m.name}
+                        {m.builtin && (
+                          <i className="store-badge-official">{t('store.badge.official')}</i>
+                        )}
                         {m.id === 'mengmeng' && (
                           <i className="store-pet-badge">{t('store.default')}</i>
                         )}
@@ -860,7 +854,12 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         )}
                       </div>
                       <div className="store-wall-meta">
-                        <b>{w.name}</b>
+                        <b>
+                          {w.name}
+                          {w.builtin && (
+                            <i className="store-badge-official">{t('store.badge.official')}</i>
+                          )}
+                        </b>
                         <span>
                           {w.desc || t(w.kind === 'static' ? 'store.wallStaticDesc' : 'store.wallDynamicDesc')}
                         </span>

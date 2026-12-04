@@ -17,7 +17,6 @@ import {
   IconHourglass,
   IconListCheck,
   IconMapPin,
-  IconMic,
   IconNote,
   IconPlus,
   IconPuzzle,
@@ -43,7 +42,6 @@ const TYPE_ICONS: Record<string, IconFn> = {
   weather: IconWind,
   monitor: IconActivity,
   countdown: IconHourglass,
-  spectrum: IconMic,
   todo: IconListCheck,
   clipboard: IconClipboard,
   notifications: IconBell,
@@ -770,7 +768,6 @@ function NoticePanel(): React.JSX.Element {
 
 const INFO_KEY: Record<string, MsgKey> = {
   monitor: 'wset.info.monitor',
-  spectrum: 'wset.info.spectrum',
   'custom-html': 'wset.info.customHtml'
 }
 

@@ -358,6 +358,27 @@ function Section(props: { title: string; children: React.ReactNode }): React.JSX
   )
 }
 
+/** 关于页的作者与对外链接：上线时只需改这一个对象 */
+const ABOUT = {
+  author: 'Desk Dream Team',
+  site: 'https://desk-dream.app',
+  feedback: 'https://desk-dream.app/feedback',
+  privacy: 'https://desk-dream.app/privacy',
+  /** 检查更新：返回 {"version":"x.y.z"} 的 JSON；不可达时如实提示网络不可用 */
+  releases: 'https://desk-dream.app/version.json'
+}
+
+/** 语义化版本比较：a 大于 b 返回正数 */
+function cmpVersion(a: string, b: string): number {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0)
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
 export default function Settings(): React.JSX.Element {
   const winDrag = useWindowDrag()
   /** 界面语言：t 随语言切换换 identity，整页文案随之重渲染 */
@@ -396,7 +417,11 @@ export default function Settings(): React.JSX.Element {
   const [petMode, setPetMode] = useState<PetMode>('desktop')
   /** 桌宠行为开关：自由活动 / 音乐律动 / 桌面感知（存 localStorage，桌宠窗口监听 storage 即时生效） */
   const [petLife, setPetLife] = useState(() => localStorage.getItem('dd-pet-life') !== '0')
-  const [petGroove, setPetGroove] = useState(() => localStorage.getItem('dd-pet-groove') !== '0')
+  // 律动默认关（未设置过时）——与 Pet 端 flagOn('dd-pet-groove', false) 对齐
+  const [petGroove, setPetGroove] = useState(() => {
+    const v = localStorage.getItem('dd-pet-groove')
+    return v === null ? false : v !== '0'
+  })
   const [petAware, setPetAware] = useState(() => localStorage.getItem('dd-pet-aware') !== '0')
   const [dockSync, setDockSync] = useState<boolean>(loadDockSync)
   const [dockCount, setDockCount] = useState(0)
@@ -438,6 +463,9 @@ export default function Settings(): React.JSX.Element {
   // 通用
   /** 关于页：版本 / 运行时由主进程 app.getVersion() 提供，渲染端不写死 */
   const [build, setBuild] = useState<BuildInfo | null>(null)
+  /** 检查更新状态机（见 ABOUT.releases） */
+  const [checkState, setCheckState] = useState<'idle' | 'checking' | 'latest' | 'new' | 'fail'>('idle')
+  const [newVersion, setNewVersion] = useState('')
   const [shellIntegrated, setShellIntegrated] = useState(false)
   const [shellBusy, setShellBusy] = useState(false)
   const [autoStart, setAutoStart] = useState(false)
@@ -448,6 +476,36 @@ export default function Settings(): React.JSX.Element {
 
   const countDock = (syncOn: boolean): number =>
     syncOn ? loadDockPins().length : loadDockEntries().length
+
+  /** 检查更新：请求 ABOUT.releases 的 {"version":"x.y.z"}，与当前版本比较 */
+  const runCheck = (): void => {
+    if (checkState === 'checking') return
+    setCheckState('checking')
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 8000)
+    fetch(ABOUT.releases, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((data: { version?: string }) => {
+        const v = String(data.version ?? '').trim()
+        if (!v) throw new Error('bad payload')
+        setNewVersion(v)
+        setCheckState(cmpVersion(v, build?.version ?? '0.0.0') > 0 ? 'new' : 'latest')
+      })
+      .catch(() => setCheckState('fail'))
+      .finally(() => window.clearTimeout(timer))
+  }
+
+  /** 检查更新行的说明文案：随状态机切换（如实反馈，查不到就说查不到） */
+  const checkDesc =
+    checkState === 'checking'
+      ? t('about.check.checking')
+      : checkState === 'latest'
+        ? t('about.check.latest')
+        : checkState === 'new'
+          ? t('about.check.new', { version: newVersion })
+          : checkState === 'fail'
+            ? t('about.check.fail')
+            : t('about.check.desc')
 
   const refreshWidgets = (): void => {
     void window.api
@@ -1466,22 +1524,53 @@ export default function Settings(): React.JSX.Element {
                 <Row name={t('about.version.name')} desc={t('about.version.desc')}>
                   <code className="about-val">v{build?.version ?? '—'}</code>
                 </Row>
-                <Row name={t('about.electron.name')} desc={t('about.electron.desc')}>
-                  <code className="about-val">{build?.electron ?? '—'}</code>
+              </Section>
+
+              <Section title={t('about.links.section')}>
+                <Row name={t('about.author')} desc={t('about.author.desc')}>
+                  <code className="about-val">{ABOUT.author}</code>
                 </Row>
-                <Row name={t('about.chrome.name')} desc={t('about.chrome.desc')}>
-                  <code className="about-val">{build?.chrome ?? '—'}</code>
+                <Row name={t('about.site')} desc={ABOUT.site}>
+                  <button
+                    className="settings-btn"
+                    onClick={() => window.api.openExternal(ABOUT.site)}
+                  >
+                    {t('about.open')}
+                  </button>
                 </Row>
-                <Row name={t('about.node.name')} desc={t('about.node.desc')}>
-                  <code className="about-val">{build?.node ?? '—'}</code>
+                <Row name={t('about.feedback')} desc={t('about.feedback.desc')}>
+                  <button
+                    className="settings-btn"
+                    onClick={() => window.api.openExternal(ABOUT.feedback)}
+                  >
+                    {t('about.open')}
+                  </button>
                 </Row>
-                <Row name={t('about.platform.name')} desc={t('about.platform.desc')}>
-                  <code className="about-val">{build?.platform ?? '—'}</code>
+                <Row name={t('about.privacy')} desc={t('about.privacy.desc')}>
+                  <button
+                    className="settings-btn"
+                    onClick={() => window.api.openExternal(ABOUT.privacy)}
+                  >
+                    {t('about.open')}
+                  </button>
+                </Row>
+                <Row name={t('about.check')} desc={checkDesc}>
+                  <button
+                    className="settings-btn"
+                    disabled={checkState === 'checking'}
+                    onClick={runCheck}
+                  >
+                    {t('about.check.btn')}
+                  </button>
                 </Row>
               </Section>
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.1</span>
+                    <span className="about-log-text">{t('about.log.1110')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.0</span>
                     <span className="about-log-text">{t('about.log.1100')}</span>

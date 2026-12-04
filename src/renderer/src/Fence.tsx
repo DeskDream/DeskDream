@@ -279,34 +279,78 @@ export default function Fence({
     e.stopPropagation()
   }
 
-  // ===== 右下角手柄调整大小（transparent 窗口边缘原生拖拽在 Windows 上不可靠） =====
+  // ===== 八方向缩放（四边 + 四角手柄；transparent 窗口边缘原生拖拽在 Windows 上不可靠） =====
+  // west/north 方向缩放要同时挪动原点，所以除了宽高还带上新的屏幕坐标。
 
-  const resizeRef = useRef<{ w: number; h: number; x: number; y: number } | null>(null)
+  type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
+  const RESIZE_MIN_W = 200
+  const RESIZE_MIN_H = 150
+  const resizeRef = useRef<{
+    dir: ResizeDir
+    w: number
+    h: number
+    x: number
+    y: number
+    sx: number
+    sy: number
+  } | null>(null)
   const resizeRafRef = useRef(0)
 
-  const onResizePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (e.button !== 0 || !cfg) return
-    e.stopPropagation()
-    e.preventDefault()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    // 组件板内按卡片容器尺寸算初始大小；独立窗口时退回视口尺寸
-    const box = e.currentTarget.closest('.board-item') as HTMLElement | null
-    resizeRef.current = {
-      w: box?.offsetWidth ?? window.innerWidth,
-      h: box?.offsetHeight ?? window.innerHeight,
-      x: e.screenX,
-      y: e.screenY
+  const onResizePointerDown =
+    (dir: ResizeDir) =>
+    (e: React.PointerEvent<HTMLDivElement>): void => {
+      if (e.button !== 0 || !cfg) return
+      e.stopPropagation()
+      e.preventDefault()
+      e.currentTarget.setPointerCapture(e.pointerId)
+      // 组件板内按卡片容器尺寸算初始大小；独立窗口时退回视口尺寸。
+      // 容器屏幕坐标 = 板窗口 screenX/Y + 容器在窗口内的偏移（板窗口铺满主屏）。
+      const box = e.currentTarget.closest('.board-item') as HTMLElement | null
+      const rect = (box ?? document.body).getBoundingClientRect()
+      resizeRef.current = {
+        dir,
+        w: box?.offsetWidth ?? window.innerWidth,
+        h: box?.offsetHeight ?? window.innerHeight,
+        x: Math.round(window.screenX + rect.left),
+        y: Math.round(window.screenY + rect.top),
+        sx: e.screenX,
+        sy: e.screenY
+      }
     }
-  }
 
   const onResizePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const st = resizeRef.current
     if (!st || !cfg || resizeRafRef.current) return
-    const nw = Math.max(200, st.w + (e.screenX - st.x))
-    const nh = Math.max(150, st.h + (e.screenY - st.y))
+    const dx = e.screenX - st.sx
+    const dy = e.screenY - st.sy
+    let nw = st.w
+    let nh = st.h
+    let nx = st.x
+    let ny = st.y
+    if (st.dir.includes('e')) nw = st.w + dx
+    if (st.dir.includes('s')) nh = st.h + dy
+    if (st.dir.includes('w')) {
+      nw = st.w - dx
+      nx = st.x + dx
+    }
+    if (st.dir.includes('n')) {
+      nh = st.h - dy
+      ny = st.y + dy
+    }
+    if (st.dir.includes('w') && nw < RESIZE_MIN_W) {
+      nx = st.x + st.w - RESIZE_MIN_W
+      nw = RESIZE_MIN_W
+    }
+    if (st.dir.includes('n') && nh < RESIZE_MIN_H) {
+      ny = st.y + st.h - RESIZE_MIN_H
+      nh = RESIZE_MIN_H
+    }
+    nw = Math.max(RESIZE_MIN_W, nw)
+    nh = Math.max(RESIZE_MIN_H, nh)
+    const moving = st.dir.includes('w') || st.dir.includes('n')
     resizeRafRef.current = requestAnimationFrame(() => {
       resizeRafRef.current = 0
-      window.api.fenceResize(cfg.id, nw, nh)
+      window.api.fenceResize(cfg.id, nw, nh, moving ? nx : undefined, moving ? ny : undefined)
     })
   }
 
@@ -450,14 +494,17 @@ export default function Fence({
             </div>
           </div>
         )}
-        {/* 右下角调节手柄：悬停显示，拖拽改窗口大小 */}
-        <div
-          className="fence-resize"
-          onPointerDown={onResizePointerDown}
-          onPointerMove={onResizePointerMove}
-          onPointerUp={onResizePointerUp}
-          title={t('widget.resize.title')}
-        />
+        {/* 八方向缩放手柄：四边 + 四角，悬停卡片时淡入，拖拽改窗口大小 */}
+        {(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const).map((dir) => (
+          <div
+            key={dir}
+            className={`fence-resize fence-resize--${dir}`}
+            onPointerDown={onResizePointerDown(dir)}
+            onPointerMove={onResizePointerMove}
+            onPointerUp={onResizePointerUp}
+            title={t('widget.resize.title')}
+          />
+        ))}
       </div>
       {/* 操作条与小部件同款：悬停淡入的深色胶囊，顺序一致：固定 → 关闭 */}
       <div
