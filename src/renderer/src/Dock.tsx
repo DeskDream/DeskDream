@@ -215,10 +215,24 @@ export default function Dock(): React.JSX.Element {
   }, [dockApps])
 
   // 同步模式下清理已失效的固定项：启动台条目被删后 pins 里会留下死键，
-  // 解析时被静默跳过，表现为「开了同步但 Dock 少图标/对不上」
+  // 解析时被静默跳过，表现为「开了同步但 Dock 少图标/对不上」。
+  // 另一个坑：从没固定过任何东西的用户开同步后 pins 是空的，Dock 直接清空、
+  // 启动台也「没变化」——此时用启动台条目（名字序）自动播种 pins，
+  // 让 Dock 立刻有内容、启动台立刻有可跟随的顺序，用户随后拖 Dock 即自定义排序。
   useEffect(() => {
     if (!syncOn || pins === null) return
     const known = new Set([...launcherApps.map((a) => a.id), ...webEntries.map((w) => w.id)])
+    if (pins.length === 0) {
+      const seed = [...launcherApps, ...webEntries]
+        .map((x) => ({ id: x.id, name: x.name }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+        .map((x) => x.id)
+      if (seed.length > 0) {
+        setPins(seed)
+        saveDockPins(seed)
+      }
+      return
+    }
     const alive = pins.filter((k) => known.has(k))
     if (alive.length !== pins.length) {
       setPins(alive)

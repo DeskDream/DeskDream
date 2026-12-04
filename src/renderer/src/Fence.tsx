@@ -306,6 +306,11 @@ export default function Fence({
       e.stopPropagation()
       e.preventDefault()
       e.currentTarget.setPointerCapture(e.pointerId)
+      // 关键：进入「拖拽保持态」。手柄全贴在分区边缘，向外拖大时光标必然滑出
+      // 分区矩形，主进程看门狗 16ms 内会把板切回穿透态，resize 当场断链——
+      // 这正是「分区大小调节不了」的根因。复用 fenceDragStart 的保持态，
+      // 松手时 fenceSettle 会解除（与整卡拖拽同一生命周期）。
+      window.api.fenceDragStart(cfg.id).catch(() => {})
       // 组件板内按卡片容器尺寸算初始大小；独立窗口时退回视口尺寸。
       // 容器屏幕坐标 = 板窗口 screenX/Y + 容器在窗口内的偏移（板窗口铺满主屏）。
       const box = e.currentTarget.closest('.board-item') as HTMLElement | null

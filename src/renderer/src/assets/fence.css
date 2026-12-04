@@ -472,7 +472,7 @@
   left: 18px;
   right: 18px;
   height: 12px;
-  cursor: ns-resize;
+  cursor: ns-resize !important;
 }
 
 .fence-resize--n {
@@ -488,7 +488,7 @@
   top: 18px;
   bottom: 18px;
   width: 12px;
-  cursor: ew-resize;
+  cursor: ew-resize !important;
 }
 
 .fence-resize--e {
@@ -511,25 +511,25 @@
 .fence-resize--nw {
   top: 0;
   left: 0;
-  cursor: nwse-resize;
+  cursor: nwse-resize !important;
 }
 
 .fence-resize--se {
   bottom: 0;
   right: 0;
-  cursor: nwse-resize;
+  cursor: nwse-resize !important;
 }
 
 .fence-resize--ne {
   top: 0;
   right: 0;
-  cursor: nesw-resize;
+  cursor: nesw-resize !important;
 }
 
 .fence-resize--sw {
   bottom: 0;
   left: 0;
-  cursor: nesw-resize;
+  cursor: nesw-resize !important;
 }
 
 /* 可见指示 · 四边：边缘居中短条，悬停分区即出现，一眼知道「这里能拉」 */
