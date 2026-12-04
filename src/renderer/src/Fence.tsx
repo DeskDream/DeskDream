@@ -86,7 +86,9 @@ export default function Fence({
 
   const onContextMenu = (e: React.MouseEvent): void => {
     if (!cfg) return
+    // 排版与 Dock / 小部件 / 桌宠统一：头部标识 → 主操作 → 配置组 → 开关与入口 → 危险区收尾
     const items: MenuItem[] = [
+      { header: true, label: cfg.title || folderLabel || t('fence.untitled') },
       {
         label: adding ? t('fence.extracting') : t('fence.addItems'),
         icon: 'plus',
@@ -138,6 +140,7 @@ export default function Fence({
         onClick: toggleLocked
       },
       { label: t('fence.new'), icon: 'plus', onClick: () => void window.api.addFence() },
+      { separator: true, label: '' },
       {
         label: t('fence.delete'),
         icon: 'trash',

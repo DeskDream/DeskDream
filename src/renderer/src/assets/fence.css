@@ -466,12 +466,12 @@
   transition: opacity 0.15s;
 }
 
-/* 四边：细长热区 */
+/* 四边：宽热区（12px，进出都好抓） */
 .fence-resize--n,
 .fence-resize--s {
-  left: 14px;
-  right: 14px;
-  height: 7px;
+  left: 18px;
+  right: 18px;
+  height: 12px;
   cursor: ns-resize;
 }
 
@@ -485,9 +485,9 @@
 
 .fence-resize--e,
 .fence-resize--w {
-  top: 14px;
-  bottom: 14px;
-  width: 7px;
+  top: 18px;
+  bottom: 18px;
+  width: 12px;
   cursor: ew-resize;
 }
 
@@ -499,13 +499,13 @@
   left: 0;
 }
 
-/* 四角：方块热区 */
+/* 四角：大热区（22px） */
 .fence-resize--ne,
 .fence-resize--nw,
 .fence-resize--se,
 .fence-resize--sw {
-  width: 16px;
-  height: 16px;
+  width: 22px;
+  height: 22px;
 }
 
 .fence-resize--nw {
@@ -532,26 +532,94 @@
   cursor: nesw-resize;
 }
 
-/* 右下角保留一个可见的小拐角提示（原单手柄的观感） */
-.fence-resize--se::before {
+/* 可见指示 · 四边：边缘居中短条，悬停分区即出现，一眼知道「这里能拉」 */
+.fence-resize::after {
   content: '';
   position: absolute;
-  right: 5px;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+.fence-resize--n::after {
+  left: 50%;
+  top: 5px;
+  width: 30px;
+  height: 3px;
+  transform: translateX(-50%);
+}
+
+.fence-resize--s::after {
+  left: 50%;
   bottom: 5px;
-  width: 9px;
-  height: 9px;
-  border-right: 2.5px solid currentColor;
-  border-bottom: 2.5px solid currentColor;
+  width: 30px;
+  height: 3px;
+  transform: translateX(-50%);
+}
+
+.fence-resize--e::after {
+  top: 50%;
+  right: 5px;
+  width: 3px;
+  height: 30px;
+  transform: translateY(-50%);
+}
+
+.fence-resize--w::after {
+  top: 50%;
+  left: 5px;
+  width: 3px;
+  height: 30px;
+  transform: translateY(-50%);
+}
+
+/* 可见指示 · 四角：L 形拐角，各自朝向 */
+.fence-resize--ne::before,
+.fence-resize--nw::before,
+.fence-resize--se::before,
+.fence-resize--sw::before {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid currentColor;
   border-radius: 1px;
+}
+
+.fence-resize--se::before {
+  right: 6px;
+  bottom: 6px;
+  border-right-width: 2.5px;
+  border-bottom-width: 2.5px;
+}
+
+.fence-resize--sw::before {
+  left: 6px;
+  bottom: 6px;
+  border-left-width: 2.5px;
+  border-bottom-width: 2.5px;
+}
+
+.fence-resize--ne::before {
+  right: 6px;
+  top: 6px;
+  border-right-width: 2.5px;
+  border-top-width: 2.5px;
+}
+
+.fence-resize--nw::before {
+  left: 6px;
+  top: 6px;
+  border-left-width: 2.5px;
+  border-top-width: 2.5px;
 }
 
 .fence:hover .fence-resize,
 .fence-resize:active {
-  opacity: 0.45;
+  opacity: 0.55;
 }
 
 .fence-resize:hover {
-  opacity: 0.9;
+  opacity: 1;
 }
 
 /* 关闭确认：复用小部件确认浮层样式，层级抬到调节手柄之上 */

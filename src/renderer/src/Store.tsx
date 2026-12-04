@@ -597,7 +597,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     <article className={`store-wcard${isIn ? ' in' : ''}`} key={w.type}>
                       <div className={`store-wcard-art art-${w.type}`} aria-hidden>
                         <WidgetPreview type={w.type} />
-                        {isIn && <span className="store-wcard-badge">{t('store.added')}</span>}
+                        {isIn && (
+                          <span className="store-wcard-badge" title={t('store.added')}>
+                            <IconCheck size={12} />
+                          </span>
+                        )}
                       </div>
                       <div className="store-wcard-body">
                         <div className="store-wcard-line">

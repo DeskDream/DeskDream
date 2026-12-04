@@ -328,10 +328,12 @@ export default function Dock(): React.JSX.Element {
     }
 
   const pillMenu = (e: React.MouseEvent): void => {
+    // 排版与分区/小部件/桌宠统一：头部标识 → 入口组 → 分隔线 → 其它
     openMenu(e, [
+      { header: true, label: 'Dock' },
       { label: t('dock.menu.store'), onClick: () => window.api.openStore() },
-      { label: t('dock.menu.edit'), onClick: () => window.api.openDockEditor() },
-      { label: t('dock.menu.settings'), onClick: () => window.api.openSettings() },
+      { label: t('dock.menu.edit'), icon: 'edit', onClick: () => window.api.openDockEditor() },
+      { label: t('dock.menu.settings'), icon: 'sliders', onClick: () => window.api.openSettings() },
       { separator: true, label: '' },
       { label: t('dock.menu.launcher'), onClick: () => window.api.toggleLauncher() }
     ])

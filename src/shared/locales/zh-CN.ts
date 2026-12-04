@@ -178,10 +178,10 @@ export const zhCN = {
   // ===== Dock 页 =====
   'dock.show.name': '显示 Dock',
   'dock.show.desc': '关闭后 Dock 从桌面隐藏，配置保留',
-  'dock.sync.name': '与启动台同步',
-  'dock.sync.desc': '名称/图标随启动台变化；关闭则 Dock 独立一套',
+  'dock.sync.name': '启动台同步 Dock',
+  'dock.sync.desc': '启动台按 Dock 固定列表排序，名称/图标保持一致；关闭则 Dock 独立一套',
   'dock.count.name': '{count} 个图标',
-  'dock.count.sync': '同步模式：条目来自启动台的固定项',
+  'dock.count.sync': '同步模式：启动台跟随 Dock 固定列表',
   'dock.count.local': '独立模式：Dock 自己的一套条目',
   'dock.tip': 'Dock 上长按图标可拖动排序，拖出 Dock 删除；右键图标可打开或移除',
   'dock.menu.openWeb': '打开网页',
@@ -448,8 +448,8 @@ export const zhCN = {
   'dockEdit.title': '编辑 Dock',
   'dockEdit.sub': '左侧点选固定 · 右侧拖拽排序、改名换图标 · 改动实时生效',
   'dockEdit.emptyStage': 'Dock 还是空的',
-  'dockEdit.sync': '与启动台同步',
-  'dockEdit.syncOnTip': 'Dock 跟随启动台条目与顺序',
+  'dockEdit.sync': '启动台同步 Dock',
+  'dockEdit.syncOnTip': '启动台跟随 Dock 固定列表排序',
   'dockEdit.syncOffTip': 'Dock 使用独立快照，可单独改名/换图标',
   'dockEdit.icon': '图标',
   'dockEdit.gap': '间距',
@@ -709,6 +709,7 @@ export const zhCN = {
   'hk.inactive': '未生效',
 
   // ===== 关于页 =====
+  'about.log.1112': '本次更新：启动台同步方向改为跟随 Dock 固定列表；分区八方向缩放手柄全部可见化（四边指示条 + 四角拐角，热区加大）；动态壁纸运动幅度显著增强（更快的漂移/扫动/闪烁与流星）；商店「已添加」改为圆形对勾徽章；右键菜单排版全面统一（头部标识→主操作→配置→危险区收尾）。',
   'about.log.1110': '本次更新：右键菜单统一重设计；分区支持八方向缩放；Dock 图标过多自动缩小并折叠「+N」；修复开启同步后 Dock 与启动台对不上；移除音频频谱小部件；内置壁纸精选 6 张并修复动态壁纸中途冻帧；商店与壁纸加「官方」标签；关于页改版（作者/官网/反馈/隐私/检查更新）；桌宠律动改为默认关闭，修复切语言误触发动作。',
   'about.log.1100': '小部件改为「一个部件一套设计」：各自材质与强调色，不再跟随通用外观；控制中心新增关于页；桌面右键穿透加固。',
   'about.log.1080': 'Dock 冷启动白底修复：首屏改为透明淡入，确认合成表面干净后再显示。',

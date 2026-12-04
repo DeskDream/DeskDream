@@ -6,51 +6,51 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #04060d; }
   .stage { position: fixed; inset: 0; overflow: hidden; }
-  /* 照片缓慢推移：40s 一个来回，能察觉桌面"活着"，又不抢注意力 */
+  /* 照片缓慢推移：16s 一个来回，肉眼可感的漂移又不抢注意力 */
   .photo {
-    position: absolute; inset: -3%;
+    position: absolute; inset: -5%;
     background: url(photo.jpg) center / cover no-repeat;
-    animation: drift 26s ease-in-out infinite alternate;
+    animation: drift 16s ease-in-out infinite alternate;
     will-change: transform;
   }
   @keyframes drift {
     from { transform: scale(1) translate3d(0, 0, 0); }
-    to   { transform: scale(1.1) translate3d(-2.4%, 1.6%, 0); }
+    to   { transform: scale(1.15) translate3d(-3.2%, 2.2%, 0); }
   }
-  /* 极光：三大团柔光缓慢扫过天空（18~26s），叠加照片自带的极光带 */
+  /* 极光：三大团柔光扫过天空（6.5~11s），叠加照片自带的极光带 */
   .ribbon { position: absolute; border-radius: 50%; mix-blend-mode: screen; will-change: transform, opacity; }
   .r1 {
     left: -4%; top: -14%; width: 78%; height: 44vh;
     background: radial-gradient(ellipse at 50% 45%,
       rgba(80, 240, 190, 0.34) 0%, rgba(80, 240, 190, 0.14) 38%, rgba(80, 240, 190, 0) 68%);
-    animation: sweepA 12s ease-in-out infinite alternate;
+    animation: sweepA 8s ease-in-out infinite alternate;
   }
   .r2 {
     right: -8%; top: -6%; width: 66%; height: 38vh;
     background: radial-gradient(ellipse at 50% 45%,
       rgba(160, 120, 255, 0.30) 0%, rgba(160, 120, 255, 0.12) 40%, rgba(160, 120, 255, 0) 70%);
-    animation: sweepB 17s ease-in-out infinite alternate;
+    animation: sweepB 11s ease-in-out infinite alternate;
   }
   .r3 {
     left: 22%; top: -18%; width: 62%; height: 34vh;
     background: radial-gradient(ellipse at 50% 50%,
       rgba(120, 255, 225, 0.26) 0%, rgba(120, 255, 225, 0.10) 42%, rgba(120, 255, 225, 0) 72%);
-    animation: sweepA 9s ease-in-out infinite alternate-reverse;
+    animation: sweepA 6.5s ease-in-out infinite alternate-reverse;
   }
   @keyframes sweepA {
-    from { transform: translate3d(-9%, -1vh, 0) scale(0.86); opacity: 0.4; }
-    to   { transform: translate3d(9%, 3vh, 0) scale(1.2); opacity: 1; }
+    from { transform: translate3d(-14%, -2vh, 0) scale(0.82); opacity: 0.3; }
+    to   { transform: translate3d(14%, 4vh, 0) scale(1.24); opacity: 1; }
   }
   @keyframes sweepB {
-    from { transform: translate3d(8%, 2vh, 0) scale(1.18); opacity: 0.35; }
-    to   { transform: translate3d(-8%, -1.5vh, 0) scale(0.86); opacity: 0.9; }
+    from { transform: translate3d(12%, 3vh, 0) scale(1.2); opacity: 0.3; }
+    to   { transform: translate3d(-12%, -2vh, 0) scale(0.84); opacity: 1; }
   }
   .glow { position: absolute; border-radius: 50%; mix-blend-mode: screen; will-change: transform, opacity; }
-  /* 湖面倒影微光：呼吸 9s */
+  /* 湖面倒影微光：呼吸 4.5s */
   .g1 {
     left: 8%; bottom: -14%; width: 60vw; height: 24vh;
-    background: radial-gradient(ellipse at center, rgba(80, 240, 190, 0.16), rgba(80, 240, 190, 0) 70%);
-    animation: breathe 6.5s ease-in-out infinite alternate;
+    background: radial-gradient(ellipse at center, rgba(80, 240, 190, 0.2), rgba(80, 240, 190, 0) 70%);
+    animation: breathe 4.5s ease-in-out infinite alternate;
   }
   @keyframes breathe {
     from { transform: translate3d(0, 0, 0) scaleX(0.9); opacity: 0.45; }

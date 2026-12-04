@@ -1192,6 +1192,7 @@ function PetMain(): React.JSX.Element {
       { separator: true, label: '' },
       {
         label: t('pet.menu.hide'),
+        icon: 'close',
         danger: true,
         onClick: () => {
           window.api.petHide()

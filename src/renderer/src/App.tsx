@@ -7,6 +7,8 @@ import { accelKeys } from '../../shared/hotkeys'
 import {
   fileToIconDataUrl,
   hostOf,
+  loadDockPins,
+  loadDockSync,
   loadLauncherApps,
   loadWebEntries,
   newAppId,
@@ -16,6 +18,8 @@ import {
   saveWebEntries,
   APPS_KEY,
   WEB_KEY,
+  DOCK_PINS_KEY,
+  DOCK_SYNC_KEY,
   type LauncherApp,
   type WebEntry
 } from './webEntries'
@@ -91,6 +95,9 @@ export default function App(): React.JSX.Element {
   // 启动台条目完全由用户添加：自定义应用（app-*）+ 网页（web-*）
   const [webEntries, setWebEntries] = useState<WebEntry[]>(loadWebEntries)
   const [launcherApps, setLauncherApps] = useState<LauncherApp[]>(loadLauncherApps)
+  // 同步模式：启动台跟随 Dock——显示顺序按 Dock 固定列表（pins）排，Dock 里拖了什么顺序这里就什么顺序
+  const [dockSync, setDockSync] = useState<boolean>(loadDockSync)
+  const [dockPins, setDockPins] = useState<string[]>(loadDockPins)
   // 编辑弹窗 / 添加网页弹窗 / 添加应用（原生文件选择框打开期间暂停失焦收起）
   const [editing, setEditing] = useState<{ key: string; isWeb: boolean } | null>(null)
   const [draftName, setDraftName] = useState('')
@@ -144,6 +151,11 @@ export default function App(): React.JSX.Element {
       if (e.key === WEB_KEY || e.key === APPS_KEY || e.key === null) {
         refreshCustom()
       }
+      // Dock 固定列表/同步开关变化（Dock 编辑器里拖动、固定、取消固定）→ 启动台排序实时跟随
+      if (e.key === DOCK_PINS_KEY || e.key === DOCK_SYNC_KEY || e.key === null) {
+        setDockSync(loadDockSync())
+        setDockPins(loadDockPins())
+      }
     }
     window.addEventListener('storage', onStorage)
     return () => window.removeEventListener('storage', onStorage)
@@ -170,7 +182,9 @@ export default function App(): React.JSX.Element {
     return off
   }, [])
 
-  /** 全部瓦片：自定义应用 + 网页条目，按名字排序 */
+  /** 全部瓦片：自定义应用 + 网页条目。
+   * 独立模式按名字排序；同步模式跟随 Dock——固定项在前按 Dock 里的顺序排，
+   * 没固定的条目按名字排在后面（Dock 是用户整理的「主列表」，启动台镜像它）。 */
   const allItems = useMemo<Entry[]>(() => {
     const appItems: Entry[] = launcherApps.map((a) => ({
       id: a.id,
@@ -185,10 +199,18 @@ export default function App(): React.JSX.Element {
       icon: w.icon,
       isWeb: true
     }))
-    return [...appItems, ...webItems].sort((a, b) =>
+    const byName = [...appItems, ...webItems].sort((a, b) =>
       a.name.localeCompare(b.name, 'zh-Hans-CN')
     )
-  }, [launcherApps, webEntries])
+    if (!dockSync) return byName
+    const order = new Map(dockPins.map((id, i) => [id, i]))
+    // sort 稳定：同序值（都没固定 → MAX）保持名字序
+    return [...byName].sort(
+      (a, b) =>
+        (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+        (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+    )
+  }, [launcherApps, webEntries, dockSync, dockPins])
 
   const launchItem = (item: Entry): void => {
     if (!item.target) return
@@ -372,9 +394,9 @@ export default function App(): React.JSX.Element {
         [
           { label: t('launcher.menu.open'), onClick: () => launchItem(item) },
           { label: t('launcher.menu.rename'), onClick: () => openEdit(item) },
+          { label: t('dock.menu.reveal'), onClick: () => void window.api.showInFolder(item.target ?? '') },
           { separator: true, label: '' },
-          { label: t('launcher.menu.remove'), danger: true, onClick: () => deleteEntry(item) },
-          { label: t('dock.menu.reveal'), onClick: () => void window.api.showInFolder(item.target ?? '') }
+          { label: t('launcher.menu.remove'), danger: true, onClick: () => deleteEntry(item) }
         ],
         { refocusOnPick: true }
       )
