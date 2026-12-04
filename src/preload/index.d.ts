@@ -205,6 +205,10 @@ declare global {
       widgetHasData: (id: string) => Promise<boolean>
       importHtmlWidget: () => Promise<WidgetConfig | null>
       widgetDragStart: (id: string) => Promise<{ x: number; y: number } | null>
+      widgetBoardHotzone: (
+        id: string,
+        rect?: { x: number; y: number; w: number; h: number }
+      ) => void
       widgetDragMove: (id: string, x: number, y: number) => void
       widgetDragEnd: (id: string) => void
       widgetResize: (id: string, width: number, height: number) => void

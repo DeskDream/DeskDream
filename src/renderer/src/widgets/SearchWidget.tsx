@@ -41,6 +41,8 @@ export function SearchWidget(): React.JSX.Element {
   /** 引擎选择菜单（iTab 同款：点左侧徽标弹出引擎列表） */
   const [pickerOpen, setPickerOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const timerRef = useRef(0)
   /** 请求序号：联想请求可能乱序返回，只认最后一次 */
   const seqRef = useRef(0)
@@ -104,6 +106,30 @@ export function SearchWidget(): React.JSX.Element {
 
   const typed = q.trim().length > 0
 
+  // ===== 弹出浮层热区上报 =====
+  // 组件板的可交互判定（boardContains）只认卡片矩形，而引擎菜单 / 联想面板
+  // 是从卡片下方弹出的、超出窗口矩形——光标移上去看门狗会把板切回穿透态，
+  // 浮层点不到（「下拉选择平台不好使」的根因）。弹出期间把浮层的屏幕坐标
+  // 矩形上报给主进程，命中判定就包含浮层；收起时清除。
+  useEffect(() => {
+    const report = (): void => {
+      const el = pickerOpen ? menuRef.current : typed ? listRef.current : null
+      if (!el) {
+        window.api.widgetBoardHotzone(widgetId)
+        return
+      }
+      const r = el.getBoundingClientRect()
+      window.api.widgetBoardHotzone(widgetId, {
+        x: Math.round(window.screenX + r.left),
+        y: Math.round(window.screenY + r.top),
+        w: Math.round(r.width),
+        h: Math.round(r.height)
+      })
+    }
+    report()
+    return () => window.api.widgetBoardHotzone(widgetId)
+  }, [pickerOpen, sugs, typed, widgetId])
+
   return (
     <Chrome id={widgetId} name={t('widget.search.title')} focusOnTap bare>
       <div className="searchw" onPointerDown={() => inputRef.current?.focus()}>
@@ -148,7 +174,7 @@ export function SearchWidget(): React.JSX.Element {
           </button>
         </div>
         {pickerOpen && (
-          <div className="search-menu">
+          <div ref={menuRef} className="search-menu">
             {ENGINES.map((en) => (
               <button
                 key={en.id}
@@ -165,7 +191,7 @@ export function SearchWidget(): React.JSX.Element {
           </div>
         )}
         {typed && !pickerOpen && (
-          <div className="search-list">
+          <div ref={listRef} className="search-list">
             {sugs.length > 0 ? (
               sugs.map((s, i) => (
                 <button

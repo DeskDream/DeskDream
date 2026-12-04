@@ -179,6 +179,7 @@ export const IPC = {
   widgetDataChanged: 'widget:data-changed',
   widgetDragEnd: 'widget:drag-end',
   widgetDragMove: 'widget:drag-move',
+  widgetBoardHotzone: 'widget:board-hotzone',
   widgetDragStart: 'widget:drag-start',
   widgetFocus: 'widget:focus',
   widgetHasData: 'widget:has-data',

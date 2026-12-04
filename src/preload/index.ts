@@ -450,6 +450,14 @@ const api = {
     ipcRenderer.invoke(IPC.widgetImportHtml),
   widgetDragStart: (id: string): Promise<{ x: number; y: number } | null> =>
     ipcRenderer.invoke(IPC.widgetDragStart, id),
+  /** 弹出浮层热区上报：搜索菜单/联想面板超出卡片矩形，光标在其上时看门狗
+   * 需要把板保持可交互，否则浮层点不到（系统层穿透）。rect=屏幕坐标，缺省清除 */
+  widgetBoardHotzone: (
+    id: string,
+    rect?: { x: number; y: number; w: number; h: number }
+  ): void => {
+    ipcRenderer.send(IPC.widgetBoardHotzone, id, rect ?? null)
+  },
   widgetDragMove: (id: string, x: number, y: number): void => {
     ipcRenderer.send(IPC.widgetDragMove, id, x, y)
   },

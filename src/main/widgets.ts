@@ -397,7 +397,28 @@ function boardContains(x: number, y: number): boolean {
     const h = f.height ?? 380
     if (x >= (f.x ?? 0) && x < (f.x ?? 0) + w && y >= (f.y ?? 0) && y < (f.y ?? 0) + h) return true
   }
+  // 渲染端上报的弹出浮层热区（搜索菜单/联想面板等超出卡片矩形的区域）：
+  // 光标移到浮层上时若不命中，看门狗会把板切回穿透态，浮层就点不到——
+  // 这正是「搜索框下拉选择平台不好使」的根因（与分区 resize 断链同机制）
+  for (const r of boardHotzones.values()) {
+    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return true
+  }
   return false
+}
+
+/** 部件弹出浮层的屏幕坐标热区（id → 矩形）。渲染端弹出/收起时上报与清除 */
+const boardHotzones = new Map<string, { x: number; y: number; w: number; h: number }>()
+
+/** 上报/清除部件的浮层热区（rect 缺省 = 清除）。部件删除时同步清理 */
+export function setWidgetHotzone(
+  id: string,
+  rect?: { x: number; y: number; w: number; h: number }
+): void {
+  if (rect && Number.isFinite(rect.x) && Number.isFinite(rect.y) && rect.w > 0 && rect.h > 0) {
+    boardHotzones.set(id, { x: Math.round(rect.x), y: Math.round(rect.y), w: Math.round(rect.w), h: Math.round(rect.h) })
+  } else {
+    boardHotzones.delete(id)
+  }
 }
 
 function syncBoardInteractive(): void {
@@ -874,6 +895,7 @@ export async function removeWidget(id: string, opts?: { confirm?: boolean }): Pr
     if (res.response !== 1) return
   }
   configs = configs.filter((x) => x.id !== id)
+  boardHotzones.delete(id)
   await save()
   const win = windows.get(id)
   if (win && !win.isDestroyed()) win.destroy()

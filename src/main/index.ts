@@ -7,7 +7,7 @@ import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
-import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardState, locateWidget } from './widgets'
+import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardState, locateWidget, setWidgetHotzone } from './widgets'
 import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } from './widget-settings'
 import type { WidgetData } from './widgets'
 import { isWidgetLayout } from '../shared/widgets'
@@ -1576,6 +1576,15 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.widgetDragStart, (_e, id: string) => {
     if (typeof id === 'string') return widgetDragStart(id)
     return null
+  })
+  // 弹出浮层热区：搜索菜单/联想面板超出卡片矩形，光标在其上时板不能穿透
+  ipcMain.on(IPC.widgetBoardHotzone, (_e, id: string, rect: { x: number; y: number; w: number; h: number } | null) => {
+    if (typeof id !== 'string') return
+    if (rect && typeof rect.x === 'number' && typeof rect.y === 'number' && typeof rect.w === 'number' && typeof rect.h === 'number') {
+      setWidgetHotzone(id, rect)
+    } else {
+      setWidgetHotzone(id)
+    }
   })
   ipcMain.on(IPC.widgetDragMove, (_e, id: string, x: number, y: number) => {
     if (typeof id === 'string') widgetDragMove(id, x, y)

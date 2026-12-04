@@ -687,6 +687,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'hk.setFailed': 'Could not save',
   'hk.inactive': 'Inactive',
 
+  'about.log.1114': 'This release: fixed the smart search dropdown menu and suggestion panel being unclickable — popups extend past the card rect and the board got cut off by click-through; while a popup is open its area is now reported as an interactive hotzone.',
   'about.log.1113': 'This release: fixed fence resizing — dragging a handle past the edge no longer gets cut off by click-through (root cause), and resize cursors are restored; fixed the launcher sync toggle doing nothing — when the pin list is empty it is now seeded from launcher items, and Dock reordering syncs to the launcher instantly.',
   'about.log.1112': 'This release: the launcher now follows the Dock pin order when synced; fence resize handles are now visible on all edges and corners with larger hit zones; dynamic wallpapers move noticeably more (faster drift, sweeps, twinkle and meteors); the Store "added" badge is now a clean circular check; context menus share one unified layout.',
   'about.log.1110': 'This release: unified redesign of all context menus; 8-direction fence resizing; Dock auto-shrinks icons and folds overflow into +N; fixed Dock/Launcher sync mismatches; removed the audio spectrum widget; curated 6 built-in wallpapers and fixed dynamic wallpapers freezing; Official badges in the Store; refreshed About page (author/website/feedback/privacy/check updates); pet groove now off by default and no longer triggers on language switches.',
