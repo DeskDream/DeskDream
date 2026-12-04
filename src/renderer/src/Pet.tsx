@@ -1130,9 +1130,14 @@ function PetMain(): React.JSX.Element {
     [floorY, smoothMove, winSize.width]
   )
 
-  // 节拍脉冲：每次 beat 给立绘一个短促的缩放，形成「点头」
+  // 节拍脉冲：每次 beat 给立绘一个短促的缩放，形成「点头」。
+  // 节流 240ms：谱通量检测在鼓点密集时可能 180ms 连发，连续脉冲会显得像抽搐。
+  const lastPulseAtRef = useRef(0)
   useEffect(() => {
     if (beatState.beat === 0) return
+    const now = Date.now()
+    if (now - lastPulseAtRef.current < 240) return
+    lastPulseAtRef.current = now
     setPulse(true)
     const id = window.setTimeout(() => setPulse(false), 190)
     return () => window.clearTimeout(id)

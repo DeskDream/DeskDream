@@ -388,7 +388,9 @@ body.pet-page {
 }
 
 /* ===== 音乐律动（桌宠跟随系统音频节拍） ===== */
-/* 动画挂在模型元素上而不是 .pet-figure：外层 transform 用于挤压/拖拽，混用会互相覆盖 */
+/* 摇摆挂模型本体、节拍脉冲挂内层容器：父子 transform 独立合成，两个动画同时跑
+   互不打断。之前两个类抢同一个元素的 animation，每一拍把摇摆切成 0.2s 弹跳、
+   拍子结束摇摆又从头来，节拍密集时看起来就是抽搐。 */
 .pet-figure.groove .pet-img,
 .pet-figure.groove .pet-l2d-holder canvas,
 .pet-figure.groove .pet-three-holder canvas {
@@ -396,11 +398,11 @@ body.pet-page {
   animation: pet-groove 1.9s ease-in-out infinite;
 }
 
-/* 每一拍补一个短促的缩放：覆盖摇摆动画 200ms，形成「点头」 */
-.pet-figure.beat .pet-img,
-.pet-figure.beat .pet-l2d-holder canvas,
-.pet-figure.beat .pet-three-holder canvas {
-  animation: pet-beat 0.2s ease-out;
+/* 每一拍补一个短促的缩放：叠在摇摆之上，形成「点头」 */
+.pet-figure.beat .pet-l2d-holder,
+.pet-figure.beat .pet-three-holder,
+.pet-figure.beat .pet-img-holder {
+  animation: pet-beat 0.24s ease-out;
 }
 
 @keyframes pet-groove {
@@ -415,7 +417,7 @@ body.pet-page {
 
 @keyframes pet-beat {
   0% {
-    transform: scale(1.035);
+    transform: scale(1.028);
   }
   100% {
     transform: scale(1);
