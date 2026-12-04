@@ -52,11 +52,15 @@ export function useAudioBeat(enabled: boolean): BeatState {
         const src = ctx.createMediaStreamSource(new MediaStream([audio]))
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 512
-        analyser.smoothingTimeConstant = 0.62
+        // 平滑不能太高：0.6+ 会把鼓点瞬态抹成直线，节拍的相对突增就永远检测不到
+        analyser.smoothingTimeConstant = 0.3
         src.connect(analyser)
         const bins = new Uint8Array(analyser.frequencyBinCount)
-        // 低频段（约 20–120Hz）：鼓点/贝斯主要落在这里，能量变化最明显
-        const LOW_BINS = Math.max(4, Math.floor(bins.length * 0.06))
+        // 真正的低频段（约 0–280Hz）：鼓点/贝斯主要落在这里。
+        // 注意 bin 宽 ≈ 采样率/2/256 ≈ 94Hz，取 3 个 bin 就够——
+        // 之前取 6%（≈0–1.4kHz）把人声旋律也混进来，能量被进一步平均化。
+        const LOW_BINS = 3
+        // 快速基线（约 500ms 窗口）：鼓点相对它的突增就是节拍
         let avg = 0
         let beatCount = 0
         let lastBeat = 0
@@ -71,11 +75,11 @@ export function useAudioBeat(enabled: boolean): BeatState {
           let sum = 0
           for (let i = 0; i < LOW_BINS; i++) sum += bins[i]
           const energy = sum / (LOW_BINS * 255)
-          // 指数滑动平均：慢跟随，用于判断「有没有持续的音乐」
-          avg = avg * 0.94 + energy * 0.06
+          // 指数滑动平均：500ms 窗口，既跟上音乐响度变化，又留得住鼓点尖峰
+          avg = avg * 0.9 + energy * 0.1
           const nowMs = performance.now()
-          // 节拍：明显高于近期均值，且与上一次脉冲间隔 ≥180ms（≈333BPM 上限，够用）
-          if (energy > 0.2 && energy > avg * 1.35 && nowMs - lastBeat > 180) {
+          // 节拍：明显高于近期基线，且与上一次脉冲间隔 ≥180ms（≈333BPM 上限，够用）
+          if (energy > 0.15 && energy > avg * 1.3 && nowMs - lastBeat > 180) {
             lastBeat = nowMs
             beatCount++
             setState({ energy, beat: beatCount })
@@ -83,7 +87,7 @@ export function useAudioBeat(enabled: boolean): BeatState {
             return
           }
           // 能量变化不大就不 setState，避免每 50ms 触发一次 React 渲染
-          if (Math.abs(energy - lastEnergy) > 0.04) {
+          if (Math.abs(energy - lastEnergy) > 0.03) {
             lastEnergy = energy
             setState({ energy, beat: beatCount })
           }

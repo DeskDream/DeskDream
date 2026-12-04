@@ -1599,6 +1599,10 @@ export default function Settings(): React.JSX.Element {
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
                   <li>
+                    <span className="about-log-ver">1.1.9</span>
+                    <span className="about-log-text">{t('about.log.1119')}</span>
+                  </li>
+                  <li>
                     <span className="about-log-ver">1.1.8</span>
                     <span className="about-log-text">{t('about.log.1118')}</span>
                   </li>
