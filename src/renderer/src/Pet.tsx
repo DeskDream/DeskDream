@@ -81,6 +81,11 @@ interface L2DModel {
     height: number
     motionManager: {
       startRandomMotion(group?: string): Promise<boolean>
+      startMotion(group: string, index: number, priority?: number): Promise<boolean>
+      /** 库内部跟踪的当前动作语音：每次 startMotion 会 dispose 上一条 */
+      currentAudio?: HTMLAudioElement | undefined
+      /** 语音保护补丁标记（防重复包装） */
+      voiceKeepPatched?: boolean
       /** 动作组定义表，key 是组名（Idle / TapHead / TapBody…各模型自带） */
       definitions: Record<string, unknown> | undefined
       /** 表情管理器（不是所有模型都有） */
@@ -281,6 +286,28 @@ function Live2dStage(props: {
             groups.find((g) => g.toLowerCase().includes(lower)) ??
             groups.find((g) => g.toLowerCase().includes('tap'))
           )
+        }
+
+        // 语音保护：pixi-live2d-display 在 startMotion 开头无条件 dispose 上一条动作
+        // 语音（SoundManager.dispose(currentAudio)）。动作普遍比语音短，动作播完回落
+        // Idle（Idle 无 Sound）时，语音会被立即掐断（如"吓我一跳"只读到 1.2s）。
+        // 这里包一层 startMotion：新动作不带 Sound 时跳过库内 dispose，让上一条语音
+        // 自然播完；新动作自带语音时维持库的"新语音替换旧语音"语义。
+        const mm = m.internalModel.motionManager
+        if (mm && !mm.voiceKeepPatched) {
+          mm.voiceKeepPatched = true
+          const origStart = mm.startMotion.bind(mm)
+          mm.startMotion = (group: string, index: number, priority?: number) => {
+            const defs = mm.definitions as Record<string, { Sound?: string }[] | undefined> | undefined
+            const def = defs?.[group]?.[index]
+            const keep = mm.currentAudio
+            const preserve = !!keep && !def?.Sound
+            if (preserve) mm.currentAudio = undefined
+            return origStart(group, index, priority).finally(() => {
+              // 恢复跟踪：下一条带语音的动作启动时仍能按库语义替换旧音频
+              if (preserve && mm.currentAudio === undefined) mm.currentAudio = keep
+            })
+          }
         }
 
         if (probeRef) {

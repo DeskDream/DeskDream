@@ -696,6 +696,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'hk.setFailed': 'Could not save',
   'hk.inactive': 'Inactive',
 
+  'about.log.1118': 'This release: pet voice fix — switching motions no longer cuts off the previous voice clip, so lines play out in full (most noticeable on the startled line); MengMeng gains more line variants, randomly picked on every head/body pat.',
   'about.log.1117': 'This release: the pet now plays voice clips bundled with model packs — if an imported Live2D model has sounds attached to its motions (the Sound field), they play automatically with the motion (same for MMD model-motion-wav sets); a new Voice page in the control center adjusts the volume or mutes it.',
   'about.log.1116': 'This release: fixed launcher-to-Dock sync — syncing now mirrors every launcher item into the Dock instantly, and new apps/websites appear on the Dock automatically; the search widget gains Sogou/Zhihu/Bilibili/Douyin/GitHub; the hover orb now shows a live mini model in a glass bubble instead of a static thumbnail; new global hotkey for showing/hiding the pet (Ctrl+Alt+P by default, re-recordable in Shortcuts).',
   'about.log.1115': 'This release: fixed static wallpapers (and imported image/video wallpapers) showing a black screen — the wallpaper window intentionally ships without a preload for security, and the wallpaper page crashed at startup calling window.api; it now tolerates preload-less windows and static wallpapers render again.',
