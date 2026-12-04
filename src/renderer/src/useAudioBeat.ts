@@ -60,12 +60,17 @@ export function useAudioBeat(enabled: boolean): BeatState {
         // 注意 bin 宽 ≈ 采样率/2/256 ≈ 94Hz，取 3 个 bin 就够——
         // 之前取 6%（≈0–1.4kHz）把人声旋律也混进来，能量被进一步平均化。
         const LOW_BINS = 3
-        // 快速基线（约 500ms 窗口）：鼓点相对它的突增就是节拍
-        let avg = 0
+        const prevBins = new Float32Array(LOW_BINS)
         let beatCount = 0
         let lastBeat = 0
         let lastPush = 0
         let lastEnergy = -1
+        // 谱通量（spectral flux）自适应阈值：帧间低频正向跳变，比「相对基线突增」
+        // 可靠——重低音音乐的低频段常处于能量饱和（一直贴近满格），鼓点叠不上去，
+        // 相对判定永远不触发（v1.1.9 之前「开启后不动」的真正原因）。
+        let fluxMean = 0
+        let fluxSqMean = 0
+        let slowEnergy = 0
 
         const tick = (now: number): void => {
           raf = requestAnimationFrame(tick)
@@ -73,13 +78,24 @@ export function useAudioBeat(enabled: boolean): BeatState {
           lastPush = now
           analyser.getByteFrequencyData(bins)
           let sum = 0
-          for (let i = 0; i < LOW_BINS; i++) sum += bins[i]
+          let flux = 0
+          for (let i = 0; i < LOW_BINS; i++) {
+            sum += bins[i]
+            const d = bins[i] - prevBins[i]
+            if (d > 0) flux += d
+            prevBins[i] = bins[i]
+          }
           const energy = sum / (LOW_BINS * 255)
-          // 指数滑动平均：500ms 窗口，既跟上音乐响度变化，又留得住鼓点尖峰
-          avg = avg * 0.9 + energy * 0.1
+          // 慢均值（约 1.2s）：判断「系统在持续放声」，防止环境噪声误判
+          slowEnergy = slowEnergy * 0.96 + energy * 0.04
+          const f = flux / (LOW_BINS * 255)
+          // 通量的均值/方差 EMA（≈0.8s 窗口）：阈值 = 均值 + 1.7σ
+          fluxMean = fluxMean * 0.94 + f * 0.06
+          fluxSqMean = fluxSqMean * 0.94 + f * f * 0.06
+          const std = Math.sqrt(Math.max(0, fluxSqMean - fluxMean * fluxMean))
           const nowMs = performance.now()
-          // 节拍：明显高于近期基线，且与上一次脉冲间隔 ≥180ms（≈333BPM 上限，够用）
-          if (energy > 0.15 && energy > avg * 1.3 && nowMs - lastBeat > 180) {
+          // 节拍：在放音乐、通量显著高于近期波动，且与上一次脉冲间隔 ≥180ms
+          if (slowEnergy > 0.12 && f > 0.02 && f > fluxMean + std * 1.7 && nowMs - lastBeat > 180) {
             lastBeat = nowMs
             beatCount++
             setState({ energy, beat: beatCount })
