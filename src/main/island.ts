@@ -1127,14 +1127,26 @@ function parseLrc(raw: string): LyricLine[] {
 }
 
 async function fetchJson(url: string, form?: string): Promise<{ [k: string]: unknown } | null> {
+  const j = await fetchJsonUnknown(url, form)
+  return j && typeof j === 'object' && !Array.isArray(j) ? (j as { [k: string]: unknown }) : null
+}
+
+/**
+ * 通用 JSON GET/POST：LRCLIB 需要应用标识 UA，这里按 host 切换，
+ * 网易云沿用浏览器 UA + Referer（接口对来源敏感）。
+ */
+async function fetchJsonUnknown(url: string, form?: string, timeoutMs = 8000): Promise<unknown | null> {
+  const lrclib = /(^|\.)lrclib\.net\//.test(url)
   try {
     const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), 8000)
+    const timer = setTimeout(() => ac.abort(), timeoutMs)
     const res = await fetch(url, {
       method: form ? 'POST' : 'GET',
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        Referer: 'https://music.163.com',
+        'User-Agent': lrclib
+          ? 'DeskDream/1.1.15 (Windows desktop suite; lyrics widget)'
+          : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        ...(lrclib ? {} : { Referer: 'https://music.163.com' }),
         ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {})
       },
       body: form,
@@ -1142,7 +1154,7 @@ async function fetchJson(url: string, form?: string): Promise<{ [k: string]: unk
     })
     clearTimeout(timer)
     if (!res.ok) return null
-    return (await res.json()) as { [k: string]: unknown }
+    return await res.json()
   } catch {
     return null
   }
@@ -1169,7 +1181,7 @@ function scoreCandidate(c: { name: string; artists: string }, title: string, art
   return s
 }
 
-async function fetchLyrics(title: string, artist: string): Promise<LyricLine[]> {
+async function fetchLyricsNetease(title: string, artist: string): Promise<LyricLine[]> {
   interface SearchSong {
     id: number
     name: string
@@ -1201,6 +1213,79 @@ async function fetchLyrics(title: string, artist: string): Promise<LyricLine[]> 
   return []
 }
 
+interface LrclibItem {
+  id: number
+  trackName?: string
+  artistName?: string
+  duration?: number
+  instrumental?: boolean
+  syncedLyrics?: string | null
+  plainLyrics?: string | null
+}
+
+function scoreLrclib(c: LrclibItem, title: string, artist: string): number {
+  const s = scoreCandidate(
+    { name: String(c.trackName ?? ''), artists: String(c.artistName ?? '') },
+    title,
+    artist
+  )
+  // 同步歌词（带时间戳）优先；纯文本词没有时间轴，灵动岛用不了
+  return s + (c.syncedLyrics ? 20 : 0)
+}
+
+/**
+ * LRCLIB 开放歌词库（无 key、无需登录，要求应用 UA 标识）。
+ * 与网易云并行取词：中文歌网易云覆盖更广，外文/独立音乐 LRCLIB 更好，
+ * 两源互为备份，避免单一接口失效导致歌词全空。
+ */
+async function fetchLyricsLrclib(title: string, artist: string): Promise<LyricLine[]> {
+  const queries = [
+    `https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist }).toString()}`,
+    `https://lrclib.net/api/search?${new URLSearchParams({ q: `${title} ${artist}`.trim() }).toString()}`
+  ]
+  const seen = new Set<number>()
+  const items: LrclibItem[] = []
+  for (const url of queries) {
+    const j = await fetchJsonUnknown(url, undefined, 4000)
+    // 网络不可达（null 而非空数组）：立即放弃，别让第二个查询再白等一轮
+    if (j === null) return []
+    if (!Array.isArray(j)) continue
+    for (const raw of j as LrclibItem[]) {
+      const it = raw as LrclibItem | null
+      if (!it || typeof it !== 'object' || typeof it.id !== 'number' || seen.has(it.id)) continue
+      seen.add(it.id)
+      items.push(it)
+    }
+    if (items.length >= 8) break
+  }
+  items.sort((a, b) => scoreLrclib(b, title, artist) - scoreLrclib(a, title, artist))
+  for (const it of items.slice(0, 3)) {
+    if (it.instrumental || !it.syncedLyrics) continue
+    const lines = parseLrc(it.syncedLyrics)
+    if (lines.length >= 5) return lines
+  }
+  return []
+}
+
+/**
+ * LRCLIB 在本机网络（国内）经常不可达：连续失败 3 次即熔断，
+ * 本次运行不再尝试，避免每首歌都白等 8 秒超时。
+ */
+let lrclibMisses = 0
+const LRCLIB_MAX_MISSES = 3
+
+/** 把歌词写入缓存并广播（首次取词与后台升级共用） */
+function applyLyrics(key: string, lines: LyricLine[]): void {
+  lyricCache.set(key, lines)
+  if (lyricCache.size > 40) {
+    const oldest = lyricCache.keys().next().value
+    if (oldest !== undefined) lyricCache.delete(oldest)
+  }
+  lyricKey = key
+  lyricLines = lines
+  broadcast(IPC.islandLyrics, { key, lines })
+}
+
 async function ensureLyrics(title: string, artist: string): Promise<void> {
   const key = `${title}|${artist}`
   const seq = ++lyricSeq
@@ -1215,16 +1300,38 @@ async function ensureLyrics(title: string, artist: string): Promise<void> {
   lyricKey = ''
   lyricLines = []
   broadcast(IPC.islandLyrics, { key: '', lines: [] })
-  const lines = await fetchLyrics(title, artist)
+
+  // 网易云结果立即上屏（国内网络快且中文覆盖好），LRCLIB 只做后台补位
+  const netease = await fetchLyricsNetease(title, artist).catch(() => [] as LyricLine[])
   if (seq !== lyricSeq) return
-  lyricCache.set(key, lines)
-  if (lyricCache.size > 40) {
-    const oldest = lyricCache.keys().next().value
-    if (oldest !== undefined) lyricCache.delete(oldest)
+  if (netease.length >= 5) {
+    applyLyrics(key, netease)
+    if (lrclibMisses < LRCLIB_MAX_MISSES) {
+      // 不阻塞出词：若 LRCLIB 拿到明显更全的词再原地升级
+      void fetchLyricsLrclib(title, artist)
+        .then((lrclib) => {
+          if (lrclib.length) lrclibMisses = 0
+          else lrclibMisses++
+          if (seq !== lyricSeq || lrclib.length < netease.length + 5) return
+          applyLyrics(key, lrclib)
+        })
+        .catch(() => {
+          lrclibMisses++
+        })
+    }
+    return
   }
-  lyricKey = key
-  lyricLines = lines
-  broadcast(IPC.islandLyrics, { key, lines })
+
+  // 网易云没词（外文歌/没收录）：退而等 LRCLIB
+  if (lrclibMisses >= LRCLIB_MAX_MISSES) {
+    applyLyrics(key, netease)
+    return
+  }
+  const lrclib = await fetchLyricsLrclib(title, artist).catch(() => [] as LyricLine[])
+  if (lrclib.length) lrclibMisses = 0
+  else lrclibMisses++
+  if (seq !== lyricSeq) return
+  applyLyrics(key, lrclib.length > netease.length ? lrclib : netease)
 }
 
 export function getIslandLyrics(): IslandLyrics {
