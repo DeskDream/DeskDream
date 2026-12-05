@@ -622,7 +622,7 @@ const api = {
   },
   /** 当前前台是否桌面（渲染端挂载/重载后主动拉一次） */
   islandGetDesktopFg: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetDesktopFg),
-  /** 系统媒体状态推送（SMTC：标题/歌手/封面/播放状态/进度） */
+  /** 系统媒体状态推送（SMTC：标题/歌手/封面/播放状态/进度/能力位） */
   onIslandMedia: (cb: (media: {
     title: string
     artist: string
@@ -631,6 +631,10 @@ const api = {
     art: string
     pos: number
     dur: number
+    smtc: boolean
+    canPrev: boolean
+    canNext: boolean
+    canToggle: boolean
   }) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, media): void => cb(media)
     ipcRenderer.on(IPC.islandMedia, listener)
@@ -644,6 +648,10 @@ const api = {
     art: string
     pos: number
     dur: number
+    smtc: boolean
+    canPrev: boolean
+    canNext: boolean
+    canToggle: boolean
   }> => ipcRenderer.invoke(IPC.islandGetMedia),
   /** 媒体播控：prev / toggle / next → 虚拟媒体键 */
   islandMediaAction: (action: 'prev' | 'toggle' | 'next'): void => {

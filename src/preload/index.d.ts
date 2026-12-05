@@ -269,6 +269,10 @@ declare global {
         art: string
         pos: number
         dur: number
+        smtc: boolean
+        canPrev: boolean
+        canNext: boolean
+        canToggle: boolean
       }) => void) => () => void
       islandGetMedia: () => Promise<{
         title: string
@@ -278,6 +282,10 @@ declare global {
         art: string
         pos: number
         dur: number
+        smtc: boolean
+        canPrev: boolean
+        canNext: boolean
+        canToggle: boolean
       }>
       islandMediaAction: (action: 'prev' | 'toggle' | 'next') => void
       onIslandLyrics: (cb: (lyrics: {

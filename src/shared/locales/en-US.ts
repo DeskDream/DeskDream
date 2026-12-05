@@ -652,7 +652,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'island.media.playing': 'Playing',
   'island.media.paused': 'Paused',
   'island.media.prev': 'Previous',
-  'island.media.kugouLimited': 'KuGou does not allow external prev/pause, use its own window',
+  'island.media.unsupported': 'This player does not support this action',
   'island.media.next': 'Next',
   'island.media.play': 'Play',
   'island.media.pause': 'Pause',

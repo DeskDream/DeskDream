@@ -72,6 +72,12 @@ interface MediaState {
   /** 播放位置 / 总时长（秒） */
   pos: number
   dur: number
+  /** 来自 SMTC 会话（播控走会话命令） */
+  smtc: boolean
+  /** 播放器自报能力位：决定按钮可用态 */
+  canPrev: boolean
+  canNext: boolean
+  canToggle: boolean
 }
 
 interface LyricLine {
@@ -980,39 +986,38 @@ export default function Island(): React.JSX.Element {
                 )}
               </div>
               <div className="iso-hero-ops">
-                {/* 酷狗只开放外部"下一曲"（WM_APPCOMMAND，主进程已分流）；上一曲/暂停
-                    经 APPCOMMAND 13/14、媒体键、注入全局热键实测均无响应，置灰并提示 */}
-                {(() => {
-                  const kg = media.app === 'KuGou'
-                  const limited = kg ? t('island.media.kugouLimited') : undefined
-                  return (
-                    <>
-                      <button
-                        className="iso-icon-btn"
-                        disabled={kg}
-                        onClick={() => window.api.islandMediaAction('prev')}
-                        title={limited || t('island.media.prev')}
-                      >
-                        <IconPrev size={14} />
-                      </button>
-                      <button
-                        className="iso-icon-btn primary"
-                        disabled={kg}
-                        onClick={() => window.api.islandMediaAction('toggle')}
-                        title={limited || (playing ? t('island.media.pause') : t('island.media.play'))}
-                      >
-                        {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
-                      </button>
-                      <button
-                        className="iso-icon-btn"
-                        onClick={() => window.api.islandMediaAction('next')}
-                        title={t('island.media.next')}
-                      >
-                        <IconNext size={14} />
-                      </button>
-                    </>
-                  )
-                })()}
+                {/* 可用态由播放器自己上报的能力位决定（SMTC Controls / 酷狗实测值），
+                    不再按 app 名写死：谁不支持哪项，就哪项灰掉并提示 */}
+                <button
+                  className="iso-icon-btn"
+                  disabled={!media.canPrev}
+                  onClick={() => window.api.islandMediaAction('prev')}
+                  title={media.canPrev ? t('island.media.prev') : t('island.media.unsupported')}
+                >
+                  <IconPrev size={14} />
+                </button>
+                <button
+                  className="iso-icon-btn primary"
+                  disabled={!media.canToggle}
+                  onClick={() => window.api.islandMediaAction('toggle')}
+                  title={
+                    media.canToggle
+                      ? playing
+                        ? t('island.media.pause')
+                        : t('island.media.play')
+                      : t('island.media.unsupported')
+                  }
+                >
+                  {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+                </button>
+                <button
+                  className="iso-icon-btn"
+                  disabled={!media.canNext}
+                  onClick={() => window.api.islandMediaAction('next')}
+                  title={media.canNext ? t('island.media.next') : t('island.media.unsupported')}
+                >
+                  <IconNext size={14} />
+                </button>
               </div>
             </div>
           )}

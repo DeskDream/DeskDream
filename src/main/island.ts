@@ -834,10 +834,22 @@ export interface IslandMedia {
   /** 播放位置 / 总时长（秒） */
   pos: number
   dur: number
+  /** 数据来自系统媒体会话（SMTC）：此时播控走会话命令，能力位可信 */
+  smtc: boolean
+  /** 播放器自报的能力位（SMTC 会话才有意义；酷狗标题兜底时由主进程按实测值填） */
+  canPrev: boolean
+  canNext: boolean
+  canToggle: boolean
 }
 
 let mediaProc: ChildProcess | null = null
 let mediaStopped = false
+/** 播控命令文件路径（startMediaMonitor 时确定） */
+let mediaCmdPath = ''
+/** 已发出的命令序号；脚本只执行比它大的 */
+let mediaCmdSeq = 0
+/** 等待回执的命令：超时或脚本回 ok=false 时退回媒体键/WM_APPCOMMAND */
+let mediaCmdPending: { seq: number; action: 'prev' | 'toggle' | 'next'; timer: NodeJS.Timeout } | null = null
 let mediaState: IslandMedia = {
   title: '',
   artist: '',
@@ -845,17 +857,27 @@ let mediaState: IslandMedia = {
   status: 'None',
   art: '',
   pos: 0,
-  dur: 0
+  dur: 0,
+  smtc: false,
+  canPrev: false,
+  canNext: false,
+  canToggle: false
 }
 let mediaSig = ''
 // 酷狗兜底来源：没有播放进度，用「标题首次出现的时间」当 0 秒起点估算
 let kgStartAt = 0
+/** 酷狗估算进度：暂停时刻的已播秒数 / 当前是否在播 */
+let kgPosAcc = 0
+let kgPlaying = false
 let kgLastSong = ''
 
 /** SMTC 轮询脚本：Windows.Media.Control WinRT 投影，每 2s 输出一行 JSON（封面只在换曲时抓取） */
 const MEDIA_PS = `
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'SilentlyContinue'
+# 必须显式加载：独立 powershell 进程默认没有这个程序集，Await 会抛"找不到类型"，
+# 异常被 SilentlyContinue 吞掉后表现为"永远没有 SMTC 会话"（历史 bug 根源）
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
 function Await($WinRtTask, $ResultType) {
   $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
   $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
@@ -883,6 +905,7 @@ function Get-Thumb($ref) {
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime] | Out-Null
 $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 $Playing = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing
+$Closed = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Closed
 # 新版酷狗不注册 SMTC，但它的隐藏窗口标题里带"歌手 - 歌名 - 酷狗"，作为兜底数据源
 if (-not ('KgWinEnum' -as [type])) {
 Add-Type -TypeDefinition @'
@@ -934,22 +957,87 @@ $lastSig = ''
 $lastThumb = ''
 # 酷狗标题只在部分时刻带歌名（换曲/缓冲事件时）：拿不到时沿用最后已知歌曲
 $kgLast = ''
-$defaultOut = '{"title":"","artist":"","app":"","status":"None","art":"","pos":0,"dur":0}'
+# 播控命令文件（主进程写入 {seq,action}；脚本轮询后直接调 SMTC 会话方法）
+$cmdPath = '__CMD_PATH__'
+$cmdSeq = 0
+$active = $null
+$tick = 0
+$defaultOut = '{"title":"","artist":"","app":"","status":"None","art":"","pos":0,"dur":0,"smtc":false,"canPlay":false,"canPause":false,"canPrev":false,"canNext":false}'
 while ($true) {
-  $out = $defaultOut
+  # 命令检查：200ms 一次，不受 1s 媒体轮询节流影响，点击响应不被拖慢
   try {
+    if (Test-Path $cmdPath) {
+      $cmd = Get-Content $cmdPath -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+      if ($cmd -and [int]$cmd.seq -gt $cmdSeq) {
+        $cmdSeq = [int]$cmd.seq
+        $ok = $false
+        # $active 是上一轮轮询选定的会话；命令直接投给它，不经过全局按键路由
+        if ($active) {
+          try {
+            if ($cmd.action -eq 'next') { $ok = [bool](Await ($active.TrySkipNextAsync()) ([bool])) }
+            elseif ($cmd.action -eq 'prev') { $ok = [bool](Await ($active.TrySkipPreviousAsync()) ([bool])) }
+            elseif ($cmd.action -eq 'toggle') { $ok = [bool](Await ($active.TryTogglePlayPauseAsync()) ([bool])) }
+          } catch { $ok = $false }
+        }
+        [Console]::Out.WriteLine((@{ cmdAck = @{ seq = $cmdSeq; ok = $ok } } | ConvertTo-Json -Compress -Depth 4))
+        [Console]::Out.Flush()
+      }
+    }
+  } catch { }
+  $tick++
+  if (($tick % 5) -ne 1) { Start-Sleep -Milliseconds 200; continue }
+  $out = $defaultOut
+  # 会话能力位放在变量里：标题兜底分支也要带上——只要会话在，播控就走会话命令
+  $smtcOn = $false
+  $capPlay = $false
+  $capPause = $false
+  $capPrev = $false
+  $capNext = $false
+  $realStatus = ''
+  try {
+    # 常驻进程里的会话管理器会过期：新播放器出现后 GetSessions() 可能一直返回空，
+    # 每 10s 重新 RequestAsync 一次（否则会误判成"没有 SMTC 会话"而一直走标题兜底）
+    if (($tick % 50) -eq 1) {
+      try { $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) } catch { }
+    }
     $sessions = @($manager.GetSessions())
     $best = $null
-    foreach ($s in $sessions) { if (-not $best -or $s.GetPlaybackInfo().PlaybackStatus -eq $Playing) { $best = $s } }
+    # 优先系统当前会话（媒体键也投给它），否则取最后一个正在播放的
+    try {
+      $cur = $manager.GetCurrentSession()
+      if ($cur -and $cur.GetPlaybackInfo().PlaybackStatus -ne $Closed) { $best = $cur }
+    } catch { }
+    if (-not $best) {
+      foreach ($s in $sessions) { if (-not $best -or $s.GetPlaybackInfo().PlaybackStatus -eq $Playing) { $best = $s } }
+    }
+    $active = $best
     if ($best) {
-      $props = Await ($best.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-      $st = "$($best.GetPlaybackInfo().PlaybackStatus)"
-      $sigNow = "$($props.Title)|$($props.Artist)"
-      if ($sigNow -ne $lastSig) {
-        $lastSig = $sigNow
-        $lastThumb = ''
-        try { if ($props.Thumbnail) { $lastThumb = Get-Thumb $props.Thumbnail } } catch { }
-      }
+      # 能力位：播放器自己上报，UI 据此决定按钮可用态
+      try {
+        $pi = $best.GetPlaybackInfo()
+        $realStatus = "$($pi.PlaybackStatus)"
+        $ctrl = $pi.Controls
+        $smtcOn = $true
+        $capPlay = [bool]$ctrl.IsPlayEnabled
+        $capPause = [bool]$ctrl.IsPauseEnabled
+        $capPrev = [bool]$ctrl.IsPreviousEnabled
+        $capNext = [bool]$ctrl.IsNextEnabled
+      } catch { }
+      # 元数据单独 try：部分播放器（酷狗）的 TryGetMediaPropertiesAsync 会抛错，
+      # 但会话本身照样能控制——不能因为读不到歌名就把这一轮的会话信息全丢掉
+      $title = ''
+      $artist = ''
+      try {
+        $props = Await ($best.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+        $title = "$($props.Title)"
+        $artist = "$($props.Artist)"
+        $sigNow = "$($title)|$($artist)"
+        if ($sigNow -ne $lastSig) {
+          $lastSig = $sigNow
+          $lastThumb = ''
+          try { if ($props.Thumbnail) { $lastThumb = Get-Thumb $props.Thumbnail } } catch { }
+        }
+      } catch { }
       $pos = 0
       $dur = 0
       try {
@@ -958,7 +1046,11 @@ while ($true) {
         $pos = [Math]::Round([Math]::Max(0, $tl.Position.TotalSeconds), 1)
         $dur = [Math]::Round([Math]::Max(0, $tl.EndTime.TotalSeconds), 1)
       } catch { }
-      $out = @{ title = "$($props.Title)"; artist = "$($props.Artist)"; app = "$($best.SourceAppUserModelId)"; status = $st; art = $lastThumb; pos = $pos; dur = $dur } | ConvertTo-Json -Compress
+      if ($title) {
+        $st = 'Playing'
+        if ($realStatus) { $st = $realStatus }
+        $out = @{ title = $title; artist = $artist; app = "$($best.SourceAppUserModelId)"; status = $st; art = $lastThumb; pos = $pos; dur = $dur; smtc = $smtcOn; canPlay = $capPlay; canPause = $capPause; canPrev = $capPrev; canNext = $capNext } | ConvertTo-Json -Compress
+      }
     }
   } catch { }
   if ($out -eq $defaultOut) {
@@ -977,14 +1069,21 @@ while ($true) {
           if ($parts.Count -ge 2 -and $parts[0] -and $parts[1]) {
             $kgLast = $body
             $song = ($parts[1..($parts.Count - 1)] -join ' - ')
-            $out = @{ title = $song; artist = "$($parts[0])"; app = 'KuGou'; status = 'Playing'; art = ''; pos = 0; dur = 0 } | ConvertTo-Json -Compress
+            # 会话在（哪怕读不到元数据）就带上真实状态/能力位；纯兜底时只认下一曲
+            $st = 'Playing'
+            if ($realStatus) { $st = $realStatus }
+            if (-not $smtcOn) { $capNext = $true }
+            $out = @{ title = $song; artist = "$($parts[0])"; app = 'KuGou'; status = $st; art = ''; pos = 0; dur = 0; smtc = $smtcOn; canPlay = $capPlay; canPause = $capPause; canPrev = $capPrev; canNext = $capNext } | ConvertTo-Json -Compress
           }
         }
         if ($out -eq $defaultOut -and $kgLast -and ($kgLast -notmatch '酷狗')) {
           $parts = @($kgLast -split '\\s+-\\s+')
           if ($parts.Count -ge 2 -and $parts[0] -and $parts[1]) {
             $song = ($parts[1..($parts.Count - 1)] -join ' - ')
-            $out = @{ title = $song; artist = "$($parts[0])"; app = 'KuGou'; status = 'Playing'; art = ''; pos = 0; dur = 0 } | ConvertTo-Json -Compress
+            $st = 'Playing'
+            if ($realStatus) { $st = $realStatus }
+            if (-not $smtcOn) { $capNext = $true }
+            $out = @{ title = $song; artist = "$($parts[0])"; app = 'KuGou'; status = $st; art = ''; pos = 0; dur = 0; smtc = $smtcOn; canPlay = $capPlay; canPause = $capPause; canPrev = $capPrev; canNext = $capNext } | ConvertTo-Json -Compress
           }
         }
       }
@@ -992,7 +1091,7 @@ while ($true) {
   }
   [Console]::Out.WriteLine($out)
   [Console]::Out.Flush()
-  Start-Sleep -Milliseconds 1000
+  Start-Sleep -Milliseconds 200
 }
 `
 
@@ -1000,8 +1099,11 @@ async function startMediaMonitor(): Promise<void> {
   try {
     mediaStopped = false
     const scriptPath = join(app.getPath('userData'), 'media-monitor.ps1')
+    // 命令文件：主进程写 {seq,action}，脚本轮询后直接调 SMTC 会话方法
+    mediaCmdPath = join(app.getPath('userData'), 'island-media-cmd.json')
     // BOM 必须带：PowerShell 5.1 对无 BOM 文件按 ANSI 读，脚本里的中文匹配串会乱码
-    await writeFile(scriptPath, '\ufeff' + MEDIA_PS, 'utf-8')
+    const script = MEDIA_PS.replace('__CMD_PATH__', mediaCmdPath.replace(/'/g, "''"))
+    await writeFile(scriptPath, '\ufeff' + script, 'utf-8')
     mediaProc = spawn(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
@@ -1016,7 +1118,16 @@ async function startMediaMonitor(): Promise<void> {
         buf = buf.slice(nl + 1)
         if (!line) continue
         try {
-          const j = JSON.parse(line) as Partial<IslandMedia>
+          const j = JSON.parse(line) as Partial<IslandMedia> & {
+            canPlay?: boolean
+            canPause?: boolean
+            cmdAck?: { seq?: number; ok?: boolean }
+          }
+          // 播控回执（脚本执行 TrySkip* 的结果），不是媒体帧
+          if (j.cmdAck) {
+            handleMediaCmdAck(Number(j.cmdAck.seq) || 0, j.cmdAck.ok === true)
+            continue
+          }
           const art = typeof j.art === 'string' && j.art.length < 1_500_000 ? j.art : ''
           const state: IslandMedia = {
             title: String(j.title ?? '').slice(0, 80),
@@ -1025,19 +1136,39 @@ async function startMediaMonitor(): Promise<void> {
             status: j.status === 'Playing' ? 'Playing' : j.status === 'None' ? 'None' : 'Paused',
             art,
             pos: Math.max(0, Number(j.pos) || 0),
-            dur: Math.max(0, Number(j.dur) || 0)
+            dur: Math.max(0, Number(j.dur) || 0),
+            smtc: j.smtc === true,
+            canPrev: j.canPrev === true,
+            canNext: j.canNext === true,
+            canToggle: j.canPlay === true || j.canPause === true
           }
-          // 酷狗来源没有真实进度：从换曲时刻起线性估算。
-          // 跑马灯滚动会随机丢空格，先去空格归一化，避免换曲判定与歌词 key 抖动
-          if (state.app === 'KuGou' && state.status === 'Playing' && state.title) {
+          // 酷狗不提供 timeline（SMTC 里 pos/end 恒 0）：进度按播放起算线性估算，暂停时冻结。
+          // 跑马灯滚动会随机丢空格，先去空格归一化，避免换曲判定与歌词 key 抖动。
+          // 注：走 SMTC 后 app 是 "KuGou.exe"，走标题兜底时是 "KuGou"，两者都要认
+          if (/^kugou/i.test(state.app) && state.title) {
             state.title = state.title.replace(/\s+/g, '')
             state.artist = state.artist.replace(/\s+/g, '')
             const key = `${state.title}|${state.artist}`
             if (key !== kgLastSong) {
               kgLastSong = key
               kgStartAt = Date.now()
+              kgPosAcc = 0
+              kgPlaying = true
             }
-            state.pos = Math.round((Date.now() - kgStartAt) / 100) / 10
+            if (state.status === 'Playing') {
+              // 从暂停恢复：把已播秒数补回起点，避免把暂停时长算进去
+              if (!kgPlaying) {
+                kgStartAt = Date.now() - kgPosAcc * 1000
+                kgPlaying = true
+              }
+              state.pos = Math.round((Date.now() - kgStartAt) / 100) / 10
+            } else if (state.status === 'Paused') {
+              if (kgPlaying) {
+                kgPosAcc = Math.max(0, (Date.now() - kgStartAt) / 1000)
+                kgPlaying = false
+              }
+              state.pos = Math.round(kgPosAcc * 10) / 10
+            }
             state.dur = 0
           }
           const sig = `${state.title}|${state.artist}|${state.status}|${state.app}`
@@ -1080,6 +1211,10 @@ async function startMediaMonitor(): Promise<void> {
 
 function stopMediaMonitor(): void {
   mediaStopped = true
+  if (mediaCmdPending) {
+    clearTimeout(mediaCmdPending.timer)
+    mediaCmdPending = null
+  }
   if (mediaProc) {
     try {
       mediaProc.kill()
@@ -1092,6 +1227,56 @@ function stopMediaMonitor(): void {
 
 export function getIslandMedia(): IslandMedia {
   return { ...mediaState }
+}
+
+/**
+ * 旧通道兜底：没有 SMTC 会话时用。
+ * 酷狗不注册 SMTC 且无视媒体键，只有 WM_APPCOMMAND 的"下一曲"实测有效；
+ * 其他播放器用全局媒体键（能注册 SMTC 的其实走不到这里）。
+ */
+function sendMediaFallback(action: 'prev' | 'toggle' | 'next'): void {
+  if (/^kugou/i.test(mediaState.app)) {
+    const code = action === 'prev' ? APPCMD_PREV : action === 'next' ? APPCMD_NEXT : APPCMD_PLAY_PAUSE
+    sendAppCommandTo(['KuGou', 'KuGouX'], code)
+    return
+  }
+  if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)
+  else if (action === 'next') sendMediaKey(VK_MEDIA_NEXT_TRACK)
+  else sendMediaKey(VK_MEDIA_PLAY_PAUSE)
+}
+
+/** 脚本回执：ok=false（播放器拒了这条命令）或超时 → 退回旧通道再试一次 */
+function handleMediaCmdAck(seq: number, ok: boolean): void {
+  if (!mediaCmdPending || mediaCmdPending.seq !== seq) return
+  const { action, timer } = mediaCmdPending
+  clearTimeout(timer)
+  mediaCmdPending = null
+  if (!ok) sendMediaFallback(action)
+}
+
+function runMediaAction(action: 'prev' | 'toggle' | 'next'): void {
+  if (mediaCmdPending) {
+    clearTimeout(mediaCmdPending.timer)
+    mediaCmdPending = null
+  }
+  // 有 SMTC 会话就直投会话命令（DeskBox 同款做法）：不依赖全局按键路由，
+  // 且播放器会回 bool 告诉我们到底认不认这条命令
+  if (mediaState.smtc && mediaProc && mediaCmdPath) {
+    const seq = ++mediaCmdSeq
+    try {
+      void writeFile(mediaCmdPath, JSON.stringify({ seq, action }), 'utf-8')
+      const timer = setTimeout(() => {
+        if (!mediaCmdPending || mediaCmdPending.seq !== seq) return
+        mediaCmdPending = null
+        sendMediaFallback(action)
+      }, 1200)
+      mediaCmdPending = { seq, action, timer }
+      return
+    } catch {
+      /* 写命令文件失败 → 走旧通道 */
+    }
+  }
+  sendMediaFallback(action)
 }
 
 // ===== 灵动岛歌词（SMTC 歌曲信息 → 网易云按"歌名+歌手"匹配取带时间戳 LRC） =====
@@ -1482,16 +1667,9 @@ export function initIsland(): void {
     lastLyricSong = ''
   })
   ipcMain.on(IPC.islandMediaAction, (_e, action: string) => {
-    // 酷狗不响应媒体键，改走 WM_APPCOMMAND 广播（实测 prev/next 可切歌）
-    if (mediaState.app === 'KuGou') {
-      const code =
-        action === 'prev' ? APPCMD_PREV : action === 'next' ? APPCMD_NEXT : APPCMD_PLAY_PAUSE
-      sendAppCommandTo(['KuGou', 'KuGouX'], code)
-      return
-    }
-    if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)
-    else if (action === 'next') sendMediaKey(VK_MEDIA_NEXT_TRACK)
-    else sendMediaKey(VK_MEDIA_PLAY_PAUSE)
+    if (action !== 'prev' && action !== 'toggle' && action !== 'next') return
+    // SMTC 会话命令优先；没有会话/命令被拒才退回媒体键、酷狗 WM_APPCOMMAND
+    runMediaAction(action)
   })
 
   app.on('will-quit', () => {

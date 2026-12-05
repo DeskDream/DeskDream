@@ -673,7 +673,7 @@ export const zhTW = {
   'island.media.playing': '播放中',
   'island.media.paused': '已暫停',
   'island.media.prev': '上一曲',
-  'island.media.kugouLimited': '酷狗未開放上一曲/暫停的外部控制，請在酷狗內操作',
+  'island.media.unsupported': '目前播放器不支援這個操作',
   'island.media.next': '下一曲',
   'island.media.play': '播放',
   'island.media.pause': '暫停',
