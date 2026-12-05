@@ -66,6 +66,73 @@ function sendMediaKey(vk: number): void {
   }
 }
 
+// ===== 酷狗直控（WM_APPCOMMAND 广播） =====
+// 新版酷狗不响应媒体键（keybd_event 注入无效），但能收 WM_APPCOMMAND：
+// 实测 next(11)/prev(13) 广播到其全部顶层窗口即可切歌；play_pause(14) 无响应，仍保留发送作兜底
+const EnumWindowsK = user32.func('__stdcall', 'EnumWindows', 'int32', ['void *', 'intptr_t'])
+const PostMessageW = user32.func('__stdcall', 'PostMessageW', 'int32', [
+  'uintptr_t',
+  'uint32',
+  'uintptr_t',
+  'intptr_t'
+])
+const kernel32K = koffi.load('kernel32.dll')
+const OpenProcessK = kernel32K.func('__stdcall', 'OpenProcess', 'uintptr_t', ['uint32', 'int32', 'uint32'])
+const CloseHandleK = kernel32K.func('__stdcall', 'CloseHandle', 'int32', ['uintptr_t'])
+const QueryFullProcessImageNameK = kernel32K.func('__stdcall', 'QueryFullProcessImageNameW', 'int32', [
+  'uintptr_t',
+  'uint32',
+  'void *',
+  'void *'
+])
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+const WM_APPCOMMAND = 0x319
+const APPCMD_NEXT = 11
+const APPCMD_PREV = 13
+const APPCMD_PLAY_PAUSE = 14
+// koffi.proto 是全局注册表，避免与其他模块的 EnumWindows 回调重名
+const DD_ISLAND_ENUM = koffi.proto('DD_ISLAND_ENUM', 'int32', ['uintptr_t', 'intptr_t'])
+
+function windowProcessExe(hwnd: number): string {
+  const pidBuf = Buffer.alloc(4)
+  GetWindowThreadProcessIdW(hwnd, pidBuf)
+  const pid = pidBuf.readUInt32LE(0)
+  if (!pid) return ''
+  const h = OpenProcessK(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+  if (!h) return ''
+  try {
+    const buf = Buffer.alloc(1024)
+    const size = Buffer.alloc(4)
+    size.writeUInt32LE(512, 0)
+    if (!QueryFullProcessImageNameK(h, 0, buf, size)) return ''
+    return buf.toString('utf16le', 0, size.readUInt32LE(0) * 2)
+  } finally {
+    CloseHandleK(h)
+  }
+}
+
+/** 向指定进程名（exe 基名，不含 .exe）的全部顶层窗口广播 WM_APPCOMMAND，返回送达窗口数 */
+function sendAppCommandTo(exeBase: string, appCommand: number): number {
+  let sent = 0
+  const lower = exeBase.toLowerCase()
+  const cb = koffi.register((hwnd, _lp) => {
+    try {
+      const img = windowProcessExe(Number(hwnd))
+      const base = img.split(/[\\/]/).pop()?.replace(/\.exe$/i, '').toLowerCase()
+      if (base === lower && PostMessageW(hwnd, WM_APPCOMMAND, 0, appCommand << 16)) sent++
+    } catch {
+      /* 单窗口失败不影响整体 */
+    }
+    return 1
+  }, koffi.pointer(DD_ISLAND_ENUM))
+  try {
+    EnumWindowsK(cb, 0)
+  } finally {
+    koffi.unregister(cb)
+  }
+  return sent
+}
+
 /** 桌面/任务栏等系统壳窗口：整屏尺寸但不是"全屏应用"，不能触发让位 */
 const SHELL_CLASSES = new Set(['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd'])
 
@@ -1308,6 +1375,13 @@ export function initIsland(): void {
     lastLyricSong = ''
   })
   ipcMain.on(IPC.islandMediaAction, (_e, action: string) => {
+    // 酷狗不响应媒体键，改走 WM_APPCOMMAND 广播（实测 prev/next 可切歌）
+    if (mediaState.app === 'KuGou') {
+      const code =
+        action === 'prev' ? APPCMD_PREV : action === 'next' ? APPCMD_NEXT : APPCMD_PLAY_PAUSE
+      sendAppCommandTo('KuGouX', code)
+      return
+    }
     if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)
     else if (action === 'next') sendMediaKey(VK_MEDIA_NEXT_TRACK)
     else sendMediaKey(VK_MEDIA_PLAY_PAUSE)

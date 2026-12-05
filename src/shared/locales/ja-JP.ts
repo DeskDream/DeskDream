@@ -653,7 +653,6 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   'island.media.paused': '一時停止',
   'island.media.prev': '前へ',
   'island.media.next': '次へ',
-  'island.media.kugouHint': '酷狗音楽は外部操作に対応していないため、アプリ内で操作してください',
   'island.media.play': '再生',
   'island.media.pause': '一時停止',
   'island.timer': 'タイマー',

@@ -8,3 +8,4 @@ Thumbs.db
 *.log
 tmp-store/
 .build-cache-trash/
+.tmp-*.mjs

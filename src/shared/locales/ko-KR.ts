@@ -653,7 +653,6 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'island.media.paused': '일시정지',
   'island.media.prev': '이전',
   'island.media.next': '다음',
-  'island.media.kugouHint': '쿠거우는 외부 제어를 지원하지 않으므로 앱에서 조작하세요',
   'island.media.play': '재생',
   'island.media.pause': '일시정지',
   'island.timer': '타이머',

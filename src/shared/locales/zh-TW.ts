@@ -674,7 +674,6 @@ export const zhTW = {
   'island.media.paused': '已暫停',
   'island.media.prev': '上一曲',
   'island.media.next': '下一曲',
-  'island.media.kugouHint': '酷狗音樂不支援外部遙控，請在酷狗內操作',
   'island.media.play': '播放',
   'island.media.pause': '暫停',
   'island.timer': '倒計時',
