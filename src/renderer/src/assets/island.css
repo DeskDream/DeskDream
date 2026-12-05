@@ -528,6 +528,13 @@
   background: #dbeafe;
 }
 
+/* 外部通道不可用时（如酷狗的上一曲/暂停）：置灰 + 禁用光标 */
+.iso-icon-btn:disabled {
+  color: rgb(var(--fg) / 0.28);
+  background: rgb(var(--glass) / 0.05);
+  cursor: not-allowed;
+}
+
 /* 倒计时环 */
 
 .iso-ring {

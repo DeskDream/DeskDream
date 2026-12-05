@@ -652,6 +652,7 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'island.media.playing': '재생 중',
   'island.media.paused': '일시정지',
   'island.media.prev': '이전',
+  'island.media.kugouLimited': '쿠거우는 외부 이전곡/일시정지를 지원하지 않으므로 앱에서 조작하세요',
   'island.media.next': '다음',
   'island.media.play': '재생',
   'island.media.pause': '일시정지',

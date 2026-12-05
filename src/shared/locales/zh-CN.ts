@@ -672,6 +672,7 @@ export const zhCN = {
   'island.media.playing': '播放中',
   'island.media.paused': '已暂停',
   'island.media.prev': '上一曲',
+  'island.media.kugouLimited': '酷狗未开放上一曲/暂停的外部控制，请在酷狗内操作',
   'island.media.next': '下一曲',
   'island.media.play': '播放',
   'island.media.pause': '暂停',

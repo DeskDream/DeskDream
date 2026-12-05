@@ -111,15 +111,15 @@ function windowProcessExe(hwnd: number): string {
   }
 }
 
-/** 向指定进程名（exe 基名，不含 .exe）的全部顶层窗口广播 WM_APPCOMMAND，返回送达窗口数 */
-function sendAppCommandTo(exeBase: string, appCommand: number): number {
+/** 向指定进程名（exe 基名列表，不含 .exe）的全部顶层窗口广播 WM_APPCOMMAND，返回送达窗口数 */
+function sendAppCommandTo(exeBases: string[], appCommand: number): number {
   let sent = 0
-  const lower = exeBase.toLowerCase()
+  const lowers = new Set(exeBases.map((b) => b.toLowerCase()))
   const cb = koffi.register((hwnd, _lp) => {
     try {
       const img = windowProcessExe(Number(hwnd))
       const base = img.split(/[\\/]/).pop()?.replace(/\.exe$/i, '').toLowerCase()
-      if (base === lower && PostMessageW(hwnd, WM_APPCOMMAND, 0, appCommand << 16)) sent++
+      if (base && lowers.has(base) && PostMessageW(hwnd, WM_APPCOMMAND, 0, appCommand << 16)) sent++
     } catch {
       /* 单窗口失败不影响整体 */
     }
@@ -1379,7 +1379,7 @@ export function initIsland(): void {
     if (mediaState.app === 'KuGou') {
       const code =
         action === 'prev' ? APPCMD_PREV : action === 'next' ? APPCMD_NEXT : APPCMD_PLAY_PAUSE
-      sendAppCommandTo('KuGouX', code)
+      sendAppCommandTo(['KuGou', 'KuGouX'], code)
       return
     }
     if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)

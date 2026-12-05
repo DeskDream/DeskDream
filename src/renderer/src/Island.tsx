@@ -980,20 +980,39 @@ export default function Island(): React.JSX.Element {
                 )}
               </div>
               <div className="iso-hero-ops">
-                {/* 酷狗不响应媒体键，主进程对 KuGou 改发 WM_APPCOMMAND（实测可切歌），按钮同样可用 */}
-                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('prev')} title={t('island.media.prev')}>
-                  <IconPrev size={14} />
-                </button>
-                <button
-                  className="iso-icon-btn primary"
-                  onClick={() => window.api.islandMediaAction('toggle')}
-                  title={playing ? t('island.media.pause') : t('island.media.play')}
-                >
-                  {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
-                </button>
-                <button className="iso-icon-btn" onClick={() => window.api.islandMediaAction('next')} title={t('island.media.next')}>
-                  <IconNext size={14} />
-                </button>
+                {/* 酷狗只开放外部"下一曲"（WM_APPCOMMAND，主进程已分流）；上一曲/暂停
+                    经 APPCOMMAND 13/14、媒体键、注入全局热键实测均无响应，置灰并提示 */}
+                {(() => {
+                  const kg = media.app === 'KuGou'
+                  const limited = kg ? t('island.media.kugouLimited') : undefined
+                  return (
+                    <>
+                      <button
+                        className="iso-icon-btn"
+                        disabled={kg}
+                        onClick={() => window.api.islandMediaAction('prev')}
+                        title={limited || t('island.media.prev')}
+                      >
+                        <IconPrev size={14} />
+                      </button>
+                      <button
+                        className="iso-icon-btn primary"
+                        disabled={kg}
+                        onClick={() => window.api.islandMediaAction('toggle')}
+                        title={limited || (playing ? t('island.media.pause') : t('island.media.play'))}
+                      >
+                        {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+                      </button>
+                      <button
+                        className="iso-icon-btn"
+                        onClick={() => window.api.islandMediaAction('next')}
+                        title={t('island.media.next')}
+                      >
+                        <IconNext size={14} />
+                      </button>
+                    </>
+                  )
+                })()}
               </div>
             </div>
           )}
