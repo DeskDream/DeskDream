@@ -60,27 +60,22 @@ import type { FenceConfig, WidgetBoardState, WidgetConfig, WidgetData } from '..
 import {
   WIDGETS,
   isWidgetLayout,
+  type BuiltinWidgetType,
   layoutDims,
   nearestLayout,
   widgetMeta
 } from '../shared/widgets'
 import type { WidgetLayout } from '../shared/widgets'
+import { pluginIdOfType } from '../shared/plugin-id'
+import { getPlugin } from './plugins'
 import { WIDGET_LABEL } from '../shared/labels'
 import { t } from './i18n'
 
 export type { WidgetData } from '../shared/types'
 
 export interface WidgetDef {
-  type:
-    | 'calendar'
-    | 'memo'
-    | 'weather'
-    | 'monitor'
-    | 'countdown'
-    | 'todo'
-    | 'clipboard'
-    | 'notifications'
-    | 'search'
+  /** 内置类型名；插件部件是 `plugin:<id>`（见 shared/plugin-id.ts） */
+  type: BuiltinWidgetType | `plugin:${string}`
   name: string
   desc: string
   width: number
@@ -156,7 +151,17 @@ async function load(): Promise<void> {
   void reportEmptyConfig()
   // 已下架的内置类型（音频频谱）：配置里残留的直接丢弃并回写，避免渲染端拿到未知类型
   const before = configs.length
-  configs = configs.filter((c) => c.type === 'custom-html' || widgetMeta(c.type) !== undefined)
+  const kept: WidgetConfig[] = []
+  for (const c of configs) {
+    if (c.type === 'custom-html' || widgetMeta(c.type) !== undefined) {
+      kept.push(c)
+      continue
+    }
+    // 插件部件：插件被卸载后配置先留着（用户重装还能回来），但不再渲染
+    const pid = pluginIdOfType(c.type)
+    if (pid && (await getPlugin(pid))) kept.push(c)
+  }
+  configs = kept
   if (configs.length !== before) void save()
   // 一次性迁移（旧版每个部件尺寸各不相同）：按最接近的布局预设归一，
   // 并重排为整齐的行式布局；写 layoutV 防止覆盖用户之后的手动摆放。
@@ -910,8 +915,11 @@ export async function addWidget(
   layout?: WidgetLayout
 ): Promise<WidgetConfig | undefined> {
   await load()
+  const pluginId = pluginIdOfType(type)
   const meta = widgetMeta(type)
-  if (!meta) return undefined
+  // 插件部件：清单不存在/已停用就直接拒绝，避免凭空多出一个渲染不出来的空卡
+  const plugin = pluginId ? await getPlugin(pluginId) : null
+  if (!meta && !plugin) return undefined
   // 同类型只允许一个实例：已存在则直接显示
   const exist = configs.find((c) => c.type === type)
   if (exist) {
@@ -920,7 +928,10 @@ export async function addWidget(
     syncBoard()
     return exist
   }
-  const l: WidgetLayout = isWidgetLayout(layout) ? layout : meta.defaultLayout
+  const fallbackLayout: WidgetLayout = plugin
+    ? (plugin.manifest.layouts?.[0] ?? '1x1')
+    : (meta?.defaultLayout ?? '1x1')
+  const l: WidgetLayout = isWidgetLayout(layout) ? layout : fallbackLayout
   const dims = layoutDims(l)
   // 搜索框只占一条：新建时也用 SEARCH_BAR_H，别让配置比渲染高出一截
   const boxH = type === 'search' ? SEARCH_BAR_H : dims.height
@@ -930,7 +941,7 @@ export async function addWidget(
   const cfg: WidgetConfig = {
     id: newId(),
     type,
-    name: WIDGET_LABEL[type] ? t(WIDGET_LABEL[type]) : meta.name,
+    name: WIDGET_LABEL[type] ? t(WIDGET_LABEL[type]) : (plugin?.manifest.name ?? meta?.name ?? type),
     layout: l,
     width: boxW,
     height: boxH,

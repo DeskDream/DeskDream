@@ -10,6 +10,7 @@ import type {
   WidgetData
 } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
+import type { DeclarativeSkin, DeclarativeUi } from '../shared/plugin-ui'
 
 declare global {
   interface Window {
@@ -180,6 +181,11 @@ declare global {
       pluginRemove: (id: string) => Promise<boolean>
       pluginSetEnabled: (id: string, on: boolean) => Promise<boolean>
       onPluginsChanged: (cb: () => void) => () => void
+      pluginUi: (id: string) => Promise<DeclarativeUi>
+      pluginSkin: (id: string) => Promise<DeclarativeSkin>
+      pluginSlots: () => Promise<{ assign: Record<string, string> }>
+      pluginSetSlot: (slot: 'fence' | 'dock' | 'island', id: string | null) => Promise<boolean>
+      onPluginSlotChanged: (cb: () => void) => () => void
       onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void) => () => void
       onHubNavigate: (cb: (tab: string) => void) => () => void
       onPetCursor: (cb: (x: number, y: number) => void) => () => void

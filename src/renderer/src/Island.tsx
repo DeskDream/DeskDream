@@ -6,6 +6,8 @@
  */
 import React, { useEffect, useRef, useState } from 'react'
 import { useLocale, useT } from './i18n'
+import { useSlotId, useSlotSkin, skinStyle } from './pluginSlots'
+import { PluginPanel } from './PluginCard'
 import './assets/island.css'
 import { saveConfig } from './configStore'
 import {
@@ -273,6 +275,9 @@ export default function Island(): React.JSX.Element {
   const osdTimerRef = useRef(0)
   const shellRef = useRef<HTMLDivElement>(null)
   const accent = useArtAccent(media?.art)
+  /** 灵动岛面板槽位：插件面板挂在展开态底部；皮肤 token 覆盖岛壳材质 */
+  const islandPlugin = useSlotId('island')
+  const islandSkin = useSlotSkin('island')
 
   const setFadedSafe = (faded: boolean): void => {
     if (idleRef.current !== faded) {
@@ -822,7 +827,7 @@ export default function Island(): React.JSX.Element {
       {!shown && unreadCount > 0 && (
         <span className="iso-unread" title={t('island.unread', { count: unreadCount })} />
       )}
-      <div className="iso-shell" data-iso ref={shellRef}>
+      <div className="iso-shell" data-iso ref={shellRef} style={skinStyle(islandSkin)}>
         {/* ===== 收起态：一个情境 ===== */}
         <div
           className={`iso-head${mode === 'push' && topWakeable ? ' iso-clickable' : ''}`}
@@ -1073,6 +1078,12 @@ export default function Island(): React.JSX.Element {
               </span>
             )}
           </div>
+
+          {islandPlugin && (
+            <div className="iso-plugin">
+              <PluginPanel pluginId={islandPlugin} />
+            </div>
+          )}
 
           {pushes.length > 0 && (
             <div className="iso-pushes">

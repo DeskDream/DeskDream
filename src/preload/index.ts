@@ -3,6 +3,9 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppInfo, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
+import type { DeclarativeSkin, DeclarativeUi } from '../shared/plugin-ui'
+
+export type { DeclarativeSkin, DeclarativeUi }
 
 export type { AppInfo, BuildInfo, FenceConfig, FenceFile }
 
@@ -331,6 +334,21 @@ const api = {
   /** 启用 / 停用插件（停用后不出现在选包列表） */
   pluginSetEnabled: (id: string, on: boolean): Promise<boolean> =>
     ipcRenderer.invoke(IPC.pluginSetEnabled, id, on),
+  /** 声明式界面的主进程侧：读插件包的 ui.json / skin.json（已归一化，可直接渲染） */
+  pluginUi: (id: string): Promise<DeclarativeUi> => ipcRenderer.invoke(IPC.pluginUi, id),
+  pluginSkin: (id: string): Promise<DeclarativeSkin> => ipcRenderer.invoke(IPC.pluginSkin, id),
+  /** 槽位现状：单例槽位各自被谁占着 */
+  pluginSlots: (): Promise<{ assign: Record<string, string> }> =>
+    ipcRenderer.invoke(IPC.pluginSlots),
+  /** 指定单例槽位生效的插件；id=null 还原宿主默认外观 */
+  pluginSetSlot: (slot: 'fence' | 'dock' | 'island', id: string | null): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.pluginSetSlot, slot, id),
+  /** 槽位变化广播 */
+  onPluginSlotChanged: (cb: () => void): (() => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.pluginSlotChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginSlotChanged, listener)
+  },
   /** 插件增删或启停后的广播 */
   onPluginsChanged: (cb: () => void): (() => void) => {
     const listener = (): void => cb()

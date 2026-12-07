@@ -65,6 +65,8 @@ export interface WidgetConfig {
     | 'notifications'
     | 'search'
     | 'custom-html'
+    /** 插件部件：`plugin:<id>`，内容由插件包的 ui.json 决定（见 shared/plugin-ui.ts） */
+    | `plugin:${string}`
   name: string
   x?: number
   y?: number

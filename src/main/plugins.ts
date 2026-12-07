@@ -33,6 +33,12 @@ import {
   type PluginPermission
 } from '../shared/plugins'
 import { loadJson, saveJson } from './json-store'
+import {
+  SINGLETON_SLOTS,
+  slotOfKind,
+  type SingletonSlot,
+  type SlotAssign
+} from '../shared/plugin-slots'
 
 export interface PluginPetInfo {
   kind: 'live2d' | 'image' | 'mmd'
@@ -82,9 +88,11 @@ function roots(): RootSpec[] {
 /** 只存「被禁用」的 id：新装的包默认可用，不必写一条记录 */
 interface PluginState {
   disabled: string[]
+  /** 单例槽位的分配（分区皮肤 / Dock 外观 / 岛面板）；缺省 = 用宿主默认 */
+  slots?: SlotAssign
 }
 
-const state: PluginState = { disabled: [] }
+const state: PluginState & { slots: SlotAssign } = { disabled: [], slots: {} }
 let stateLoaded = false
 
 function statePath(): string {
@@ -97,6 +105,14 @@ async function loadState(): Promise<void> {
   const r = await loadJson<PluginState>(statePath())
   if (r.value && Array.isArray(r.value.disabled)) {
     state.disabled = r.value.disabled.filter((x): x is string => typeof x === 'string')
+  }
+  if (r.value && r.value.slots && typeof r.value.slots === 'object') {
+    const slots: SlotAssign = {}
+    for (const [k, v] of Object.entries(r.value.slots)) {
+      if (!SINGLETON_SLOTS.includes(k as SingletonSlot)) continue
+      if (typeof v === 'string' && PLUGIN_ID_RE.test(v)) slots[k as SingletonSlot] = v
+    }
+    state.slots = slots
   }
 }
 
@@ -119,8 +135,69 @@ export async function setEnabled(id: string, on: boolean): Promise<boolean> {
   if (on && has) state.disabled = state.disabled.filter((x) => x !== id)
   else if (!on && !has) state.disabled = [...state.disabled, id]
   else return true
+  // 停用后必须让出槽位，否则皮肤还套在分区/Dock 上，用户会以为停用没生效
+  const released = on ? false : releaseSlotOf(id)
   await saveState()
+  if (released) broadcastSlotChanged()
   return true
+}
+
+// ===== 槽位 =====
+
+/** 槽位现状：单例槽位各自被谁占着（渲染端据此决定套哪份皮肤、岛里放哪张卡） */
+export interface SlotState {
+  assign: SlotAssign
+}
+
+export async function getSlotState(): Promise<SlotState> {
+  await loadState()
+  return { assign: { ...state.slots } }
+}
+
+/** 停用/卸载时让出槽位：否则会出现「插件已停用但皮肤还在」 */
+function releaseSlotOf(id: string): boolean {
+  let changed = false
+  for (const slot of SINGLETON_SLOTS) {
+    if (state.slots[slot] === id) {
+      delete state.slots[slot]
+      changed = true
+    }
+  }
+  return changed
+}
+
+/**
+ * 指定单例槽位生效的插件；id = null 表示还原宿主默认外观。
+ * 校验严格：插件必须存在、必须启用、kind 必须与槽位匹配 —— 槽位不是自由挂钩点，
+ * 它决定宿主套哪份皮肤，错配会让「换了没反应」无从排查。
+ */
+export async function setSlot(slot: unknown, id: unknown): Promise<boolean> {
+  if (typeof slot !== 'string' || !SINGLETON_SLOTS.includes(slot as SingletonSlot)) return false
+  await loadState()
+  const key = slot as SingletonSlot
+  if (id === null || id === '') {
+    if (!(key in state.slots)) return true
+    delete state.slots[key]
+    await saveState()
+    broadcastSlotChanged()
+    return true
+  }
+  if (typeof id !== 'string' || !PLUGIN_ID_RE.test(id)) return false
+  const p = await getPlugin(id)
+  if (!p) return false
+  if (!isEnabled(id)) return false
+  if (slotOfKind(p.manifest.kind) !== key) return false
+  if (state.slots[key] === id) return true
+  state.slots[key] = id
+  await saveState()
+  broadcastSlotChanged()
+  return true
+}
+
+function broadcastSlotChanged(): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(IPC.pluginSlotChanged)
+  }
 }
 
 // ===== 扫描 =====
@@ -678,12 +755,16 @@ export async function removePlugin(id: string): Promise<boolean> {
     return false
   }
   await loadState()
+  const released = releaseSlotOf(id)
   if (state.disabled.includes(id)) {
     state.disabled = state.disabled.filter((x) => x !== id)
+    await saveState()
+  } else if (released) {
     await saveState()
   }
   invalidatePluginCache()
   broadcastChanged()
+  if (released) broadcastSlotChanged()
   return true
 }
 
@@ -744,5 +825,7 @@ export function initPluginIpc(): void {
   ipcMain.handle(IPC.pluginSetEnabled, (_e, id: unknown, on: unknown) =>
     typeof id === 'string' && typeof on === 'boolean' ? setEnabled(id, on) : false
   )
+  ipcMain.handle(IPC.pluginSlots, () => getSlotState())
+  ipcMain.handle(IPC.pluginSetSlot, (_e, slot: unknown, id: unknown) => setSlot(slot, id))
 }
 

@@ -1429,3 +1429,30 @@ html.store-page #root {
   background: rgb(255 92 92 / 0.14);
   color: rgb(255 120 120);
 }
+
+/* 插件行里的动作按钮：部件「添加到桌面」/ 皮肤「占住槽位」，用极窄的胶囊压在开关左侧 */
+.store-plugin-apply {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgb(var(--fg) / 0.14);
+  background: rgb(var(--fg) / 0.05);
+  color: rgb(var(--fg) / 0.7);
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.store-plugin-apply:hover {
+  background: rgb(var(--accent-rgb) / 0.16);
+  border-color: rgb(var(--accent-rgb) / 0.4);
+  color: rgb(var(--fg));
+}
+
+.store-plugin-apply.on {
+  background: rgb(var(--accent-rgb) / 0.2);
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  color: var(--accent-bright);
+}

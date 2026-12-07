@@ -13,6 +13,8 @@ import {
 import { useLocale, useT, type MsgKey } from './i18n'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
 import { PLUGIN_KIND_LABEL } from '../../shared/plugins'
+import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-slots'
+import { pluginWidgetType } from '../../shared/plugin-id'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
 
 /** 与主进程 PluginPublicInfo 对齐的渲染端视图（不含磁盘路径） */
@@ -278,6 +280,8 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const [prog, setProg] = useState<PetImportProgress | null>(null)
   const [wallCat, setWallCat] = useState<'dynamic' | 'static'>('dynamic')
   const [plugins, setPlugins] = useState<PluginEntry[]>([])
+  /** 单例槽位的当前分配：fence/dock/island 各自被哪个插件占着 */
+  const [slots, setSlots] = useState<Record<string, string>>({})
   const wallCatInit = useRef(false)
   const dynamicWalls = walls.filter((w) => w.kind !== 'static')
   const staticWalls = walls.filter((w) => w.kind === 'static')
@@ -307,6 +311,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
         if (cur && cur.kind === 'static') setWallCat('static')
       }
     })
+  }
+
+  const refreshSlots = (): void => {
+    void window.api
+      .pluginSlots()
+      .then((s) => setSlots(s.assign))
+      .catch(() => {})
   }
 
   /** 插件列表（内置 + 用户安装 + 旧格式包） */
@@ -359,6 +370,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .catch(() => {})
     refreshWalls()
     refreshPlugins()
+    refreshSlots()
     const onStorage = (e: StorageEvent): void => {
       if (e.key === MODEL_KEY || e.key === null) setL2dCurrent(localStorage.getItem(MODEL_KEY))
     }
@@ -377,11 +389,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
         .then(setL2dModels)
         .catch(() => {})
     })
+    const offSlot = window.api.onPluginSlotChanged(refreshSlots)
     return () => {
       window.removeEventListener('storage', onStorage)
       offWall()
       offProg()
       offPlugins()
+      offSlot()
     }
   }, [])
 
@@ -408,6 +422,31 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then(refreshWidgets)
       .catch(() => setErr(t('store.errAdd')))
       .finally(() => setBusy(false))
+  }
+
+  /** 把插件部件摆到桌面（type = plugin:<id>，主进程按清单给默认布局） */
+  const addPluginWidget = (id: string): void => {
+    setBusy(true)
+    setErr('')
+    void window.api
+      .addWidget(pluginWidgetType(id))
+      .then((c) => {
+        refreshWidgets()
+        setMsg(c ? t('plugin.added') : t('store.errAdd'))
+      })
+      .catch(() => setErr(t('store.errAdd')))
+      .finally(() => setBusy(false))
+  }
+
+  /** 切换单例槽位：已在用 → 还原默认外观，否则让该插件占位 */
+  const toggleSlot = (slot: SingletonSlot, id: string, active: boolean): void => {
+    void window.api
+      .pluginSetSlot(slot, active ? null : id)
+      .then((ok) => {
+        if (!ok) setErr(t('store.errAdd'))
+        refreshSlots()
+      })
+      .catch(() => setErr(t('store.errAdd')))
   }
 
   const importCustom = (): void => {
@@ -1009,7 +1048,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               </div>
             ) : (
               <div className="store-plugin-list">
-                {plugins.map((p) => (
+                {plugins.map((p) => {
+                  const slot = slotOfKind(p.kind)
+                  const single = slot && slot !== 'widget' ? (slot as SingletonSlot) : null
+                  const active = single ? slots[single] === p.id : false
+                  return (
                   <div
                     className={`store-plugin${p.enabled ? '' : ' off'}`}
                     key={p.id}
@@ -1032,9 +1075,32 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                       </div>
                       <div className="store-plugin-sub">
                         {t(PLUGIN_KIND_LABEL[p.kind])}
+                        {/* 分区/Dock/岛的 kind 名与槽位名同义，重复显示没意义 */}
+                        {single && SLOT_META[single].label !== PLUGIN_KIND_LABEL[p.kind]
+                          ? ` · ${t(SLOT_META[single].label)}`
+                          : ''}
                         {p.desc ? ` · ${p.desc}` : ''}
                       </div>
                     </div>
+                    {/* 内容型插件（部件）加到桌面；表面型插件（皮肤/面板）占住槽位 */}
+                    {p.enabled && p.kind === 'widget' && (
+                      <button
+                        className="store-plugin-apply"
+                        title={t('plugin.addToBoard')}
+                        onClick={() => addPluginWidget(p.id)}
+                      >
+                        {t('plugin.addToBoard')}
+                      </button>
+                    )}
+                    {p.enabled && single && (
+                      <button
+                        className={`store-plugin-apply${active ? ' on' : ''}`}
+                        title={t('plugin.slotHint')}
+                        onClick={() => toggleSlot(single, p.id, active)}
+                      >
+                        {active ? t('plugin.slotDefault') : t('plugin.slotLabel')}
+                      </button>
+                    )}
                     <button
                       className={`settings-toggle${p.enabled ? ' on' : ''}`}
                       role="switch"
@@ -1054,7 +1120,8 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                       </button>
                     )}
                   </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </section>

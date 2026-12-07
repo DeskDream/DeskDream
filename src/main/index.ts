@@ -38,6 +38,8 @@ import {
 } from './pet-models'
 import { importPetArchive, importPetMotions } from './pet-archive'
 import { pluginScheme, handlePluginProtocol, initPluginIpc } from './plugins'
+import { pluginIdOfType } from '../shared/plugin-id'
+import { initPluginUiIpc } from './plugin-ui'
 import {
   wallpaperScheme,
   handleWallpaperProtocol,
@@ -946,6 +948,7 @@ app.whenReady().then(async () => {
   initWallpapers().catch((err) => console.error('[wallpaper] init failed:', err))
   initWallpaperIpc()
   initPluginIpc()
+  initPluginUiIpc()
   initWeatherIpc()
   initSearchIpc()
   // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）
@@ -1567,9 +1570,13 @@ app.whenReady().then(async () => {
   // 系统监控数据源（CPU 差分 + 内存）
   ipcMain.handle(IPC.sysStats, () => systemStats())
   ipcMain.handle(IPC.widgetAdd, (_e, type: string, layout?: string) => {
+    if (typeof type !== 'string') return undefined
+    const l = isWidgetLayout(layout) ? layout : undefined
+    // 插件部件（plugin:<id>）：存在性与启用状态由 addWidget 内部复核，这里只放行格式
+    if (pluginIdOfType(type)) return addWidget(type as `plugin:${string}`, l)
     // 按内置目录校验，新增内置类型（天气/监控/倒计时…）无需再改这里
-    const hit = typeof type === 'string' ? BUILTIN_WIDGETS.find((w) => w.type === type) : undefined
-    if (hit) return addWidget(hit.type, isWidgetLayout(layout) ? layout : undefined)
+    const hit = BUILTIN_WIDGETS.find((w) => w.type === type)
+    if (hit) return addWidget(hit.type, l)
     return undefined
   })
   ipcMain.handle(IPC.widgetSetLayout, (_e, id: string, layout: string) => {

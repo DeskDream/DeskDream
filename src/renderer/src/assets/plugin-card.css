@@ -1,0 +1,65 @@
+/**
+ * 声明式部件卡（P2）。
+ *
+ * 节点树本身全部用行内样式渲染（数值已在主进程夹紧），这里只补三类 CSS：
+ *   1. 卡内滚动与排布的外壳
+ *   2. 进度条填充条（宽度/颜色由行内样式给，这里只管过渡）
+ *   3. 读不到界面时的占位提示
+ */
+.plugin-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 老部件卡内边距因部件而异，插件卡统一 12px：作者不用为每张卡重算留白 */
+.plugin-card > * {
+  min-width: 0;
+}
+
+.plugin-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.35s ease;
+}
+
+.plugin-card-msg {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px;
+  text-align: center;
+}
+
+.plugin-card-msg-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--w-ink-2);
+}
+
+.plugin-card-msg-reason {
+  font-size: 11px;
+  color: var(--w-ink-3);
+  word-break: break-all;
+}
+
+/* 灵动岛里的插件面板：岛自己有材质，所以面板只做一层浅底 + 圆角包边 */
+.iso-plugin {
+  margin-top: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.plugin-panel {
+  padding: 10px 12px;
+}
+
+.plugin-panel .plugin-card {
+  height: auto;
+}

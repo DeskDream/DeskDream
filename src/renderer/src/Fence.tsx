@@ -4,6 +4,7 @@ import { useSkinTheme } from './useSkinTheme'
 import { themeDef } from './theme'
 import { IconClose, IconLock } from './Icons'
 import { useT } from './i18n'
+import { skinStyle, useSlotSkin } from './pluginSlots'
 import type { FenceConfig, FenceFile } from '../../shared/types'
 
 export default function Fence({
@@ -16,6 +17,8 @@ export default function Fence({
   const [cfg, setCfg] = useState<FenceConfig | null>(null)
   // 皮肤跟随系统设置的全局主题（含自定义颜色/透明度）
   const theme = useSkinTheme()
+  /** 分区皮肤槽位（插件声明式 token），未指定插件时为空、全部沿用主题 */
+  const skin = useSlotSkin('fence')
   const [files, setFiles] = useState<FenceFile[]>([])
   const [loading, setLoading] = useState(true)
   const [dragOver, setDragOver] = useState(false)
@@ -408,6 +411,9 @@ export default function Fence({
   // 皮肤跟随系统设置的全局主题（样式不再逐分区单独设置）
   // fence--{变体} 打底 + fence-th-{主题id} 专属配色（fence.css 末尾）
   const skinClass = `fence--${themeDef(theme).fence} fence-th-${theme}`
+  // 分区皮肤槽位：插件只交出 token（圆角/模糊/底色/描边），由这里覆盖到根节点上。
+  // 插件不给的字段一律不写，保留主题原样 —— 皮肤是"叠一层"，不是"换一套"。
+  const skinStyleObj = skinStyle(skin)
   // 0 = 自适应模式，CSS 类名用 auto 而不是数字
   const colsClass = cfg && cfg.cols === 0 ? 'fence--cols-auto' : `fence--cols-${cfg?.cols ?? 3}`
 
@@ -424,6 +430,7 @@ export default function Fence({
     >
       {menuNode}
       <div
+        style={skinStyleObj}
         className={`fence ${skinClass} ${colsClass}${cfg?.locked ? ' fence--locked' : ''}${dragOver ? ' drag-over' : ''}${dragging ? ' fence--dragging' : ''}`}
         onDragOver={(e) => {
           e.preventDefault()

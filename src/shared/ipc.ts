@@ -163,6 +163,15 @@ export const IPC = {
   pluginChanged: 'plugin:changed',
   pluginRemove: 'plugin:remove',
   pluginSetEnabled: 'plugin:set-enabled',
+  /** 声明式界面：部件 / 岛面板的 ui.json */
+  pluginUi: 'plugin:ui',
+  /** 声明式皮肤：分区 / Dock / 岛的 skin.json */
+  pluginSkin: 'plugin:skin',
+  /** 槽位现状（哪些插件占着哪个表面） */
+  pluginSlots: 'plugin:slots',
+  /** 指定某单例槽位生效的插件（null = 还原默认外观） */
+  pluginSetSlot: 'plugin:set-slot',
+  pluginSlotChanged: 'plugin:slot-changed',
   // sys
   sysStats: 'sys:stats',
   // uiwin

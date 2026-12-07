@@ -10,6 +10,8 @@
  * 新能力（启用/禁用、导入、统一协议）对它们同样生效。
  */
 import type { MsgKey } from './locales'
+import { PLUGIN_ID_RE } from './plugin-id'
+import { isWidgetLayout, type WidgetLayout } from './widgets'
 
 /** 清单结构版本。插件声明 apiVersion，宿主只接受 <= 本值的清单 */
 export const PLUGIN_API_VERSION = 1
@@ -60,15 +62,25 @@ export interface PluginManifest {
   preview?: string
   /** 仅壁纸：媒介类型 */
   media?: PluginMedia
-  /** 仅部件：支持的布局 */
-  slots?: string[]
+  /**
+   * 仅部件（kind=widget）：支持的棋盘布局。缺省按 1x1/2x1 两档。
+   * 命名上刻意与 slots（宿主表面槽位）区分 —— 槽位由 kind 决定，不写在清单里。
+   */
+  layouts?: WidgetLayout[]
+  /**
+   * 声明式界面文件（相对路径），缺省按 kind 取：
+   *   widget / island-panel → ui.json；fence-skin / dock-icons → skin.json
+   */
+  ui?: string
+  /** 皮肤文件（相对路径）：岛面板既可以有内容（ui.json）又可以有材质（skin.json） */
+  skin?: string
   permissions?: PluginPermission[]
   /** 来源：旧目录识别出来的包（wallpapers/ pet-models/），迁移期标记 */
   legacy?: boolean
 }
 
-/** 合法的插件 id：小写字母数字开头，允许连字符，最长 64（同时是目录名，不允许路径分隔符） */
-export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
+// id 规则与「插件部件」类型串都放在 plugin-id.ts：那里没有反向依赖，避免循环引用
+export { PLUGIN_ID_RE } from './plugin-id'
 
 const MAX_NAME = 60
 const MAX_DESC = 200
@@ -135,8 +147,13 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
 
   const entry = safeRelPath(m.entry) ?? undefined
   const preview = safeRelPath(m.preview) ?? undefined
-  const slots = Array.isArray(m.slots)
-    ? m.slots.filter((s): s is string => typeof s === 'string' && s.length <= 8).slice(0, 6)
+  const ui = safeRelPath(m.ui) ?? undefined
+  const skin = safeRelPath(m.skin) ?? undefined
+  const layouts = Array.isArray(m.layouts)
+    ? m.layouts
+        .filter((s): s is WidgetLayout => typeof s === 'string' && isWidgetLayout(s))
+        .filter((s, i, arr) => arr.indexOf(s) === i)
+        .slice(0, 5)
     : undefined
 
   return {
@@ -149,11 +166,23 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
     ...(clip(m.desc, MAX_DESC) ? { desc: clip(m.desc, MAX_DESC) } : {}),
     ...(preview ? { preview } : {}),
     ...(isMedia(m.media) ? { media: m.media } : {}),
-    ...(slots && slots.length ? { slots } : {}),
+    ...(layouts && layouts.length ? { layouts } : {}),
+    ...(ui ? { ui } : {}),
+    ...(skin ? { skin } : {}),
     ...(normalizePermissions(m.permissions).length
       ? { permissions: normalizePermissions(m.permissions) }
       : {})
   }
+}
+
+/**
+ * 声明式文件的默认名：部件与岛面板读 ui.json，分区/Dock 皮肤读 skin.json。
+ * 壁纸与桌宠没有声明式界面，返回 null。
+ */
+export function defaultUiFile(kind: PluginKind): string | null {
+  if (kind === 'widget' || kind === 'island-panel') return 'ui.json'
+  if (kind === 'fence-skin' || kind === 'dock-icons') return 'skin.json'
+  return null
 }
 
 /** 插件类型 → 词条（商店分组标题用） */

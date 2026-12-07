@@ -26,6 +26,7 @@ import {
 } from './webEntries'
 import type { AppInfo } from '../../shared/types'
 import { IconTrash } from './Icons'
+import { skinStyle, useSlotSkin } from './pluginSlots'
 import { useT } from './i18n'
 
 const MAG_MAX = 0.5 // 最大额外放大倍数（放大半径随图标大小取值）
@@ -35,6 +36,8 @@ export default function Dock(): React.JSX.Element {
   const t = useT()
   // 皮肤跟随系统设置的全局主题（含自定义颜色/透明度）
   const theme = useSkinTheme()
+  /** Dock 外观槽位（图标尺寸/间距/圆角/底色），未指定插件时全部沿用系统外观设置 */
+  const skin = useSlotSkin('dock')
   const [scales, setScales] = useState<number[]>([])
   const [running, setRunning] = useState<Set<string>>(new Set())
   // 顶层窗口标题：网页条目的运行状态按标题关键词匹配
@@ -565,14 +568,17 @@ export default function Dock(): React.JSX.Element {
       className="dock-root"
       style={
         {
-          '--dock-icon': `${effIcon}px`,
-          '--dock-gap': `${look.gap}px`
+          // 图标尺寸与间距允许被插件皮肤覆盖：两个都是布局量，必须走同一处出口，
+          // 否则放大逻辑（effIcon 按可用宽度收缩）会和皮肤各算一套
+          '--dock-icon': `${skin?.icon ?? effIcon}px`,
+          '--dock-gap': `${skin?.gap ?? look.gap}px`
         } as React.CSSProperties
       }
     >
       {menuNode}
       <div
         ref={pillRef}
+        style={skinStyle(skin)}
         className={`dock-pill dock-theme-${theme}${dropOver ? ' drop-over' : ''}`}
         onContextMenu={pillMenu}
         onMouseEnter={prewarmCtxMenu}
