@@ -237,12 +237,28 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
         if (!manifest) continue
         const entry = manifest.entry
         if (entry && !existsSync(join(dir, entry))) continue
+        // 新格式桌宠包：按入口扩展名反推模型类型，否则渲染端拿不到 kind/entry
+        let pet: PluginPetInfo | undefined
+        if (manifest.kind === 'pet' && entry) {
+          const low = entry.toLowerCase()
+          if (low.endsWith('.model3.json')) {
+            pet = { kind: 'live2d', entry, motions: [] }
+          } else if (low.endsWith('.pmx') || low.endsWith('.pmd')) {
+            pet = { kind: 'mmd', entry, motions: await collectVmd(dir) }
+          } else if (low.endsWith('pet.json')) {
+            pet = { kind: 'image', entry, motions: [] }
+          }
+        }
         out.push({
-          manifest: manifest.kind === 'wallpaper' ? { ...manifest, media: manifest.media ?? 'static' } : manifest,
+          manifest:
+            manifest.kind === 'wallpaper'
+              ? { ...manifest, media: manifest.media ?? 'static' }
+              : manifest,
           dir,
           builtin: spec.builtin,
           legacy: false,
-          ...(manifest.kind === 'wallpaper' ? { media: manifest.media ?? 'static' } : {})
+          ...(manifest.kind === 'wallpaper' ? { media: manifest.media ?? 'static' } : {}),
+          ...(pet ? { pet } : {})
         })
         continue
       }
