@@ -10,7 +10,13 @@ import type {
   WidgetData
 } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
-import type { DeclarativeSkin, DeclarativeUi } from '../shared/plugin-ui'
+import type {
+  DeclarativeSkin,
+  DeclarativeUi,
+  PluginUiDoc,
+  UiDraft,
+  UiSaveResult
+} from '../shared/plugin-ui'
 
 declare global {
   interface Window {
@@ -170,6 +176,7 @@ declare global {
           enabled: boolean
           permissions?: string[]
           preview: string | null
+          layouts?: ('1x1' | '2x1' | '1x2' | '2x2' | '4x2')[]
         }[]
       >
       pluginImport: () => Promise<{
@@ -186,6 +193,14 @@ declare global {
       pluginSlots: () => Promise<{ assign: Record<string, string> }>
       pluginSetSlot: (slot: 'fence' | 'dock' | 'island', id: string | null) => Promise<boolean>
       onPluginSlotChanged: (cb: () => void) => () => void
+      pluginUiDraft: (id: string) => Promise<{ ok: true; value: UiDraft } | { ok: false; reason: string }>
+      pluginUiSave: (id: string, doc: PluginUiDoc, name?: string) => Promise<UiSaveResult>
+      pluginCreate: (
+        kind: 'widget' | 'island-panel',
+        name: string
+      ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>
+      openPluginEditor: (id: string) => void
+      onPluginEditOpen: (cb: (id: string) => void) => () => void
       onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void) => () => void
       onHubNavigate: (cb: (tab: string) => void) => () => void
       onPetCursor: (cb: (x: number, y: number) => void) => () => void

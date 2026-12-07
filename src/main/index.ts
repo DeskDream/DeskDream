@@ -37,8 +37,9 @@ import {
   type PetModelInfo
 } from './pet-models'
 import { importPetArchive, importPetMotions } from './pet-archive'
-import { pluginScheme, handlePluginProtocol, initPluginIpc } from './plugins'
+import { pluginScheme, handlePluginProtocol, initPluginIpc, createPlugin } from './plugins'
 import { pluginIdOfType } from '../shared/plugin-id'
+import { PLUGIN_ID_RE } from '../shared/plugins'
 import { initPluginUiIpc } from './plugin-ui'
 import {
   wallpaperScheme,
@@ -133,6 +134,9 @@ let launcherWindow: BrowserWindow | null = null
 let dockWindow: BrowserWindow | null = null
 let dockEditorWindow: BrowserWindow | null = null
 let settingsWindow: BrowserWindow | null = null
+/** 插件界面编辑器：同一时刻只编辑一个插件，换目标时复用窗口重载 */
+let pluginEditorWindow: BrowserWindow | null = null
+let pluginEditorId: string | null = null
 let petWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 // 启动台上有弹窗（改名/换图标、添加网页）时暂停「失焦自动收起」，
@@ -525,6 +529,52 @@ function createSettingsWindow(tab?: 'store'): void {
     settingsWindow = null
   })
   loadRenderer(settingsWindow, tab ? { page: 'settings', tab } : { page: 'settings' })
+}
+
+/**
+ * 插件界面编辑器。
+ *
+ * 单独开窗而不是塞进设置页，是为了让桌面留在旁边：保存后主进程广播 pluginsChanged，
+ * 桌面上的部件卡会立刻重读 ui.json —— 用户在编辑器里改字号，旁边的真卡片同步变。
+ * 换一个插件编辑时复用窗口，只重载页面（避免点几次就开几个窗）。
+ */
+function createPluginEditorWindow(id: string): void {
+  if (!PLUGIN_ID_RE.test(id)) return
+  if (pluginEditorWindow && !pluginEditorWindow.isDestroyed()) {
+    pluginEditorWindow.show()
+    pluginEditorWindow.focus()
+    if (pluginEditorId !== id) {
+      pluginEditorId = id
+      pluginEditorWindow.webContents.send(IPC.pluginEditOpen, id)
+    }
+    return
+  }
+  pluginEditorId = id
+  pluginEditorWindow = new BrowserWindow({
+    icon: APP_ICON,
+    width: 1000,
+    height: 680,
+    minWidth: 820,
+    minHeight: 560,
+    show: false,
+    frame: false,
+    backgroundColor: '#14161d',
+    autoHideMenuBar: true,
+    skipTaskbar: true,
+    resizable: true,
+    minimizable: true,
+    fullscreenable: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false
+    }
+  })
+  pluginEditorWindow.on('ready-to-show', () => pluginEditorWindow?.show())
+  pluginEditorWindow.on('closed', () => {
+    pluginEditorWindow = null
+    pluginEditorId = null
+  })
+  loadRenderer(pluginEditorWindow, { page: 'plugin-editor', id })
 }
 
 /** 桌宠位置持久化：x 存 userData/pet.json，y 始终锚定工作区底部 */
@@ -1658,6 +1708,10 @@ app.whenReady().then(async () => {
     return false
   })
   ipcMain.on(IPC.storeOpen, () => createSettingsWindow('store'))
+  ipcMain.on(IPC.pluginEditOpen, (_e, id: unknown) => {
+    if (typeof id === 'string') createPluginEditorWindow(id)
+  })
+  ipcMain.handle(IPC.pluginCreate, (_e, kind: unknown, name: unknown) => createPlugin(kind, name))
   ipcMain.handle(IPC.fenceRemove, (_e, id: string) => {
     if (typeof id === 'string') return removeFence(id)
     return Promise.resolve()

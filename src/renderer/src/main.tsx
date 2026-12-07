@@ -14,6 +14,7 @@ import './assets/widget.css'
 import './assets/store.css'
 import './assets/wallpaper.css'
 import './assets/island.css'
+import './assets/plugin-editor.css'
 
 /**
  * 渲染端页面入口。
@@ -38,7 +39,8 @@ const PAGES: Record<string, () => Promise<{ default: PageComponent }>> = {
   'widget-detail': () => import('./WidgetDetail'),
   board: () => import('./WidgetBoard'),
   wallpaper: () => import('./Wallpaper'),
-  island: () => import('./Island')
+  island: () => import('./Island'),
+  'plugin-editor': () => import('./PluginEditor')
 }
 
 async function boot(): Promise<void> {

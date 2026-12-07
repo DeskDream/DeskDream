@@ -8,7 +8,8 @@ import {
   IconPaw,
   IconPalette,
   IconSparkle,
-  IconTrash
+  IconTrash,
+  IconPlus
 } from './Icons'
 import { useLocale, useT, type MsgKey } from './i18n'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
@@ -421,6 +422,24 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .addWidget(type)
       .then(refreshWidgets)
       .catch(() => setErr(t('store.errAdd')))
+      .finally(() => setBusy(false))
+  }
+
+  /** 新建一个声明式部件包，成功即打开编辑器 */
+  const newPlugin = (): void => {
+    setBusy(true)
+    setErr('')
+    void window.api
+      .pluginCreate('widget', '')
+      .then((r) => {
+        if (!r.ok) {
+          setErr(r.error || t('err.pluginCreate'))
+          return
+        }
+        refreshPlugins()
+        window.api.openPluginEditor(r.id)
+      })
+      .catch(() => setErr(t('err.pluginCreate')))
       .finally(() => setBusy(false))
   }
 
@@ -1037,9 +1056,14 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                 <b>{t('plugin.title')}</b>
                 <span>{t('plugin.shots', { n: String(plugins.length) })}</span>
               </div>
-              <button className="store-btn" disabled={busy} onClick={() => void importPlugin()}>
-                <IconImport size={14} /> {t('plugin.import')}
-              </button>
+              <div className="store-plugins-actions">
+                <button className="store-btn" disabled={busy} onClick={() => void newPlugin()}>
+                  <IconPlus size={14} /> {t('plugin.newWidget')}
+                </button>
+                <button className="store-btn" disabled={busy} onClick={() => void importPlugin()}>
+                  <IconImport size={14} /> {t('plugin.import')}
+                </button>
+              </div>
             </header>
             {plugins.length === 0 ? (
               <div className="store-empty store-plugins-empty">
@@ -1082,6 +1106,17 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         {p.desc ? ` · ${p.desc}` : ''}
                       </div>
                     </div>
+                    {/* 声明式可编辑的两类（部件 / 岛面板）给一个进编辑器的入口；
+                        内置包在应用目录里，改它会被下次更新覆盖，所以只开放用户包 */}
+                    {!p.builtin && (p.kind === 'widget' || p.kind === 'island-panel') && (
+                      <button
+                        className="store-plugin-apply"
+                        title={t('plugin.editUi')}
+                        onClick={() => window.api.openPluginEditor(p.id)}
+                      >
+                        {t('plugin.editUi')}
+                      </button>
+                    )}
                     {/* 内容型插件（部件）加到桌面；表面型插件（皮肤/面板）占住槽位 */}
                     {p.enabled && p.kind === 'widget' && (
                       <button

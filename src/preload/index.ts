@@ -3,9 +3,15 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppInfo, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
-import type { DeclarativeSkin, DeclarativeUi } from '../shared/plugin-ui'
+import type {
+  DeclarativeSkin,
+  DeclarativeUi,
+  PluginUiDoc,
+  UiDraft,
+  UiSaveResult
+} from '../shared/plugin-ui'
 
-export type { DeclarativeSkin, DeclarativeUi }
+export type { DeclarativeSkin, DeclarativeUi, UiDraft, UiSaveResult }
 
 export type { AppInfo, BuildInfo, FenceConfig, FenceFile }
 
@@ -324,6 +330,7 @@ const api = {
       enabled: boolean
       permissions?: string[]
       preview: string | null
+      layouts?: ('1x1' | '2x1' | '1x2' | '2x2' | '4x2')[]
     }[]
   > => ipcRenderer.invoke(IPC.pluginList),
   /** 导入插件包（zip / rar，旧格式自动合成清单） */
@@ -343,6 +350,27 @@ const api = {
   /** 指定单例槽位生效的插件；id=null 还原宿主默认外观 */
   pluginSetSlot: (slot: 'fence' | 'dock' | 'island', id: string | null): Promise<boolean> =>
     ipcRenderer.invoke(IPC.pluginSetSlot, slot, id),
+  /** 可视化编辑器：读草稿（图片 src 保持相对路径，保存时原样写回） */
+  pluginUiDraft: (id: string): Promise<{ ok: true; value: UiDraft } | { ok: false; reason: string }> =>
+    ipcRenderer.invoke(IPC.pluginUiDraft, id),
+  /** 可视化编辑器：写回 ui.json（可顺带改清单名称） */
+  pluginUiSave: (id: string, doc: PluginUiDoc, name?: string): Promise<UiSaveResult> =>
+    ipcRenderer.invoke(IPC.pluginUiSave, id, doc, name),
+  /** 新建声明式插件包，返回新 id */
+  pluginCreate: (
+    kind: 'widget' | 'island-panel',
+    name: string
+  ): Promise<{ ok: true; id: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.pluginCreate, kind, name),
+  /** 打开界面编辑器（同窗口换目标时主进程会推送新 id） */
+  openPluginEditor: (id: string): void => {
+    ipcRenderer.send(IPC.pluginEditOpen, id)
+  },
+  onPluginEditOpen: (cb: (id: string) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, id: string): void => cb(id)
+    ipcRenderer.on(IPC.pluginEditOpen, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginEditOpen, listener)
+  },
   /** 槽位变化广播 */
   onPluginSlotChanged: (cb: () => void): (() => void) => {
     const listener = (): void => cb()

@@ -16,7 +16,7 @@
  */
 import { app, protocol, BrowserWindow, dialog, ipcMain } from 'electron'
 import { existsSync } from 'fs'
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat } from 'fs/promises'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, extname, join, sep } from 'path'
 import { IPC } from '../shared/ipc'
@@ -33,6 +33,9 @@ import {
   type PluginPermission
 } from '../shared/plugins'
 import { loadJson, saveJson } from './json-store'
+import { starterDoc } from '../shared/plugin-ui'
+import { pluginUrl } from '../shared/plugins'
+import type { WidgetLayout } from '../shared/widgets'
 import {
   SINGLETON_SLOTS,
   slotOfKind,
@@ -497,12 +500,7 @@ export const pluginScheme = {
   }
 }
 
-export function pluginUrl(id: string, rel: string): string {
-  return `dd-plugin://${encodeURIComponent(id)}/${rel
-    .split(/[\\/]/)
-    .map((p) => encodeURIComponent(p))
-    .join('/')}`
-}
+export { pluginUrl }
 
 export function handlePluginProtocol(): void {
   protocol.handle('dd-plugin', async (request) => {
@@ -744,6 +742,60 @@ export async function importPluginArchive(): Promise<PluginImportResult> {
   }
 }
 
+/**
+ * 新建一个用户插件包（商店「新建部件」的落点）。
+ *
+ * 只支持声明式可编辑的两类（部件 / 岛面板）：它们的内容就是 ui.json，
+ * 建完直接进可视化编辑器。皮肤类要落一套 token，等皮肤编辑器做的时候再接。
+ */
+export async function createPlugin(
+  kind: unknown,
+  name: unknown
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  if (kind !== 'widget' && kind !== 'island-panel') return { ok: false, error: t('err.pluginBadKind') }
+  const label =
+    (typeof name === 'string' ? name.trim() : '').slice(0, 32) ||
+    t(kind === 'island-panel' ? 'plugin.untitledPanel' : 'plugin.untitledWidget')
+  const root = join(app.getPath('userData'), 'plugins')
+  const base = slugId(label)
+  // id 同时是目录名与槽位键：撞了往后加序号，不能覆盖已有包
+  let id = base
+  for (let i = 2; i < 100; i++) {
+    if (!existsSync(join(root, id)) && !(await getPlugin(id))) break
+    id = `${base}-${i}`
+  }
+  if (existsSync(join(root, id)) || (await getPlugin(id))) return { ok: false, error: t('err.pluginCreate') }
+  const dir = join(root, id)
+  try {
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, 'manifest.json'),
+      JSON.stringify(
+        {
+          id,
+          name: label,
+          version: '1.0.0',
+          kind,
+          apiVersion: 1,
+          desc: t('plugin.newDesc'),
+          ui: 'ui.json'
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    )
+    await writeFile(join(dir, 'ui.json'), JSON.stringify(starterDoc(kind), null, 2), 'utf-8')
+  } catch {
+    await rm(dir, { recursive: true, force: true }).catch(() => {})
+    return { ok: false, error: t('err.pluginCreate') }
+  }
+  invalidatePluginCache()
+  cache = null
+  broadcastChanged()
+  return { ok: true, id }
+}
+
 /** 卸载用户安装的插件（内置包拒绝卸载，返回 false） */
 export async function removePlugin(id: string): Promise<boolean> {
   if (!PLUGIN_ID_RE.test(id)) return false
@@ -769,6 +821,11 @@ export async function removePlugin(id: string): Promise<boolean> {
 }
 
 function broadcastChanged(): void {
+  broadcastPluginChanged()
+}
+
+/** 插件内容变了（导入/卸载/启停/改界面）：所有窗口都该重读自己关心的那部分 */
+export function broadcastPluginChanged(): void {
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send(IPC.pluginChanged)
   }
@@ -789,6 +846,8 @@ export interface PluginPublicInfo {
   enabled: boolean
   permissions?: PluginPermission[]
   preview: string | null
+  /** 部件允许的布局（编辑器据此选预览尺寸） */
+  layouts?: WidgetLayout[]
 }
 
 export async function publicPluginList(): Promise<PluginPublicInfo[]> {
@@ -805,7 +864,8 @@ export async function publicPluginList(): Promise<PluginPublicInfo[]> {
       legacy: p.legacy,
       enabled: isEnabled(p.manifest.id),
       ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
-      preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null
+      preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
+      ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {})
     }))
     .sort((a, b) => {
       const ka = PLUGIN_KIND_ORDER.indexOf(a.kind)

@@ -21,12 +21,23 @@ import {
 } from '../shared/plugins'
 import {
   normalizeUiDoc,
+  starterDoc,
   type DeclarativeResult,
   type PluginUiDoc,
-  type UiNode
+  type UiDraft,
+  type UiNode,
+  type UiSaveResult
 } from '../shared/plugin-ui'
 import { normalizeSkin, slotOfKind, type SkinTokens, type PluginSlot } from '../shared/plugin-slots'
-import { getPlugin, isEnabled, pluginUrl, type PluginEntry } from './plugins'
+import {
+  getPlugin,
+  invalidatePluginCache,
+  isEnabled,
+  pluginUrl,
+  broadcastPluginChanged,
+  type PluginEntry
+} from './plugins'
+import { backupJson, loadJson, saveJson } from './json-store'
 
 /** 声明式界面的相对路径：清单可覆盖，否则按 kind 取默认名 */
 function uiRelOf(kind: PluginKind, declared?: string): string | null {
@@ -76,13 +87,18 @@ async function readDeclarative(
   }
 }
 
-/** 读部件 / 岛面板的 ui.json */
-export async function loadPluginUi(id: string): Promise<DeclarativeResult<PluginUiDoc>> {
+/**
+ * 读出归一化后的 ui.json（不做资源绝对化）。
+ * 渲染与编辑两条路共用这一处解析：编辑器拿到的树必须是「渲染时看到的同一棵树」，
+ * 否则保存一次就会把插件作者手写、但宿主能接受的内容悄悄改掉。
+ */
+async function readUiDoc(id: string): Promise<DeclarativeResult<{ doc: PluginUiDoc; rel: string; builtin: boolean }>> {
   const p = await getPlugin(id)
   if (!p) return { ok: false, reason: 'no-plugin' }
   const slot = slotOfKind(p.manifest.kind)
   if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
-  const raw = await readDeclarative(id, slot, uiRelOf(p.manifest.kind, p.manifest.ui))
+  const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
+  const raw = await readDeclarative(id, slot, rel)
   if (!raw.ok) return raw
   let parsed: unknown
   try {
@@ -92,8 +108,87 @@ export async function loadPluginUi(id: string): Promise<DeclarativeResult<Plugin
   }
   const doc = normalizeUiDoc(parsed)
   if (!doc) return { ok: false, reason: 'invalid' }
+  return { ok: true, value: { doc, rel: rel as string, builtin: p.builtin } }
+}
+
+/** 读部件 / 岛面板的 ui.json */
+export async function loadPluginUi(id: string): Promise<DeclarativeResult<PluginUiDoc>> {
+  const r = await readUiDoc(id)
+  if (!r.ok) return r
   // 图片路径在这里换成 dd-plugin:// URL：渲染端拿到的就是可直接用的 src
-  return { ok: true, value: { ...doc, root: absolutize(doc.root, id) } }
+  return { ok: true, value: { ...r.value.doc, root: absolutize(r.value.doc.root, id) } }
+}
+
+// ===== 可视化编辑器 =====
+
+export async function loadPluginUiDraft(id: string): Promise<DeclarativeResult<UiDraft>> {
+  const p = await getPlugin(id)
+  if (!p) return { ok: false, reason: 'no-plugin' }
+  const slot = slotOfKind(p.manifest.kind)
+  if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
+  const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
+  if (!rel) return { ok: false, reason: 'no-file' }
+  const file = join(p.dir, rel)
+  const exists = existsSync(file)
+  if (!exists) {
+    // 新包/空包：给一棵能立刻渲染的骨架，用户在编辑器里改就行，不必先手写 JSON
+    return {
+      ok: true,
+      value: { id, doc: starterDoc(p.manifest.kind), rel, builtin: p.builtin, exists: false }
+    }
+  }
+  const r = await readUiDoc(id)
+  if (!r.ok) return r
+  return { ok: true, value: { id, doc: r.value.doc, rel: r.value.rel, builtin: r.value.builtin, exists: true } }
+}
+
+/**
+ * 写回 ui.json。
+ *
+ * 落盘前一律再归一化一次：编辑器是渲染端进程，它发过来的东西必须当外部输入看待。
+ * 归一化失败直接拒绝（不写半份坏文件），原文件先用 backupJson 留一份 .bak ——
+ * 用户在编辑器里点错一次不该把插件永久弄坏。
+ */
+export async function savePluginUi(id: string, raw: unknown, name?: unknown): Promise<UiSaveResult> {
+  if (!PLUGIN_ID_RE.test(id)) return { ok: false, reason: 'no-plugin' }
+  const p = await getPlugin(id)
+  if (!p) return { ok: false, reason: 'no-plugin' }
+  if (p.builtin) return { ok: false, reason: 'builtin' }
+  const slot = slotOfKind(p.manifest.kind)
+  if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
+  const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
+  if (!rel) return { ok: false, reason: 'invalid' }
+  const doc = normalizeUiDoc(raw)
+  if (!doc) return { ok: false, reason: 'invalid' }
+  const file = join(p.dir, rel)
+  try {
+    await backupJson(file, 'bak')
+    await saveJson(file, doc)
+  } catch {
+    return { ok: false, reason: 'write' }
+  }
+  // 名字一起改：新建的包默认叫「我的部件」，作者总要先起个名。
+  // 只动 name 一个键，清单里其他字段（权限/布局/入口）原样保留。
+  if (typeof name === 'string') {
+    const clean = name.trim().slice(0, 32)
+    if (clean) {
+      const mf = join(p.dir, 'manifest.json')
+      const cur = await loadJson<Record<string, unknown>>(mf)
+      if (cur.value) {
+        try {
+          await backupJson(mf, 'bak')
+          await saveJson(mf, { ...cur.value, name: clean })
+        } catch {
+          /* 名字写不进去不该让整次保存失败：界面已经落盘了 */
+        }
+      }
+    }
+  }
+  // 清单名字改过之后，扫目录得到的缓存已经不准（列表里还显示旧名），一并清掉
+  invalidatePluginCache()
+  // 其余窗口（部件卡、岛面板）立刻重读，桌面上就能看到改完的样子
+  broadcastPluginChanged()
+  return { ok: true }
 }
 
 /** 读分区 / Dock / 岛的 skin.json */
@@ -124,5 +219,12 @@ export function initPluginUiIpc(): void {
   )
   ipcMain.handle(IPC.pluginSkin, (_e, id: unknown) =>
     typeof id === 'string' ? loadPluginSkin(id) : { ok: false, reason: 'no-plugin' }
+  )
+  ipcMain.handle(IPC.pluginUiDraft, (_e, id: unknown) =>
+    typeof id === 'string' ? loadPluginUiDraft(id) : { ok: false, reason: 'no-plugin' }
+  )
+  // 保存的内容当外部输入看待：savePluginUi 内部再归一化一次
+  ipcMain.handle(IPC.pluginUiSave, (_e, id: unknown, doc: unknown, name: unknown) =>
+    typeof id === 'string' ? savePluginUi(id, doc, name) : { ok: false, reason: 'no-plugin' }
   )
 }

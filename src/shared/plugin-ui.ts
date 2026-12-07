@@ -97,6 +97,20 @@ export type DeclarativeResult<T> =
   | { ok: true; value: T }
   | { ok: false; reason: DeclarativeFail }
 
+/** 编辑器读到的草稿：树里 src 保持相对路径（保存时原样写回，不会写入 dd-plugin 链接） */
+export interface UiDraft {
+  id: string
+  doc: PluginUiDoc
+  /** 界面文件相对路径（保存写回同一个文件） */
+  rel: string
+  /** 内置包随应用分发，只读 */
+  builtin: boolean
+  /** 界面文件是否存在：false = 保存时会新建 */
+  exists: boolean
+}
+
+export type UiSaveResult = { ok: true } | { ok: false; reason: 'no-plugin' | 'builtin' | 'invalid' | 'write' }
+
 /** IPC 返回类型：主进程已经把图片 src 换成 dd-plugin:// URL */
 export type DeclarativeUi = DeclarativeResult<PluginUiDoc>
 export type DeclarativeSkin = DeclarativeResult<SkinTokens>
@@ -354,6 +368,45 @@ export function normalizeUiDoc(raw: unknown): PluginUiDoc | null {
   if (!root) return null
   return { version, vars, root }
 }
+
+/** 新包的初始界面：一个时钟 + 一行状态，够简陋但一打开就能看见东西 */
+export function starterDoc(kind: string): PluginUiDoc {
+  if (kind === 'island-panel') {
+    return {
+      version: PLUGIN_UI_VERSION,
+      vars: {},
+      root: {
+        t: 'box',
+        dir: 'row',
+        gap: 8,
+        align: 'center',
+        children: [
+          { t: 'text', text: '{{weather.temp}}°', size: 20, weight: 600 },
+          { t: 'text', text: '{{weather.city}}', size: 12, ink: 'ink2' },
+          { t: 'spacer' },
+          { t: 'text', text: '{{weather.desc}}', size: 11, ink: 'ink3' }
+        ]
+      }
+    }
+  }
+  return {
+    version: PLUGIN_UI_VERSION,
+    vars: { label: '我的部件' },
+    root: {
+      t: 'box',
+      dir: 'col',
+      gap: 6,
+      pad: 12,
+      children: [
+        { t: 'text', text: '{{time.hm}}', size: 30, weight: 600 },
+        { t: 'text', text: '{{vars.label}}', size: 11, ink: 'ink2' },
+        { t: 'spacer' },
+        { t: 'text', text: '{{time.weekday}} {{time.md}}', size: 10, ink: 'ink3' }
+      ]
+    }
+  }
+}
+
 
 /** 统计节点数（测试与调试用） */
 export function countNodes(n: UiNode): number {

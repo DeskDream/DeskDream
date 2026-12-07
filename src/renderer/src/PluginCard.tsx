@@ -68,7 +68,7 @@ function readWeather(): { cur?: { temp: number; code: number; humidity: number }
  * 宿主数据快照。时间每秒、系统指标每 3 秒、天气每 60 秒 —— 按各数据源的真实变化
  * 频率分档，避免一个 1 秒定时器把 CPU 读数也跟着刷。
  */
-function useBindingContext(vars: Record<string, string | number>): Record<string, string | number> {
+export function useBindingContext(vars: Record<string, string | number>): Record<string, string | number> {
   const locale = useLocale()
   const t = useT()
   const [now, setNow] = useState(() => new Date())

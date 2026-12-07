@@ -172,6 +172,14 @@ export const IPC = {
   /** 指定某单例槽位生效的插件（null = 还原默认外观） */
   pluginSetSlot: 'plugin:set-slot',
   pluginSlotChanged: 'plugin:slot-changed',
+  /** 可视化编辑器：读草稿（src 保持相对路径） */
+  pluginUiDraft: 'plugin:ui-draft',
+  /** 可视化编辑器：写回 ui.json（主进程再归一化一次） */
+  pluginUiSave: 'plugin:ui-save',
+  /** 新建一个声明式插件包 */
+  pluginCreate: 'plugin:create',
+  /** 打开某个插件的界面编辑器 */
+  pluginEditOpen: 'plugin:edit-open',
   // sys
   sysStats: 'sys:stats',
   // uiwin

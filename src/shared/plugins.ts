@@ -179,6 +179,14 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
  * 声明式文件的默认名：部件与岛面板读 ui.json，分区/Dock 皮肤读 skin.json。
  * 壁纸与桌宠没有声明式界面，返回 null。
  */
+/** 插件包内资源的统一 URL：dd-plugin://<id>/<相对路径>（逐段编码，防穿越由协议侧兜底） */
+export function pluginUrl(id: string, rel: string): string {
+  return `dd-plugin://${encodeURIComponent(id)}/${rel
+    .split(/[\\/]/)
+    .map((p) => encodeURIComponent(p))
+    .join('/')}`
+}
+
 export function defaultUiFile(kind: PluginKind): string | null {
   if (kind === 'widget' || kind === 'island-panel') return 'ui.json'
   if (kind === 'fence-skin' || kind === 'dock-icons') return 'skin.json'

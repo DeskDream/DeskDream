@@ -166,7 +166,64 @@ MyMemory 翻译（都是免费无 Key 的公开接口），渲染端不直连（
 在这里加一块，定义自己的令牌与内层配色；不要复用别的部件的变量组，也不要去 `themes.css`
 挂主题类——那会让所有卡片被刷成同一个颜色。
 
-> 这 6 处是当前的结构债，后续会收敛为「一个 manifest + 一个组件」的插件协议，内置与第三方共用。新增时请保持 `type` 字符串稳定，方便未来迁移。
+> 这 6 处是当前的结构债。第三方插件已经走 6.5 的「清单 + 声明式 JSON」协议，内置部件仍是
+> 6 处硬编码 —— 迁移时**保持 `type` 字符串稳定**（`WidgetConfig.type` 是全链路分派键）。
+
+## 6.5 插件协议（第三方内容）
+
+内置内容与第三方插件走同一个装载器 `src/main/plugins.ts`：四个目录合并成一张表，
+同一 id 先到先得（用户包覆盖内置）：
+
+```
+userData/plugins/<id>/        新式插件包（manifest.json）
+userData/wallpapers|pet-models/   旧目录，用户已导入的壁纸 / 桌宠（自动合成清单，legacy=true）
+resources/plugins/<id>/      随应用内置的新式包，只读
+resources/wallpapers|pet-models/
+```
+
+**清单**（`src/shared/plugins.ts` 的 `normalizeManifest`）：`id` / `name` / `version` /
+`kind` / `apiVersion` / `entry` / `ui` / `skin` / `layouts` / `permissions` / `preview`。
+六种 `kind`：`wallpaper`、`pet`、`widget`、`island-panel`、`fence-skin`、`dock-icons`。
+清单写错 id 直接拒绝（不回落到目录名），不安全的 entry/preview 只丢字段不丢整包。
+
+**资源一律走 `dd-plugin://<id>/<相对路径>`**（`handlePluginProtocol`：MIME 表 + Range 206 +
+`safeRelPath` 防穿越）。渲染端 CSP 已放行 `dd-plugin:`（img/media/connect），新增协议时
+记得同步 `src/renderer/index.html` 的 CSP，否则图片会静默加载失败。
+
+**声明式层（P2）**：插件不写代码，只交两份 JSON，宿主渲染。
+
+| 文件 | 用在哪 | 内容 |
+| --- | --- | --- |
+| `ui.json` | 部件 / 岛面板 | 节点树 `box/text/image/progress/divider/spacer` |
+| `skin.json` | 分区 / Dock / 岛 | token：圆角、模糊、底色、描边、图标尺寸、间距 |
+
+三层校验集中在 `src/shared/plugin-ui.ts`：**结构**（节点白名单、8 层深度、200 节点、
+每容器 24 子节点、叶子不带 children）、**属性**（数值夹紧、颜色只认主题 token 或 `#hex`，
+`rgba()/var()/url()` 丢弃）、**数据**（`{{x}}` 只允许 `BINDINGS` 白名单 + 作者 `vars`）。
+归一化后的树是「原样可渲染」的，渲染端不再校验 —— 主进程是唯一入口。
+
+**槽位由 kind 决定，不写进清单**（`src/shared/plugin-slots.ts`）：部件多实例，分区/Dock/岛
+单例。分配存 `plugins-state.json`；停用或卸载插件会自动让出槽位，否则会出现「插件已停用但
+皮肤还套着」。
+
+**部件接入用 `type = plugin:<id>`**：`WidgetConfig.type` 本来就是全链路分派键，带前缀比加
+`pluginId` 字段少一条要同步的路径，旧配置也永远不会撞前缀。`src/shared/plugin-id.ts` 单独
+存在是为了打断 `plugins.ts → widgets.ts ↔ 部件` 的循环引用。
+
+**可视化编辑器**（`?page=plugin-editor&id=<id>`，`src/renderer/src/PluginEditor.tsx`）：
+节点树 + 实时预览 + 属性面板 + 变量表。三条约定：
+1. 工作树可以暂时不合法，预览每帧 `normalizeUiDoc` 现算一份 —— 用户当场就能看见
+   「这么写宿主会扔掉这个节点」，而不是保存后才发现；
+2. 保存走主进程 `savePluginUi`，落盘前**再归一化一次**（编辑器是渲染进程，一律当外部输入），
+   原文件先 `backupJson(..., 'bak')` 留一份；内置包拒绝写入；
+3. 会产生绑定 / 数值的字段全部用下拉与数字框，`{{stats.memPercent}}` 这类大小写陷阱
+   在编辑器里不可能出现（`BINDINGS` 本身全是小写）。
+
+树的增删移动是 `src/shared/plugin-tree.ts` 的纯函数（`tests/plugin-tree.test.ts` 22 条）：
+只认 `box` 为容器、根节点不可删不可移、越界不生效 —— 下标错误代价是用户内容被删，所以不留在组件里。
+
+**还没做**：L3 代码型沙箱（iframe `allow-scripts` 无 `allow-same-origin` + MessageChannel 桥
++ 权限门 + 崩溃隔离）。真要做时，权限声明已经在清单的 `permissions` 里预留。
 
 ## 7. 主题与样式
 
@@ -295,6 +352,7 @@ npm run verify
 - Dock 放大、点击启动、右键菜单；
 - 分区显示在图标下方、Explorer 重启后自动回来；
 - 小部件可拖动 / 缩放 / 锁定；
+- 插件界面编辑器：新建部件 → 改字号 / 加节点 / 变量 → 保存后桌面卡片同步变化；
 - 灵动岛悬停展开、全屏应用自动隐藏；
 - 桌宠切换模型、Live2D 正常渲染（验证 Core 按需注入）；
 - 控制中心各页可打开、主题切换全局生效。
