@@ -300,6 +300,9 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
 
   return (
     <div className="plugin-frame-wrap">
+      {/* 左缘抓握条：iframe 吃掉它自己的指针事件，外层壳看不见按在卡面上的手。
+          这条盖在 iframe 上，按下的事件冒泡回 Chrome 拖拽逻辑，卡面从此能抓着挪 */}
+      <div className="plugin-frame-grip" title={t('widget.bar.drag')} />
       <iframe
         key={`${pluginId}:${attempt}`}
         ref={iframeRef}

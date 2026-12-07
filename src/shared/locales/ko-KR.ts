@@ -275,7 +275,7 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'widget.confirm.title': '“{name}”에 아직 내용이 있습니다',
   'widget.confirm.sub': '제거하면 내용도 함께 삭제되며 복구할 수 없습니다.',
   'widget.bar.locked': '고정됨 · 오른쪽 클릭으로 해제',
-  'widget.bar.drag': '드래그로 이동 · 오른쪽 클릭 메뉴',
+  'widget.bar.drag': '이름 막대나 왼쪽 모서리를 잡아 이동 · 오른쪽 클릭 메뉴',
   'widget.pin.title': '위젯 설정: 레이아웃 / 이름 / 고정',
   'widget.lock.on': '위치 고정됨: 클릭하여 해제',
   'widget.lock.off': '위치 고정: 잠그면 드래그할 수 없습니다',
