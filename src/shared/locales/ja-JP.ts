@@ -275,7 +275,7 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   'widget.confirm.title': '「{name}」にはまだ内容があります',
   'widget.confirm.sub': '削除すると内容も消え、元に戻せません。',
   'widget.bar.locked': '固定中 · 右クリックで解除',
-  'widget.bar.drag': '名前バーか左端をつかんで移動 · 右クリックでメニュー',
+  'widget.bar.drag': 'カード面か名前バーをドラッグで移動 · 右クリックでメニュー',
   'widget.pin.title': 'ウィジェット設定：レイアウト / 名前 / 固定',
   'widget.lock.on': '位置を固定中：クリックで解除',
   'widget.lock.off': '位置を固定：ロック中はドラッグできません',

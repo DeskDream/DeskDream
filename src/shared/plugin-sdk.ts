@@ -125,5 +125,36 @@ export const PLUGIN_SDK_SOURCE = `(function () {
     hello()
     if (++tries > 40) clearInterval(timer)
   }, 250)
+
+  // ===== 卡面拖拽转发 =====
+  // iframe 吃掉自己卡面上的指针事件，宿主壳看不见按在卡面上的手 —— 拖不了卡。
+  // 这里把「按住卡面」的原始手势（按下/移动/抬起）逐条递给宿主，阈值判定与
+  // 拖拽会话由宿主做：判定成立后宿主会把本 iframe 置为 pointer-events:none，
+  // 指针从此归宿主接管；没过阈值就抬起则宿主不做任何事，插件点击照常。
+  var dDown = false
+  function dPost(phase, sx, sy) {
+    try { window.parent.postMessage({ __ddDrag: 1, phase: phase, sx: sx, sy: sy }, '*') } catch (e) {}
+  }
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0 || dDown) return
+    dDown = true
+    dPost('down', e.screenX, e.screenY)
+  }, true)
+  document.addEventListener('pointermove', function (e) {
+    if (!dDown) return
+    dPost('move', e.screenX, e.screenY)
+  }, true)
+  function dUp(e) {
+    if (!dDown) return
+    dDown = false
+    dPost('up', e ? e.screenX : 0, e ? e.screenY : 0)
+  }
+  document.addEventListener('pointerup', dUp, true)
+  document.addEventListener('pointercancel', dUp, true)
+  // 接管后 iframe 收不到 pointerup（指针被宿主拿走），由宿主在收尾时显式复位，
+  // 否则 dDown 卡在 true 会吞掉下一次按压
+  window.addEventListener('message', function (ev) {
+    if (ev.data && ev.data.__ddDragReset === 1 && ev.source === window.parent) dDown = false
+  })
 })()
 `

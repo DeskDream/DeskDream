@@ -92,9 +92,12 @@ interface Props {
   /** 入口 HTML 在包内的相对路径 */
   entry: string
   permissions?: string[]
+  /** 部件实例 id（widget-xxx）：卡面拖拽要拖的是板上的这个实例；
+   *  岛面板没有实例 id，拖拽转发自然不生效 */
+  dragId?: string
 }
 
-export default function PluginFrame({ pluginId, entry, permissions }: Props): React.JSX.Element {
+export default function PluginFrame({ pluginId, entry, permissions, dragId }: Props): React.JSX.Element {
   const t = useT()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const chanRef = useRef<{ el: HTMLIFrameElement; port: MessagePort } | null>(null)
@@ -151,6 +154,102 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
       /* 端口已关：交给心跳超时兜底 */
     }
   }, [clock])
+
+  // ===== 卡面拖拽 =====
+  // iframe 吃掉自己卡面上的指针事件，外层 Chrome 壳看不见按在卡面上的手。
+  // SDK 把原始手势（down/move/up）postMessage 出来；判定过阈值即接管：
+  // widgetDragStart 起会话 + iframe 置 pointer-events:none（指针从此归父窗，
+  // move/up 由本组件的 window 监听接着处理），松手 dragEnd 并恢复 iframe。
+  // 没过阈值的按下-抬起不接管，插件自己的点击完全不受影响。
+  const dragOffRef = useRef<{ x: number; y: number } | null>(null)
+  const dragRafRef = useRef(0)
+  const dragLastRef = useRef<{ sx: number; sy: number } | null>(null)
+  const dragSessRef = useRef<{ sx: number; sy: number; engaged: boolean } | null>(null)
+
+  useEffect(() => {
+    if (!dragId) return
+    const engage = (el: HTMLIFrameElement): void => {
+      dragSessRef.current!.engaged = true
+      void window.api.widgetDragStart(dragId).then((pos) => {
+        const sess = dragSessRef.current
+        if (pos && sess) dragOffRef.current = { x: sess.sx - pos.x, y: sess.sy - pos.y }
+      })
+      el.style.pointerEvents = 'none'
+      el.closest('.w-frame')?.classList.add('w-frame--dragging')
+    }
+    const finish = (): void => {
+      const sess = dragSessRef.current
+      dragSessRef.current = null
+      if (dragRafRef.current) {
+        cancelAnimationFrame(dragRafRef.current)
+        dragRafRef.current = 0
+      }
+      if (sess?.engaged) {
+        window.api.widgetDragEnd(dragId)
+        const el = iframeRef.current
+        if (el) {
+          el.style.pointerEvents = ''
+          // 告诉 SDK 按压状态已结束：接管期间它收不到 pointerup
+          try { el.contentWindow?.postMessage({ __ddDragReset: 1 }, '*') } catch { /* 帧已销毁 */ }
+        }
+        el?.closest('.w-frame')?.classList.remove('w-frame--dragging')
+      }
+      dragOffRef.current = null
+    }
+    const handleMove = (sx: number, sy: number): void => {
+      const sess = dragSessRef.current
+      if (!sess) return
+      if (!sess.engaged) {
+        if (Math.abs(sx - sess.sx) < 4 && Math.abs(sy - sess.sy) < 4) return
+        const el = iframeRef.current
+        if (!el) return
+        engage(el)
+      }
+      dragLastRef.current = { sx, sy }
+      if (dragRafRef.current) return
+      dragRafRef.current = requestAnimationFrame(() => {
+        dragRafRef.current = 0
+        const off = dragOffRef.current
+        const last = dragLastRef.current
+        if (!off || !last) return
+        window.api.widgetDragMove(dragId, last.sx - off.x, last.sy - off.y)
+      })
+    }
+    const onSdkMsg = (ev: MessageEvent): void => {
+      if ((ev.data as { __ddDrag?: unknown } | null)?.__ddDrag !== 1) return
+      const el = iframeRef.current
+      if (!el || ev.source !== el.contentWindow) return
+      const m = ev.data as { phase: 'down' | 'move' | 'up'; sx: number; sy: number }
+      if (m.phase === 'down') {
+        dragSessRef.current = { sx: m.sx, sy: m.sy, engaged: false }
+        return
+      }
+      if (m.phase === 'move') {
+        handleMove(m.sx, m.sy)
+        return
+      }
+      // SDK 报抬起：只有「未接管」时才可能走到这里（接管后指针归父窗，
+      // iframe 看不到 up，由下面的 window 监听收尾）
+      if (m.phase === 'up') finish()
+    }
+    // 接管后指针归父窗：move/up 都从这里继续
+    const onWinMove = (e: PointerEvent): void => {
+      if (dragSessRef.current) handleMove(e.screenX, e.screenY)
+    }
+    const onWinUp = (): void => {
+      if (dragSessRef.current) finish()
+    }
+    window.addEventListener('message', onSdkMsg)
+    window.addEventListener('pointermove', onWinMove)
+    window.addEventListener('pointerup', onWinUp)
+    return () => {
+      window.removeEventListener('message', onSdkMsg)
+      window.removeEventListener('pointermove', onWinMove)
+      window.removeEventListener('pointerup', onWinUp)
+      if (dragRafRef.current) cancelAnimationFrame(dragRafRef.current)
+      dragRafRef.current = 0
+    }
+  }, [dragId])
 
   useEffect(() => {
     const el = iframeRef.current
@@ -300,9 +399,6 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
 
   return (
     <div className="plugin-frame-wrap">
-      {/* 左缘抓握条：iframe 吃掉它自己的指针事件，外层壳看不见按在卡面上的手。
-          这条盖在 iframe 上，按下的事件冒泡回 Chrome 拖拽逻辑，卡面从此能抓着挪 */}
-      <div className="plugin-frame-grip" title={t('widget.bar.drag')} />
       <iframe
         key={`${pluginId}:${attempt}`}
         ref={iframeRef}

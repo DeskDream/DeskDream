@@ -293,7 +293,7 @@ export const zhTW = {
   'widget.confirm.title': '「{name}」裡還有內容',
   'widget.confirm.sub': '移除後內容會一併刪除，且無法恢復。',
   'widget.bar.locked': '已固定 · 右鍵取消固定',
-  'widget.bar.drag': '拖動名稱條或左緣抓握移動 · 右鍵選單',
+  'widget.bar.drag': '拖動卡面或名稱條移動 · 右鍵選單',
   'widget.pin.title': '小工具設定：佈局 / 名稱 / 固定',
   'widget.lock.on': '已固定位置：點選解除固定',
   'widget.lock.off': '固定位置：鎖定後不可拖動',

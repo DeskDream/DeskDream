@@ -275,7 +275,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'widget.confirm.title': '“{name}” still has content',
   'widget.confirm.sub': 'Removing it deletes the content as well, and it cannot be recovered.',
   'widget.bar.locked': 'Pinned · right-click to unpin',
-  'widget.bar.drag': 'Drag the name bar or left-edge grip to move · right-click for menu',
+  'widget.bar.drag': 'Drag the card face or name bar to move · right-click for menu',
   'widget.pin.title': 'Widget settings: layout / name / pin',
   'widget.lock.on': 'Position pinned: click to unpin',
   'widget.lock.off': 'Pin position: locked widgets cannot be dragged',

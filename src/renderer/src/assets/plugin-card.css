@@ -78,29 +78,6 @@
   overflow: hidden;
 }
 
-/* 左缘抓握条：盖在 iframe 上面（z 序靠后写在前），平时隐形；
-   悬浮整卡时浮现竖排点纹提示「这里能抓」，按下的事件冒泡回 Chrome 的拖拽壳。
-   代价是 iframe 左缘 10px 不响应插件交互 —— 时钟/网页卡的边缘几乎不承载点击 */
-.plugin-frame-grip {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 10px;
-  z-index: 2;
-  cursor: grab;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-.w-frame:hover .plugin-frame-grip {
-  opacity: 1;
-  background: radial-gradient(circle, var(--w-ink-3) 1.2px, transparent 1.5px) 4px center / 3px 8px
-    repeat-y;
-}
-.plugin-frame-grip:active {
-  cursor: grabbing;
-}
-
 .plugin-frame {
   flex: 1;
   display: block;
