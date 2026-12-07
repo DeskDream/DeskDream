@@ -242,8 +242,64 @@ resources/wallpapers|pet-models/
 对应地，`useSlotSkin` 除了跟 `id` 走还要听 `pluginsChanged` —— 否则保存后 id 没变、不会重读，
 表现出来就是「编辑器里调好了，桌面没反应」。
 
-**还没做**：L3 代码型沙箱（iframe `allow-scripts` 无 `allow-same-origin` + MessageChannel 桥
-+ 权限门 + 崩溃隔离）。真要做时，权限声明已经在清单的 `permissions` 里预留。
+### 6.6 代码型插件（L3：iframe 沙箱）
+
+声明式（P2）能表达的界面是有限的。要做「真前端」的插件，加一层沙箱：
+
+**判定**：`kind` 是 `widget` / `island-panel`，且清单里的 `entry` 是 `.html/.htm`
+（`shared/plugin-bridge.ts` 的 `isCodePlugin`）。同一个 kind 下，有 `entry` 走沙箱，没有就走 ui.json。
+
+**隔离**（`PluginFrame.tsx`）：
+
+| 措施 | 挡住的攻击 |
+| --- | --- |
+| `sandbox="allow-scripts"`，**不给** `allow-same-origin` | 文档是 opaque origin，拿不到父窗口 DOM / cookie / `localStorage` |
+| 不给 `allow-popups` / `allow-forms` / `allow-top-navigation` | 开窗、提交表单、把桌面导航走 |
+| 响应头 CSP：`connect-src 'none'` | 未声明 `net` 权限时连偷发 beacon 都不行 |
+| `script-src dd-plugin: 'unsafe-inline'` | 源写成 `dd-plugin:` 而不是 `'self'`——opaque origin 下 `'self'` 什么都不匹配，会把插件自己的样式脚本一起挡掉 |
+
+**桥**（`shared/plugin-bridge.ts` + `main/plugin-host.ts`）：iframe 里的 SDK 先
+`parent.postMessage(hello, '*')`，父窗口把 `MessageChannel.port2` transfer 过去；之后所有调用
+走这条端口，不再经过 `window.postMessage`。端口**只建一次**（StrictMode 会把 effect 跑两遍，
+重建会把插件手里的端口换成死的）。
+
+方法白名单与权限：
+
+| 方法 | 权限 | 说明 |
+| --- | --- | --- |
+| `storage.get/set/remove/keys` | `storage` | `userData/plugin-data/<id>.json`，单值 64KB、整库 64KB、最多 256 键；键名只认 `[A-Za-z0-9._-]` 并挡掉 `__proto__` 一类 |
+| `notify` | `notify` | 走系统通知，标题 80 / 正文 400 字上限 |
+| `clipboard.write` | `clipboard` | 10 万字符上限 |
+| `net.fetch` | `net` | 只放 https、只读文本、8s 超时、512KB 上限；跳到 http 直接判失败 |
+| `theme.get` | 无 | 由渲染端直接答（主题只在窗口里存在），返回 `accent/fg/muted/glass/surface/font/radius` |
+| `log` | 无 | 打到宿主控制台，前缀 `[plugin:<id>]` |
+
+**权限判定在两处，只有主进程那处算数**：渲染端先拦一次是为了「快速失败 + 握手时把可用方法
+告诉插件」（`dd.can(method)` 让作者把用不了的按钮直接禁用），主进程再按清单重判一次。
+另有每秒 60 次调用上限，防止插件死循环把主进程拖住。
+
+**SDK**：`shared/plugin-sdk.ts` 是一段字符串，协议在处理 `dd-plugin://<id>/@sdk.js` 时直接返回。
+不放在插件包里，是因为「引用 SDK」不能等于「引用作者自己写的同名脚本」。
+
+```html
+<script src="/@sdk.js"></script>
+<script>
+  await dd.ready()
+  const theme = await dd.theme.get()
+  await dd.storage.set('runs', (await dd.storage.get('runs')) + 1)
+</script>
+```
+
+**两个坑**（都实测踩过）：
+1. `.plugin-frame` 上**不能**写 `color-scheme: dark`——Chromium 会给帧铺一层不透明画布底色，
+   插件的透明背景失效，卡片变成一块白板。配色交给插件按 `theme` 决定。
+2. iframe 是 OOPIF，`page=board` 的 `Runtime.evaluate` 进不去；调试要用 CDP 里 `type=iframe`
+   那个目标，截图也截不了（`Command can only be executed on top-level targets`）。
+
+**示例**：`resources/plugins/sample-live/`（时钟 + 存储计数 + 权限按钮），装的包也能直接当模板。
+
+**还没做**：崩溃隔离（frame 进程挂掉后不自动重启）、`exec` 权限（清单能声明，桥里没有对应方法）、
+安装时的权限确认弹窗（现在只有商店里的徽章 tooltip）。
 
 ## 7. 主题与样式
 

@@ -13,6 +13,7 @@ import { join } from 'path'
 import { existsSync } from 'fs'
 import { IPC } from '../shared/ipc'
 import { ipcMain } from 'electron'
+import { isCodePlugin } from '../shared/plugin-bridge'
 import {
   defaultUiFile,
   PLUGIN_ID_RE,
@@ -114,6 +115,9 @@ async function readUiDoc(
   if (!p) return { ok: false, reason: 'no-plugin' }
   const slot = slotOfKind(p.manifest.kind)
   if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
+  // 代码型插件的界面就是 entry 那个 HTML，可视化编辑器帮不上忙；
+  // 让它「另存一份 ui.json」只会造出一个永远不生效的文件
+  if (isCodePlugin(p.manifest.kind, p.manifest.entry)) return { ok: false, reason: 'code' }
   const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
   const raw = await readDeclarative(id, slot, rel, needEnabled)
   if (!raw.ok) return raw
@@ -143,6 +147,7 @@ export async function loadPluginUiDraft(id: string): Promise<DeclarativeResult<U
   if (!p) return { ok: false, reason: 'no-plugin' }
   const slot = slotOfKind(p.manifest.kind)
   if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
+  if (isCodePlugin(p.manifest.kind, p.manifest.entry)) return { ok: false, reason: 'code' }
   const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
   if (!rel) return { ok: false, reason: 'no-file' }
   const file = join(p.dir, rel)
@@ -193,6 +198,7 @@ export async function savePluginUi(id: string, raw: unknown, name?: unknown): Pr
   if (p.builtin) return { ok: false, reason: 'builtin' }
   const slot = slotOfKind(p.manifest.kind)
   if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
+  if (isCodePlugin(p.manifest.kind, p.manifest.entry)) return { ok: false, reason: 'code' }
   const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
   if (!rel) return { ok: false, reason: 'invalid' }
   const doc = normalizeUiDoc(raw)

@@ -34,6 +34,8 @@ import {
 } from '../shared/plugins'
 import { loadJson, saveJson } from './json-store'
 import { starterDoc } from '../shared/plugin-ui'
+import { isCodePlugin } from '../shared/plugin-bridge'
+import { PLUGIN_SDK_PATH, PLUGIN_SDK_SOURCE } from '../shared/plugin-sdk'
 import { pluginUrl } from '../shared/plugins'
 import type { WidgetLayout } from '../shared/widgets'
 import {
@@ -505,6 +507,31 @@ export const pluginScheme = {
 
 export { pluginUrl }
 
+/**
+ * 代码型插件页面自己的 CSP。
+ *
+ * 沙箱（allow-scripts 无 allow-same-origin）已经隔离了 DOM 与存储，这里补的是
+ * 「它能不能直接上网」——不放行 connect-src，插件就只能通过宿主的 net 权限取数据，
+ * 未声明 net 的插件连偷偷发个 beacon 都做不到。
+ *
+ * 源一律写成 dd-plugin: 而不是 'self'：沙箱文档是 opaque origin，
+ * 'self' 在那里匹配不到任何东西，会把插件自己的样式和脚本一起挡掉。
+ */
+const PLUGIN_HTML_CSP = [
+  "default-src 'none'",
+  "script-src dd-plugin: 'unsafe-inline'",
+  "style-src dd-plugin: 'unsafe-inline'",
+  "img-src dd-plugin: data: blob:",
+  "media-src dd-plugin: data: blob:",
+  "font-src dd-plugin: data:",
+  "connect-src 'none'",
+  "worker-src 'none'",
+  "frame-src 'none'",
+  "child-src 'none'",
+  "form-action 'none'",
+  "base-uri 'none'"
+].join('; ')
+
 export function handlePluginProtocol(): void {
   protocol.handle('dd-plugin', async (request) => {
     try {
@@ -515,12 +542,23 @@ export function handlePluginProtocol(): void {
       const id = cut < 0 ? raw : raw.slice(0, cut)
       const rel = cut < 0 ? '' : raw.slice(cut + 1)
       if (!id || !rel) return new Response('not found', { status: 404 })
+      // SDK 由宿主提供：包里放同名文件也顶替不了（否则「引用 SDK」=「引用任意脚本」）
+      if (rel === PLUGIN_SDK_PATH) {
+        if (!(await hasPlugin(id))) return new Response('not found', { status: 404 })
+        return new Response(PLUGIN_SDK_SOURCE, {
+          status: 200,
+          headers: { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-cache' }
+        })
+      }
       const file = await resolvePluginFile(id, rel)
       if (!file) return new Response('not found', { status: 404 })
       const st = await stat(file)
       if (!st.isFile()) return new Response('not found', { status: 404 })
 
       const type = mimeOf(file)
+      // 只有代码型插件的入口是 HTML，也只需要给它带策略；图片/脚本按资源正常返回
+      const csp: Record<string, string> =
+        type === 'text/html' ? { 'Content-Security-Policy': PLUGIN_HTML_CSP } : {}
       // 媒体（壁纸视频、模型配音）需要 Range：不返回 206 时 Chromium 会判定源不支持
       const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') ?? '')
       if (range) {
@@ -543,7 +581,8 @@ export function handlePluginProtocol(): void {
             'Content-Range': `bytes ${start}-${end}/${total}`,
             'Accept-Ranges': 'bytes',
             'Access-Control-Allow-Origin': '*',
-            'Cache-Control': 'no-cache'
+            'Cache-Control': 'no-cache',
+            ...csp
           }
         })
       }
@@ -555,7 +594,8 @@ export function handlePluginProtocol(): void {
           'Content-Length': String(buf.length),
           'Accept-Ranges': 'bytes',
           'Access-Control-Allow-Origin': '*',
-          'Cache-Control': 'no-cache'
+          'Cache-Control': 'no-cache',
+          ...csp
         }
       })
     } catch (err) {
@@ -834,10 +874,28 @@ export async function removePlugin(id: string): Promise<boolean> {
   } else if (released) {
     await saveState()
   }
+  for (const cb of removeHooks) {
+    try {
+      cb(id)
+    } catch (err) {
+      console.error('[plugin] remove hook failed:', id, err)
+    }
+  }
   invalidatePluginCache()
   broadcastChanged()
   if (released) broadcastSlotChanged()
   return true
+}
+
+/**
+ * 卸载钩子：插件包没了，它写过的数据也该跟着走。
+ * 用回调注册而不是直接 import 插件宿主 —— 宿主本来就要 import 这里（getPlugin / isEnabled），
+ * 反向再引一次就成了循环依赖，这个项目被它坑过一回。
+ */
+const removeHooks: ((id: string) => void)[] = []
+
+export function onPluginRemoved(cb: (id: string) => void): void {
+  removeHooks.push(cb)
 }
 
 function broadcastChanged(): void {
@@ -868,6 +926,10 @@ export interface PluginPublicInfo {
   preview: string | null
   /** 部件允许的布局（编辑器据此选预览尺寸） */
   layouts?: WidgetLayout[]
+  /** 代码型插件：入口是 HTML，渲染端走 iframe 沙箱而不是声明式树 */
+  code?: boolean
+  /** 代码型插件的入口（相对路径，渲染端自己拼 dd-plugin URL） */
+  entry?: string
 }
 
 export async function publicPluginList(): Promise<PluginPublicInfo[]> {
@@ -885,7 +947,11 @@ export async function publicPluginList(): Promise<PluginPublicInfo[]> {
       enabled: isEnabled(p.manifest.id),
       ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
       preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
-      ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {})
+      ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {}),
+      // 代码型插件的判定只在这里做一次：渲染端与商店都按同一个结论走
+      ...(isCodePlugin(p.manifest.kind, p.manifest.entry)
+        ? { code: true, entry: p.manifest.entry! }
+        : {})
     }))
     .sort((a, b) => {
       const ka = PLUGIN_KIND_ORDER.indexOf(a.kind)

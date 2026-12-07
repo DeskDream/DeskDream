@@ -334,6 +334,9 @@ const api = {
       permissions?: string[]
       preview: string | null
       layouts?: ('1x1' | '2x1' | '1x2' | '2x2' | '4x2')[]
+      /** 代码型插件：走 iframe 沙箱，entry 是入口 HTML 的相对路径 */
+      code?: boolean
+      entry?: string
     }[]
   > => ipcRenderer.invoke(IPC.pluginList),
   /** 导入插件包（zip / rar，旧格式自动合成清单） */
@@ -367,6 +370,16 @@ const api = {
   /** 皮肤编辑器：写回 skin.json（可顺带改清单名称） */
   pluginSkinSave: (id: string, skin: SkinTokens, name?: string): Promise<SkinSaveResult> =>
     ipcRenderer.invoke(IPC.pluginSkinSave, id, skin, name),
+  /**
+   * 代码型插件的桥调用（iframe 沙箱 → 渲染端转发 → 这里）。
+   * 渲染端已按同一份权限表先拦一次，但真正的判定在主进程 —— 这里不判断，只转发。
+   */
+  pluginBridge: (
+    id: string,
+    method: string,
+    params?: unknown
+  ): Promise<{ ok: true; result?: unknown } | { ok: false; error: string }> =>
+    ipcRenderer.invoke(IPC.pluginBridge, id, method, params),
   /** 新建声明式插件包，返回新 id */
   pluginCreate: (
     kind: 'widget' | 'island-panel' | 'fence-skin' | 'dock-icons',

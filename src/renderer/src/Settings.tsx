@@ -328,7 +328,12 @@ function HotkeyRow(props: {
               setRecording(true)
             }}
           >
-            {hk.accel ? <Kbd keys={accelKeys(hk.accel)} /> : <span className="hk-empty">{t('common.none')}</span>}
+            {hk.accel ? (
+              // 有备用键时显示真正在监听的那个：显示配置值会让人以为占用的键还能按
+              <Kbd keys={accelKeys(hk.active || hk.accel)} />
+            ) : (
+              <span className="hk-empty">{t('common.none')}</span>
+            )}
           </button>
         )}
         {hk.accel && hk.accel !== hk.def && (
@@ -341,6 +346,21 @@ function HotkeyRow(props: {
           >
             {t('common.restoreDefault')}
           </button>
+        )}
+        {hk.fallback && (
+          <>
+            <span className="hk-warn">{t('hk.fallback', { key: hk.active })}</span>
+            <button
+              className="hk-reset"
+              title={t('hk.fallbackAdoptHint', { key: hk.active })}
+              onClick={() => {
+                setErr('')
+                void onSet(hk.id, hk.active).then((r) => setErr(r.ok ? '' : (r.error ?? t('hk.setFailed'))))
+              }}
+            >
+              {t('hk.fallbackAdopt')}
+            </button>
+          </>
         )}
         {!hk.ok && <span className="hk-err">{t('hk.inactive')}</span>}
         {err && <span className="hk-err">{err}</span>}

@@ -1,0 +1,119 @@
+/**
+ * 插件侧 SDK 的源码。
+ *
+ * 为什么不放在 resources 里发文件：
+ *   1. 打包后 asar 路径与 dev 路径不同，多一处可能出错的地方；
+ *   2. 插件包是用户提供的，SDK 必须由宿主给出，不能让包里自带的同名文件顶替
+ *      （否则「引用 SDK」等于「引用作者自己写的任意脚本」）。
+ * 所以协议在处理 `dd-plugin://<id>/@sdk.js` 时直接返回这段字符串，
+ * 插件只要 `<script src="/@sdk.js"></script>` 就能用，路径由宿主保证。
+ *
+ * 这段代码跑在沙箱 iframe 里（opaque origin、无 DOM 访问权），
+ * 只做三件事：握手拿端口、按权限白名单发请求、把回包对上 Promise。
+ */
+export const PLUGIN_SDK_VERSION = 1
+
+export const PLUGIN_SDK_PATH = '@sdk.js'
+
+export const PLUGIN_SDK_SOURCE = `(function () {
+  'use strict'
+  var TAG = 'dd-bridge'
+  var VERSION = ${PLUGIN_SDK_VERSION}
+  var port = null
+  var seq = 1
+  var pending = {}
+  var methods = []
+  var waiters = []
+
+  function hello() {
+    try { window.parent.postMessage({ tag: TAG, type: 'hello' }, '*') } catch (e) {}
+  }
+
+  function onInit(ev) {
+    var d = ev.data
+    if (!d || d.tag !== TAG || d.type !== 'init') return
+    // 只认宿主窗口发来的 init：同文档里其他人发的消息不能接管桥
+    if (ev.source !== window.parent) return
+    var p = ev.ports && ev.ports[0]
+    if (!p) return
+    if (d.version !== VERSION) {
+      console.error('[dd] bridge version mismatch', d.version, VERSION)
+      return
+    }
+    if (port) { try { port.close() } catch (e) {} }
+    port = p
+    methods = Array.isArray(d.methods) ? d.methods : []
+    p.onmessage = onReply
+    if (p.start) p.start()
+    while (waiters.length) waiters.shift()()
+  }
+
+  function onReply(ev) {
+    var m = ev.data
+    if (!m || typeof m.id !== 'number') return
+    var slot = pending[m.id]
+    if (!slot) return
+    delete pending[m.id]
+    if (m.ok) slot.resolve(m.result)
+    else slot.reject(new Error(m.error || 'dd: call failed'))
+  }
+
+  function call(method, params) {
+    if (!port) return Promise.reject(new Error('dd: not connected'))
+    if (methods.indexOf(method) < 0) {
+      return Promise.reject(new Error('dd: method not granted: ' + method))
+    }
+    return new Promise(function (resolve, reject) {
+      var id = seq++
+      pending[id] = { resolve: resolve, reject: reject }
+      try {
+        port.postMessage({ id: id, method: method, params: params })
+      } catch (e) {
+        delete pending[id]
+        reject(e)
+      }
+    })
+  }
+
+  var api = {
+    version: VERSION,
+    /** 等握手完成：早于宿主 listener 就绪的脚本用得上 */
+    ready: function () {
+      return new Promise(function (resolve) {
+        if (port) resolve()
+        else waiters.push(resolve)
+      })
+    },
+    /** 宿主放行了哪些方法（没声明的权限不算） */
+    can: function (method) { return methods.indexOf(method) >= 0 },
+    storage: {
+      get: function (key) { return call('storage.get', { key: key }) },
+      set: function (key, value) { return call('storage.set', { key: key, value: value }) },
+      remove: function (key) { return call('storage.remove', { key: key }) },
+      keys: function () { return call('storage.keys') }
+    },
+    theme: {
+      get: function () { return call('theme.get') }
+    },
+    notify: function (title, body) { return call('notify', { title: title, body: body }) },
+    clipboard: {
+      write: function (text) { return call('clipboard.write', { text: text }) }
+    },
+    fetchText: function (url, init) { return call('net.fetch', { url: url, init: init }) },
+    log: function () {
+      return call('log', { args: Array.prototype.slice.call(arguments) }).catch(function () {})
+    }
+  }
+
+  window.addEventListener('message', onInit)
+  window.dd = api
+  hello()
+  // 宿主可能比 iframe 晚一点挂上 listener：前几秒反复打个招呼，接上就停
+  var tries = 0
+  var timer = setInterval(function () {
+    if (port) { clearInterval(timer); return }
+    hello()
+    if (++tries > 40) clearInterval(timer)
+  }, 250)
+})()
+`

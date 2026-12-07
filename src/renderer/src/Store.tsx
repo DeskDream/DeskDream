@@ -41,6 +41,24 @@ type PluginEntry = {
   enabled: boolean
   permissions?: string[]
   preview: string | null
+  /** 代码型插件：入口是 HTML，桌面里跑在 iframe 沙箱中 */
+  code?: boolean
+  entry?: string
+}
+
+/** 权限 → 展示名。商店只给一句「它能要什么」，细节留给将来的安装确认弹窗 */
+const PERM_LABEL: Record<string, MsgKey> = {
+  storage: 'perm.storage',
+  notify: 'perm.notify',
+  theme: 'perm.theme',
+  clipboard: 'perm.clipboard',
+  net: 'perm.net',
+  exec: 'perm.exec'
+}
+
+function permTitle(p: PluginEntry, t: (k: MsgKey, v?: Record<string, string>) => string): string {
+  const list = (p.permissions ?? []).map((k) => (PERM_LABEL[k] ? t(PERM_LABEL[k]) : k))
+  return list.length ? t('plugin.permList', { list: list.join(' / ') }) : t('plugin.permNone')
 }
 
 /**
@@ -1130,6 +1148,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         {p.builtin && (
                           <i className="store-badge-official">{t('plugin.builtin')}</i>
                         )}
+                        {p.code && (
+                          <i className="store-plugin-tag code" title={permTitle(p, t)}>
+                            {t('plugin.codeBadge')}
+                          </i>
+                        )}
                         {p.legacy && <i className="store-plugin-tag">{t('plugin.legacy')}</i>}
                       </div>
                       <div className="store-plugin-sub">
@@ -1142,8 +1165,9 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                       </div>
                     </div>
                     {/* 声明式可编辑的三类：部件/岛面板进「界面」页，分区/Dock 皮肤进「皮肤」页。
-                        内置包在应用目录里，改它会被下次更新覆盖，所以只开放用户包 */}
-                    {!p.builtin && (p.kind === 'widget' || p.kind === 'island-panel') && (
+                        内置包在应用目录里，改它会被下次更新覆盖，所以只开放用户包。
+                        代码型插件的内容是 HTML/JS，可视化编辑器帮不上忙，不给这个入口 */}
+                    {!p.builtin && !p.code && (p.kind === 'widget' || p.kind === 'island-panel') && (
                       <button
                         className="store-plugin-apply"
                         title={t('plugin.editUi')}

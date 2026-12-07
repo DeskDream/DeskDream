@@ -180,6 +180,9 @@ declare global {
           permissions?: string[]
           preview: string | null
           layouts?: ('1x1' | '2x1' | '1x2' | '2x2' | '4x2')[]
+      /** 代码型插件：走 iframe 沙箱，entry 是入口 HTML 的相对路径 */
+      code?: boolean
+      entry?: string
         }[]
       >
       pluginImport: () => Promise<{
@@ -206,6 +209,11 @@ declare global {
         kind: 'widget' | 'island-panel' | 'fence-skin' | 'dock-icons',
         name: string
       ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>
+      pluginBridge: (
+        id: string,
+        method: string,
+        params?: unknown
+      ) => Promise<{ ok: true; result?: unknown } | { ok: false; error: string }>
       openPluginEditor: (id: string) => void
       onPluginEditOpen: (cb: (id: string) => void) => () => void
       onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void) => () => void

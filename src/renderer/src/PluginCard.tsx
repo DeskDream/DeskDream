@@ -10,6 +10,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Chrome, useWidgetEnv } from './widgets/common'
+import PluginFrame from './PluginFrame'
 import { useLocale, useT } from './i18n'
 import type { MsgKey } from '../../shared/locales'
 import { pluginIdOfType } from '../../shared/plugin-id'
@@ -345,8 +346,68 @@ export function DeclarativeTree({
   return <div className="plugin-card">{renderNode(doc.root, ctx, 'r')}</div>
 }
 
-/** 灵动岛面板：同一种树，但不套部件卡外壳（岛自己有材质），也不占桌面布局 */
+/** 插件的公开信息里卡片需要的那几项：名字、是否代码型、入口与权限 */
+interface PluginMeta {
+  name: string
+  code: boolean
+  entry?: string
+  permissions?: string[]
+}
+
+function usePluginMeta(pluginId: string): PluginMeta | null {
+  const [meta, setMeta] = useState<PluginMeta | null>(null)
+
+  useEffect(() => {
+    if (!pluginId) return
+    let alive = true
+    const pull = (): void => {
+      void window.api
+        .plugins()
+        .then((list) => {
+          const hit = list.find((p) => p.id === pluginId)
+          if (!alive) return
+          setMeta(
+            hit
+              ? {
+                  name: hit.name,
+                  code: hit.code === true,
+                  ...(hit.entry ? { entry: hit.entry } : {}),
+                  ...(hit.permissions ? { permissions: hit.permissions } : {})
+                }
+              : null
+          )
+        })
+        .catch(() => {})
+    }
+    pull()
+    // 启停/改权限后主进程会广播：代码型与声明式的分支可能因此换边
+    const off = window.api.onPluginsChanged(pull)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [pluginId])
+
+  return meta
+}
+
+/**
+ * 灵动岛面板：两种实现共用一个外壳决定权。
+ * 代码型面板走 iframe 沙箱，声明式面板走同一棵受控树。
+ */
 export function PluginPanel({ pluginId }: { pluginId: string }): React.JSX.Element {
+  const meta = usePluginMeta(pluginId)
+  if (meta?.code && meta.entry) {
+    return (
+      <div className="plugin-panel">
+        <PluginFrame pluginId={pluginId} entry={meta.entry} permissions={meta.permissions} />
+      </div>
+    )
+  }
+  return <DeclarativePanel pluginId={pluginId} />
+}
+
+function DeclarativePanel({ pluginId }: { pluginId: string }): React.JSX.Element {
   const { doc, fail } = useDeclarativeDoc(pluginId)
   const ctx = useBindingContext(doc?.vars ?? {})
   if (!doc) return <Fallback reason={fail} />
@@ -360,28 +421,36 @@ export function PluginPanel({ pluginId }: { pluginId: string }): React.JSX.Eleme
 export default function PluginCard(): React.JSX.Element {
   const env = useWidgetEnv()
   const pluginId = pluginIdOfType(env.type) ?? ''
-  const [name, setName] = useState(pluginId)
-  const { doc, fail } = useDeclarativeDoc(pluginId)
+  const meta = usePluginMeta(pluginId)
 
-  useEffect(() => {
-    let alive = true
-    void window.api
-      .plugins()
-      .then((list) => {
-        const hit = list.find((p) => p.id === pluginId)
-        if (alive && hit) setName(hit.name)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [pluginId])
+  // 代码型插件的判据只有一条：清单里 entry 是 HTML（由主进程统一算好）
+  if (meta?.code && meta.entry) {
+    return (
+      <Chrome id={env.id} name={meta.name}>
+        <PluginFrame pluginId={pluginId} entry={meta.entry} permissions={meta.permissions} />
+      </Chrome>
+    )
+  }
+
+  return <DeclarativeCard pluginId={pluginId} envId={env.id} name={meta?.name ?? pluginId} />
+}
+
+function DeclarativeCard({
+  pluginId,
+  envId,
+  name
+}: {
+  pluginId: string
+  envId: string
+  name: string
+}): React.JSX.Element {
+  const { doc, fail } = useDeclarativeDoc(pluginId)
 
   // hooks 不能条件调用：数据上下文先建好，doc 到了再用
   const ctx = useBindingContext(doc?.vars ?? {})
 
   return (
-    <Chrome id={env.id} name={name}>
+    <Chrome id={envId} name={name}>
       {doc ? (
         <DeclarativeTree doc={doc} ctx={ctx} />
       ) : fail ? (

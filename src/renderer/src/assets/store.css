@@ -1500,3 +1500,10 @@ html.store-page #root {
   opacity: 0.45;
   cursor: default;
 }
+
+/* 代码型徽章：与「旧格式」同形，但用强调色区分 —— 
+   它代表的是能力（能跑代码），不是兼容性遗留 */
+.store-plugin-tag.code {
+  background: rgb(var(--accent-rgb) / 0.16);
+  color: var(--accent-bright);
+}

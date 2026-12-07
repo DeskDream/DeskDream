@@ -94,7 +94,17 @@ export interface PluginUiDoc {
 }
 
 /** 声明式文件读不出来的原因（渲染端据此显示占位提示，而不是一片空白） */
-export type DeclarativeFail = 'no-plugin' | 'disabled' | 'no-file' | 'bad-json' | 'invalid'
+/**
+ * 读不到界面的原因。`code` 单列一条：代码型插件的界面是 entry 那个 HTML，
+ * 可视化编辑器对它没有意义，不能和「文件坏了」混成一句话。
+ */
+export type DeclarativeFail =
+  | 'no-plugin'
+  | 'disabled'
+  | 'no-file'
+  | 'bad-json'
+  | 'invalid'
+  | 'code'
 
 export type DeclarativeResult<T> =
   | { ok: true; value: T }
@@ -112,7 +122,9 @@ export interface UiDraft {
   exists: boolean
 }
 
-export type UiSaveResult = { ok: true } | { ok: false; reason: 'no-plugin' | 'builtin' | 'invalid' | 'write' }
+export type UiSaveResult =
+  | { ok: true }
+  | { ok: false; reason: 'no-plugin' | 'builtin' | 'invalid' | 'write' | 'code' }
 
 /** IPC 返回类型：主进程已经把图片 src 换成 dd-plugin:// URL */
 export type DeclarativeUi = DeclarativeResult<PluginUiDoc>

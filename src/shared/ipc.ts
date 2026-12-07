@@ -184,6 +184,8 @@ export const IPC = {
   pluginCreate: 'plugin:create',
   /** 打开某个插件的界面编辑器 */
   pluginEditOpen: 'plugin:edit-open',
+  /** 代码型插件（iframe 沙箱）的桥调用：权限判定在主进程，别处不算数 */
+  pluginBridge: 'plugin:bridge',
   // sys
   sysStats: 'sys:stats',
   // uiwin

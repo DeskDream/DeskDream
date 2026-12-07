@@ -63,3 +63,42 @@
 .plugin-panel .plugin-card {
   height: auto;
 }
+
+/* ===== 代码型插件（L3）：iframe 沙箱 ===== */
+
+/* 卡片内容区高度由外壳决定，iframe 必须自己撑满 —— 
+   插件作者写 px 高会在 2x1 与 1x1 之间错位，所以这里不给固定尺寸 */
+.plugin-frame-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.plugin-frame {
+  flex: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  /* 这里**不能**写 color-scheme：它会让 Chromium 给帧铺一层不透明的画布底色，
+     插件的透明背景就失效了，卡片会变成一块白板。配色由插件按 theme 自己决定 */
+  color-scheme: normal;
+}
+
+/* 加载中与失败占位：比空白更有信息量，也避免卡面看起来「坏了」 */
+.plugin-frame-msg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--w-ink-3);
+  pointer-events: none;
+}

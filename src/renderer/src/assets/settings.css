@@ -703,6 +703,14 @@ html.settings-page #root {
   white-space: nowrap;
 }
 
+/* 备用键提示：不是错误（功能可用），所以用琥珀色、且允许折行 —— 文案里有组合名 */
+.hk-warn {
+  max-width: 190px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #e0b25a;
+}
+
 
 /* 分段选择（开机启动显示：默认显示 / 仅显示启动台；也用于语言：五种语言一行放不下时折行） */
 .settings-seg {

@@ -567,9 +567,12 @@ export default function PluginEditor(): React.JSX.Element {
           <b>
             {fail === 'no-plugin'
               ? t('pe.notFound')
-              : t(tab === 'skin' ? 'plugin.skinInvalid' : 'plugin.uiInvalid')}
+              : fail === 'code'
+                ? t('pe.codePlugin')
+                : t(tab === 'skin' ? 'plugin.skinInvalid' : 'plugin.uiInvalid')}
           </b>
-          <span>{fail}</span>
+          {/* code 不是错误，是一句说明：界面在 entry 里，这里改不了 */}
+          <span>{fail === 'code' ? '' : fail}</span>
         </div>
       ) : tab === 'skin' ? (
         <SkinBody slot={slot} skin={skin} builtin={builtin} commit={commitSkin} />

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>活时钟</title>
+    <style>
+      /* 插件自己画样式。宿主给了 theme，具体怎么用由作者决定 —— 
+         这里把宿主的强调色与前景色直接用上，深浅主题都能读 */
+      :root {
+        --fg: #fff;
+        --accent: #7dd3fc;
+        --muted: rgba(255, 255, 255, 0.6);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 6px;
+        padding: 10px 12px;
+        font-family: system-ui, sans-serif;
+        color: var(--fg);
+        user-select: none;
+      }
+      #clock {
+        font-size: 40px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -1px;
+        font-variant-numeric: tabular-nums;
+      }
+      #sub {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      #bar {
+        display: flex;
+        gap: 6px;
+        margin-top: 2px;
+      }
+      button {
+        height: 22px;
+        padding: 0 8px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 7px;
+        background: rgba(255, 255, 255, 0.08);
+        color: var(--fg);
+        font-size: 11px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      /* 没拿到权限时按钮直接禁用，而不是点了报错 */
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+    </style>
+    <!-- SDK 由宿主提供；包里放同名文件顶替不了 -->
+    <script src="/@sdk.js"></script>
+  </head>
+  <body>
+    <div id="clock">--:--</div>
+    <div id="sub">连接宿主中…</div>
+    <div id="bar">
+      <button id="ping" disabled>通知</button>
+      <button id="net" disabled>试联网</button>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>
