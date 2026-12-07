@@ -164,6 +164,9 @@ const api = {
   },
   /** 搜索联想词（主进程转发 Bing / DuckDuckGo，免费无需 Key） */
   searchSuggest: (q: string): Promise<string[]> => ipcRenderer.invoke(IPC.searchSuggest, q),
+  /** 聚合翻译（主进程代理，免费额度或断网时返回 null，界面静默隐藏） */
+  searchTranslate: (q: string): Promise<{ text: string; from: string; to: string } | null> =>
+    ipcRenderer.invoke(IPC.searchTranslate, q),
   setIgnoreMouse: (ignore: boolean): void => {
     ipcRenderer.send(IPC.dockIgnoreMouse, ignore)
   },
@@ -536,6 +539,25 @@ const api = {
   /** 内容高度变化时上报，主进程按内容收缩面板窗口 */
   widgetSettingsMeasure: (height: number): void => {
     ipcRenderer.send(IPC.widgetSettingsMeasure, height)
+  },
+  /** 双击卡片 / 迷你卡：打开该部件的放大详情面板 */
+  widgetDetailOpen: (id: string): void => {
+    ipcRenderer.send(IPC.widgetDetailOpen, id)
+  },
+  widgetDetailInit: (): Promise<import('../shared/types').WidgetConfig | null> =>
+    ipcRenderer.invoke(IPC.widgetDetailInit),
+  widgetDetailClose: (): void => {
+    ipcRenderer.send(IPC.widgetDetailClose)
+  },
+  /** 详情面板已打开时切换目标（与设置面板同款） */
+  onWidgetDetailChanged: (cb: (id: string | null) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, id: string | null): void => cb(id)
+    ipcRenderer.on(IPC.widgetDetailChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.widgetDetailChanged, listener)
+  },
+  /** 详情面板内容高度上报（窗口底部伸缩） */
+  widgetDetailMeasure: (height: number): void => {
+    ipcRenderer.send(IPC.widgetDetailMeasure, height)
   },
   openStore: (): void => {
     ipcRenderer.send(IPC.storeOpen)

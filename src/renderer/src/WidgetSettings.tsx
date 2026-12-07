@@ -20,11 +20,13 @@ import {
   IconNote,
   IconPlus,
   IconPuzzle,
+  IconSearch,
   IconWind
 } from './Icons'
 import { useLocale, useT, type MsgKey } from './i18n'
 import { WIDGET_LABEL } from './widgetLabels'
 import type {
+  CountdownEvent,
   NotifItem,
   TodoItem,
   WidgetConfig,
@@ -32,6 +34,20 @@ import type {
   WidgetReminder,
   WidgetWeatherLoc
 } from '../../shared/types'
+import { readEvents } from './widgets/countdownData'
+import {
+  ENGINES,
+  ENGINE_KEY,
+  HISTORY_KEY,
+  loadEngineId,
+  loadFlags,
+  loadHistory,
+  saveEngineId,
+  saveFlags,
+  SEARCH_WIDTHS,
+  type Engine,
+  type SearchFlags
+} from './widgets/searchConfig'
 import './assets/widget-settings.css'
 
 type IconFn = (p: { size?: number }) => React.JSX.Element
@@ -45,6 +61,7 @@ const TYPE_ICONS: Record<string, IconFn> = {
   todo: IconListCheck,
   clipboard: IconClipboard,
   notifications: IconBell,
+  search: IconSearch,
   'custom-html': IconPuzzle
 }
 
@@ -522,31 +539,24 @@ function CalendarEditor({ id }: { id: string }): React.JSX.Element {
 
 function CountdownEditor({ id }: { id: string }): React.JSX.Element {
   const t = useT()
-  const [ev, setEv] = useState<{ name: string; date: string } | null>(null)
-  const [loaded, setLoaded] = useState(false)
+  const [events, setEvents] = useState<CountdownEvent[] | null>(null)
   const [name, setName] = useState('')
   const [date, setDate] = useState('')
-  const rawRef = useRef<WidgetData>({})
+  const [repeat, setRepeat] = useState(false)
 
   useEffect(() => {
     let alive = true
     void window.api
       .loadWidgetRaw(id)
       .then((d) => {
-        if (!alive) return
-        rawRef.current = d
-        setEv(d.countdown ?? null)
-        setName(d.countdown?.name ?? '')
-        setDate(d.countdown?.date ?? '')
-        setLoaded(true)
+        if (alive) setEvents(readEvents(d))
       })
       .catch(() => {
-        if (alive) setLoaded(true)
+        if (alive) setEvents([])
       })
     const off = window.api.onWidgetSynced((wid, d) => {
       if (wid !== id) return
-      rawRef.current = { ...rawRef.current, ...d }
-      setEv(d.countdown ?? null)
+      if (d.countdownEvents || d.countdown) setEvents(readEvents(d))
     })
     return () => {
       alive = false
@@ -554,15 +564,20 @@ function CountdownEditor({ id }: { id: string }): React.JSX.Element {
     }
   }, [id])
 
-  const persist = (e: { name: string; date: string } | null): void => {
-    rawRef.current = { ...rawRef.current, countdown: e ?? undefined }
-    setEv(e)
-    void window.api.saveWidgetRaw(id, rawRef.current).catch(() => {})
+  const persist = (next: CountdownEvent[]): void => {
+    setEvents(next)
+    void window.api.saveWidgetRaw(id, { countdownEvents: next }).catch(() => {})
   }
 
-  const save = (): void => {
-    if (!name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return
-    persist({ name: name.trim(), date })
+  const add = (): void => {
+    if (!name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date) || events === null) return
+    const used = new Set(events.map((e) => e.id))
+    let nid = Date.now()
+    while (used.has(nid)) nid++
+    persist([...events, { id: nid, name: name.trim(), date, repeat: repeat || undefined }])
+    setName('')
+    setDate('')
+    setRepeat(false)
   }
 
   return (
@@ -572,35 +587,54 @@ function CountdownEditor({ id }: { id: string }): React.JSX.Element {
           className="wset-input"
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => !e.nativeEvent.isComposing && e.key === 'Enter' && add()}
           placeholder={t('widget.cd.name')}
           maxLength={20}
         />
         <input className="wset-input wset-input--date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <button
+          className={`wset-mini-btn${repeat ? ' solid' : ''}`}
+          onClick={() => setRepeat((v) => !v)}
+          title={t('wdt.repeat')}
+        >
+          {t('wdt.repeatShort')}
+        </button>
+        <button
+          className="wset-mini-btn solid"
+          onClick={add}
+          disabled={events === null || !name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)}
+        >
+          {t('common.add')}
+        </button>
       </div>
-      <div className="wset-sub-row">
-        {ev ? `${ev.name} · ${daysText(ev.date, t)}` : t('wset.cd.none')}
-        <span className="wset-mini-ops">
-          {ev && (
-            <button
-              className="wset-mini-btn danger"
-              onClick={() => {
-                persist(null)
-                setName('')
-                setDate('')
-              }}
-            >
-              {t('wset.cd.clear')}
-            </button>
-          )}
-          <button
-            className="wset-mini-btn solid"
-            onClick={save}
-            disabled={!loaded || !name.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)}
-          >
-            {t('common.save')}
-          </button>
-        </span>
-      </div>
+      {events === null ? (
+        <div className="wset-empty">{t('common.loadingShort')}</div>
+      ) : events.length === 0 ? (
+        <div className="wset-empty">{t('wset.cd.none')}</div>
+      ) : (
+        <div className="wset-list">
+          {events.map((e) => (
+            <div className="wset-li" key={e.id}>
+              <span className="wset-li-main">
+                <span className="wset-li-title">
+                  {e.name}
+                  {e.repeat ? ` · ${t('wdt.repeatShort')}` : ''}
+                </span>
+                <span className="wset-li-sub">
+                  {e.date} · {daysText(e.date, t)}
+                </span>
+              </span>
+              <button
+                className="wset-li-btn"
+                title={t('common.delete')}
+                onClick={() => persist((events ?? []).filter((x) => x.id !== e.id))}
+              >
+                <IconClose size={10} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -766,6 +800,135 @@ function NoticePanel(): React.JSX.Element {
   )
 }
 
+// ===== 内容区：智能搜索 =====
+
+function SearchEditor({ id, width }: { id: string; width: number }): React.JSX.Element {
+  const t = useT()
+  const [engineId, setEngineId] = useState<string>(loadEngineId)
+  const [flags, setFlags] = useState<SearchFlags>(loadFlags)
+  const [histCount, setHistCount] = useState<number>(() => loadHistory().length)
+  const [confirming, setConfirming] = useState(false)
+  const [curW, setCurW] = useState(width || 480)
+
+  // 面板开着时在搜索卡片里换引擎 / 清历史，这里的勾选态与计数要跟着变
+  useEffect(() => {
+    const onStorage = (e: StorageEvent): void => {
+      if (e.key === null || e.key === ENGINE_KEY) setEngineId(loadEngineId())
+      if (e.key === null || e.key === HISTORY_KEY) setHistCount(loadHistory().length)
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  const engName = (e: Engine): string => (e.nameKey ? t(e.nameKey) : e.name)
+
+  const pick = (eid: string): void => {
+    saveEngineId(eid)
+    setEngineId(eid)
+  }
+
+  const flip = (k: keyof SearchFlags): void => {
+    const next = { ...flags, [k]: !flags[k] }
+    setFlags(next)
+    saveFlags({ [k]: next[k] })
+  }
+
+  const clearHist = (): void => {
+    if (!confirming) {
+      setConfirming(true)
+      window.setTimeout(() => setConfirming(false), 3000)
+      return
+    }
+    setConfirming(false)
+    try {
+      localStorage.removeItem(HISTORY_KEY)
+    } catch {
+      /* 隐私模式：删不掉就只清计数 */
+    }
+    setHistCount(0)
+  }
+
+  /** 宽度档位：与右键菜单同一套值；高度是单行搜索条（78），主进程也会按类型钉死 */
+  const resize = (w: number): void => {
+    setCurW(w)
+    void window.api.widgetResize(id, w, 78)
+  }
+
+  return (
+    <div>
+      <div className="wset-engines">
+        {ENGINES.map((e) => (
+          <button
+            key={e.id}
+            className={`wset-engine${e.id === engineId ? ' on' : ''}`}
+            onClick={() => pick(e.id)}
+            title={`${e.prefix} + 空格`}
+          >
+            <span className="wset-engine-badge" style={{ background: e.color }}>
+              {e.badge}
+            </span>
+            <span className="wset-engine-name">{engName(e)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="wset-sub-row">
+        <span>{t('wset.search.engineHint')}</span>
+      </div>
+
+      <button className="wset-row" onClick={() => flip('suggest')}>
+        <span className="wset-row-info">
+          <span className="wset-row-name">{t('wset.search.suggest')}</span>
+          <span className="wset-row-desc">{t('wset.search.suggestDesc')}</span>
+        </span>
+        <span className={`wset-switch${flags.suggest ? ' on' : ''}`}>
+          <i />
+        </span>
+      </button>
+      <button className="wset-row" onClick={() => flip('translate')}>
+        <span className="wset-row-info">
+          <span className="wset-row-name">{t('wset.search.translate')}</span>
+          <span className="wset-row-desc">{t('wset.search.translateDesc')}</span>
+        </span>
+        <span className={`wset-switch${flags.translate ? ' on' : ''}`}>
+          <i />
+        </span>
+      </button>
+      <button className="wset-row" onClick={() => flip('history')}>
+        <span className="wset-row-info">
+          <span className="wset-row-name">{t('wset.search.history')}</span>
+          <span className="wset-row-desc">{t('wset.search.historyDesc')}</span>
+        </span>
+        <span className={`wset-switch${flags.history ? ' on' : ''}`}>
+          <i />
+        </span>
+      </button>
+      <div className="wset-sub-row">
+        <span>{t('wset.search.records', { count: histCount })}</span>
+        <button
+          className="wset-mini-btn danger"
+          onClick={clearHist}
+          disabled={histCount === 0}
+        >
+          {confirming ? t('wset.confirmClear') : t('widget.search.historyClear')}
+        </button>
+      </div>
+
+      <div className="wset-sec">{t('wset.search.width')}</div>
+      <div className="wset-widths">
+        {SEARCH_WIDTHS.map((s) => (
+          <button
+            key={s.w}
+            className={`wset-width${Math.abs(curW - s.w) < 12 ? ' on' : ''}`}
+            onClick={() => resize(s.w)}
+          >
+            {t(s.label)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const INFO_KEY: Record<string, MsgKey> = {
   monitor: 'wset.info.monitor',
   'custom-html': 'wset.info.customHtml'
@@ -778,6 +941,8 @@ export default function WidgetSettings(): React.JSX.Element {
   const [cfg, setCfg] = useState<WidgetConfig | null>(null)
   const [draft, setDraft] = useState('')
   const [confirming, setConfirming] = useState(false)
+  /** 每次「重新打开」自增：给内容区换 key 强制重挂载，别把上一次面板的旧数据留在屏幕上 */
+  const [openSeq, setOpenSeq] = useState(0)
   const headRef = useRef<HTMLElement | null>(null)
   const bodyInRef = useRef<HTMLDivElement | null>(null)
 
@@ -792,6 +957,7 @@ export default function WidgetSettings(): React.JSX.Element {
         setCfg(c)
         setDraft(c.name)
         setConfirming(false)
+        setOpenSeq((n) => n + 1)
       })
       .catch(() => {})
   }
@@ -891,6 +1057,9 @@ export default function WidgetSettings(): React.JSX.Element {
     case 'countdown':
       content = <CountdownEditor id={cfg.id} />
       break
+    case 'search':
+      content = <SearchEditor id={cfg.id} width={cfg.width ?? 0} />
+      break
     case 'clipboard':
       content = <ClipboardPanel />
       break
@@ -928,7 +1097,8 @@ export default function WidgetSettings(): React.JSX.Element {
         <div className="wset-body">
           <div className="wset-body-in" ref={bodyInRef}>
             <div className="wset-sec">{t('wset.content')}</div>
-            {content}
+            {/* key 随每次打开变化：内容区重新挂载，读到的都是最新落盘数据 */}
+            <div key={openSeq}>{content}</div>
 
             <div className="wset-sec">{t('wset.name')}</div>
             <input

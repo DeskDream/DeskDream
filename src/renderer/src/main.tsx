@@ -35,6 +35,7 @@ const PAGES: Record<string, () => Promise<{ default: PageComponent }>> = {
   menu: () => import('./MenuView'),
   widget: () => import('./WidgetView'),
   'widget-settings': () => import('./WidgetSettings'),
+  'widget-detail': () => import('./WidgetDetail'),
   board: () => import('./WidgetBoard'),
   wallpaper: () => import('./Wallpaper'),
   island: () => import('./Island')

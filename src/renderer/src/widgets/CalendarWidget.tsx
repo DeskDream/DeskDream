@@ -3,29 +3,12 @@ import { Chrome, useToday, useWidgetEnv } from './common'
 import { IconClose } from '../Icons'
 import { dayInfo, cellLabel, toHant } from '../lunar'
 import { useLocale, useT } from '../i18n'
+import { dateStr, dayOfYear, todayStr, weekOfYear } from '../dateUtil'
+import { holidayOn } from '../holidays'
 import type { WidgetReminder } from '../../../shared/types'
 
 /** 周日开始的 7 个锚点日期，用来取各语言的星期短名 */
 const WEEK_ANCHOR = [7, 1, 2, 3, 4, 5, 6].map((d) => new Date(2024, 0, d))
-
-const pad = (n: number): string => String(n).padStart(2, '0')
-const dateStr = (y: number, m: number, d: number): string => `${y}-${pad(m + 1)}-${pad(d)}`
-
-/** 当年第几天（公历，1 月 1 日 = 1） */
-function dayOfYear(d: Date): number {
-  return Math.floor((d.getTime() - new Date(d.getFullYear(), 0, 0).getTime()) / 86400000)
-}
-
-/** ISO 周数（周一为一周之始，跨年按 ISO-8601 规则归属） */
-function weekOfYear(d: Date): number {
-  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-  const isoDay = (t.getDay() + 6) % 7
-  t.setDate(t.getDate() - isoDay + 3)
-  const firstThu = new Date(t.getFullYear(), 0, 4)
-  const firstIsoDay = (firstThu.getDay() + 6) % 7
-  firstThu.setDate(firstThu.getDate() - firstIsoDay + 3)
-  return 1 + Math.round((t.getTime() - firstThu.getTime()) / (7 * 86400000))
-}
 
 export function CalendarWidget(): React.JSX.Element {
   const t = useT()
@@ -67,29 +50,37 @@ export function CalendarWidget(): React.JSX.Element {
   const year = cursor.y
   const month = cursor.m
   const isThisMonth = year === today.getFullYear() && month === today.getMonth()
-  const cells = useMemo<(number | null)[]>(() => {
-    const firstDay = new Date(year, month, 1).getDay() // 0=周日
+  /** 月视图单元格：补齐上下月日期（灰显、可点，翻月不用来回按箭头） */
+  const cells = useMemo<{ y: number; m: number; d: number; out: boolean }[]>(() => {
+    const lead = new Date(year, month, 1).getDay() // 0=周日
     const daysInMonth = new Date(year, month + 1, 0).getDate()
-    return [
-      ...Array.from({ length: firstDay }, () => null),
-      ...Array.from({ length: daysInMonth }, (_, i) => i + 1)
-    ]
+    const total = Math.ceil((lead + daysInMonth) / 7) * 7
+    return Array.from({ length: total }, (_, i) => {
+      const dt = new Date(year, month, 1 - lead + i)
+      return {
+        y: dt.getFullYear(),
+        m: dt.getMonth(),
+        d: dt.getDate(),
+        out: dt.getMonth() !== month
+      }
+    })
   }, [year, month])
 
-  // 单元格的农历 / 节日小字（按月缓存，翻月不卡顿）
+  // 单元格的农历 / 节日小字与休班标记（按月缓存，翻月不卡顿）
   const labels = useMemo(
     () =>
-      cells.map((d) => {
-        if (d === null) return null
-        const info = dayInfo(year, month + 1, d)
+      cells.map((c) => {
+        const ds = dateStr(c.y, c.m, c.d)
+        const info = dayInfo(c.y, c.m + 1, c.d)
         const lb = cellLabel(info)
         return {
           ...lb,
           text: locale === 'zh-TW' ? toHant(lb.text) : lb.text,
-          hasReminder: !!reminders[dateStr(year, month, d)]
+          hasReminder: !!reminders[ds],
+          holiday: holidayOn(ds)
         }
       }),
-    [cells, year, month, reminders, locale]
+    [cells, reminders, locale]
   )
 
   // 选中日期的详情
@@ -100,6 +91,7 @@ export function CalendarWidget(): React.JSX.Element {
     return { y, m, d, info: dayInfo(y, m, d), week: new Date(y, m - 1, d).getDay() }
   }, [selected])
   const selReminder = selected ? reminders[selected] : undefined
+  const selHoliday = selected ? holidayOn(selected) : null
 
   const saveReminder = (): void => {
     if (!selected || !remText.trim()) return
@@ -172,7 +164,7 @@ export function CalendarWidget(): React.JSX.Element {
               className="cal-today-btn"
               onClick={() => {
                 setCursor({ y: today.getFullYear(), m: today.getMonth() })
-                setSelected(dateStr(today.getFullYear(), today.getMonth(), today.getDate()))
+                setSelected(todayStr())
               }}
             >
               {t('common.today')}
@@ -195,20 +187,31 @@ export function CalendarWidget(): React.JSX.Element {
               {new Intl.DateTimeFormat(locale, { weekday: 'narrow' }).format(d)}
             </span>
           ))}
-          {cells.map((d, i) => {
+          {cells.map((c, i) => {
             const lb = labels[i]
-            const ds = d === null ? '' : dateStr(year, month, d)
+            const ds = dateStr(c.y, c.m, c.d)
+            const off = lb?.holiday?.kind === 'holiday'
+            const makeup = lb?.holiday?.kind === 'makeup'
             return (
               <span
-                key={i}
-                className={`cal-day${d === null ? ' blank' : ''}${
-                  isThisMonth && d === today.getDate() ? ' today' : ''
-                }${ds && ds === selected ? ' selected' : ''}${lb?.isFestival ? ' festival' : ''}${
+                key={ds}
+                className={`cal-day${c.out ? ' out' : ''}${
+                  !c.out && isThisMonth && c.d === today.getDate() ? ' today' : ''
+                }${ds === selected ? ' selected' : ''}${lb?.isFestival ? ' festival' : ''}${
                   lb?.hasReminder ? ' has-reminder' : ''
-                }`}
-                onClick={d === null ? undefined : () => setSelected(ds)}
+                }${off ? ' off' : ''}${makeup ? ' makeup' : ''}`}
+                onClick={() => {
+                  setSelected(ds)
+                  // 点上下月补位：直接翻到那个月，符合「点哪看哪」的直觉
+                  if (c.out) setCursor({ y: c.y, m: c.m })
+                }}
               >
-                <span className="cal-solar">{d ?? ''}</span>
+                {(off || makeup) && (
+                  <span className="cal-mark" aria-hidden>
+                    {off ? t('widget.cal.rest') : t('widget.cal.makeup')}
+                  </span>
+                )}
+                <span className="cal-solar">{c.d}</span>
                 {lb && <span className="cal-lunar">{lb.text}</span>}
               </span>
             )
@@ -245,6 +248,12 @@ export function CalendarWidget(): React.JSX.Element {
               )}
               {selInfo.info.term && (
                 <span className="cal-detail-tag term">{hant(selInfo.info.term)}</span>
+              )}
+              {selHoliday && (
+                <span className={`cal-detail-tag holiday${selHoliday.kind === 'makeup' ? ' makeup' : ''}`}>
+                  {selHoliday.kind === 'holiday' ? t('widget.cal.rest') : t('widget.cal.makeup')}
+                  {showLunar ? ` · ${hant(selHoliday.name)}` : ''}
+                </span>
               )}
             </div>
             {selReminder && (

@@ -111,8 +111,10 @@ export interface WidgetData {
   text?: string
   /** 日历提醒：日期 'YYYY-MM-DD' → 提醒 */
   reminders?: Record<string, WidgetReminder>
-  /** 倒计时目标 */
+  /** 倒计时目标（旧版单事件，仅读取；新数据写 countdownEvents） */
   countdown?: { name: string; date: string }
+  /** 倒计时事件列表 */
+  countdownEvents?: CountdownEvent[]
   /** 待办清单（待办小部件） */
   todos?: TodoItem[]
   /** 天气城市（每个天气小部件独立） */
@@ -135,6 +137,19 @@ export interface TodoItem {
   text: string
   done: boolean
   date?: string
+  /** 提醒时间 'HH:mm'：与 date 一起决定到点通知时刻（缺省 09:00） */
+  time?: string
+  /** 优先级：0=低 1=中 2=高（缺省按 1 处理，旧数据没有该字段） */
+  priority?: 0 | 1 | 2
+}
+
+/** 倒计时事件（一个部件可放多个：生日 / 纪念日 / 节日） */
+export interface CountdownEvent {
+  id: number
+  name: string
+  date: string
+  /** 每年重复：跨年后按「月-日」滚动到下一次 */
+  repeat?: boolean
 }
 
 /** 桌宠「桌面感知」的一次采样：前台进程名、窗口标题、系统空闲秒数 */
@@ -155,4 +170,23 @@ export interface PetImportProgress {
   stage: 'extract' | 'copy' | 'thumb'
   done?: number
   total?: number
+}
+
+/** 系统监控采样：CPU 占用率、内存、网速、系统盘、运行时长 */
+export interface SystemStats {
+  /** CPU 占用率 0-100 */
+  cpu: number
+  memUsed: number
+  memTotal: number
+  /** 下行速率 字节/秒 */
+  rxBps: number
+  /** 上行速率 字节/秒 */
+  txBps: number
+  /** 系统盘已用/总量字节（取不到为 0） */
+  diskUsed: number
+  diskTotal: number
+  /** 系统已运行秒数 */
+  uptime: number
+  /** 逻辑核心数 */
+  cores: number
 }

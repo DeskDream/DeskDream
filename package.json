@@ -20,7 +20,8 @@
     "dist": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
-    "koffi": "^3.4.0"
+    "koffi": "^3.4.0",
+    "lunar-javascript": "^1.7.8"
   },
   "devDependencies": {
     "@electron-toolkit/preload": "^3.0.1",

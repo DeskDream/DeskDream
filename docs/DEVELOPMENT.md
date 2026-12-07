@@ -33,6 +33,7 @@ npm run verify     # typecheck + lint + IPC 契约 + 单测，提交前跑
 | Dock 编辑器 | `dock-edit` | `DockEditor.tsx` |
 | 自定义 HTML 小部件 | `widget` | `WidgetView.tsx` |
 | 小部件设置 | `widget-settings` | `WidgetSettings.tsx` |
+| 小部件详情（双击/点迷你卡） | `widget-detail` | `WidgetDetail.tsx` |
 | 壁纸播放器 | `wallpaper` | `Wallpaper.tsx` |
 
 ### 2.2 按页懒加载
@@ -132,6 +133,32 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 6. `src/renderer/src/Settings.tsx`：`WIDGET_LABEL` 中文名。
 
 另外在 `assets/widget.css` 补样式。尺寸统一走 `shared/widgets.ts` 的 `WIDGETS` 与 `LAYOUTS`，不要在窗口创建处写死。
+
+**卡片 / 详情 / 设置三层分工**（双击卡片或点迷你卡 → `widget-detail`）：
+- 卡片（`FooWidget.tsx`）：迷你/标准两档，只放最关键的信息；
+- 详情（`widgets/detail/FooDetail.tsx`）：该部件的「放大视图」——全量数据、更细的字段、直接操作；
+- 设置（`WidgetSettings.tsx` 的 `FooEditor`）：内容相关的偏好 + 改名、固定、移除。
+  内容区每次「重新打开」会按 `openSeq` 重挂载，读到的都是最新落盘数据——别把数据缓存在
+  面板外层，否则同一部件改完再打开会看到旧值。
+
+**搜索框是单行控件**：卡片高度固定 78px（`src/main/widgets.ts` 的 `SEARCH_BAR_H`，渲染、
+命中判定、落盘三处共用）。引擎表与「建议 / 翻译 / 历史」开关在
+`src/renderer/src/widgets/searchConfig.ts`，卡片与设置面板读同一份，跨窗口用 `storage`
+事件同步；不要在两个文件里各写一份引擎表。
+
+新部件若不写 `FooDetail`，双击会落到空面板，记得在 `WidgetDetail.tsx` 的 `Body` 里接上。
+详情面板的高度由内容决定（渲染端 `widgetDetailMeasure` 上报），内容高的部件请自己保证
+`.wdt-body` 内可以滚动。
+
+**法定节假日表需要每年维护**：`src/renderer/src/holidays.ts` 硬编码国务院办公厅公布的
+放假 / 调休安排（当前 2024–2027，逐年抄自通知原文）。调休是人为安排、没有可推算规律，
+**不要**改成「按星期自动算」——那样每年都会错。新一年通知通常在 11 月前后发布，届时在
+`PLANS` 里加一段、并把 `tests/holidays.test.ts` 里的边界（假期首尾、补班日、跨假期工作日数）
+补上即可；表外年份自动退化为「周一至周五上班」，界面用 `HOLIDAY_RANGE` 标注覆盖范围。
+
+**搜索的联想与翻译都在主进程**：`src/main/search.ts` 代理 Bing / DuckDuckGo 联想词与
+MyMemory 翻译（都是免费无 Key 的公开接口），渲染端不直连（CORS + CSP）。加新源时按
+「失败换下一个」的顺序串，不要并行 await 全部——同一个词的外呼只该成功一次。
 
 **配色是部件的身份证**：小部件**不跟随**「设置 → 通用 → 外观」的主题换色。`widget.css` 末尾
 「v5 · 单部件独立配色」按 `widget--<type>` 给每种部件一整套材质与强调色（浅纸卡 / 暖便签 /

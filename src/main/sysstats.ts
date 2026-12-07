@@ -4,20 +4,12 @@
  * CPU/网速差分需要相邻两次调用，第一次返回 0（渲染端 2s 轮询，第二拍即真实值）。
  */
 import os from 'os'
+import { statfsSync } from 'fs'
 import koffi from 'koffi'
 
-export interface SystemStats {
-  /** CPU 占用率 0-100 */
-  cpu: number
-  /** 已用内存字节 */
-  memUsed: number
-  /** 总内存字节 */
-  memTotal: number
-  /** 下行速率 字节/秒（0 = 首拍或无数据） */
-  rxBps: number
-  /** 上行速率 字节/秒 */
-  txBps: number
-}
+import type { SystemStats } from '../shared/types'
+
+export type { SystemStats }
 
 // ===== 网速：GetIfTable（MIB_IFTABLE 手工解析，x64 布局固定 4 字节对齐） =====
 // MIB_IFROW 关键字段偏移（Win64 确定性布局）：dwType@516 dwOperStatus@544 dwInOctets@552 dwOutOctets@576，条目步长 860
@@ -115,5 +107,27 @@ export function systemStats(): SystemStats {
     prevNetTs = nowMs
   }
 
-  return { cpu, memUsed, memTotal, rxBps, txBps }
+  // 系统盘占用：statfs 每拍都算一次成本很低，取不到（权限/网络盘）就报 0
+  let diskUsed = 0
+  let diskTotal = 0
+  try {
+    const st = statfsSync(`${process.env.SystemDrive || 'C:'}\\`)
+    diskTotal = st.blocks * st.bsize
+    diskUsed = (st.blocks - st.bfree) * st.bsize
+  } catch {
+    diskUsed = 0
+    diskTotal = 0
+  }
+
+  return {
+    cpu,
+    memUsed,
+    memTotal,
+    rxBps,
+    txBps,
+    diskUsed,
+    diskTotal,
+    uptime: Math.round(os.uptime()),
+    cores: now.length
+  }
 }

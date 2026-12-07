@@ -9,6 +9,7 @@ import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, re
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
 import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardState, locateWidget, setWidgetHotzone } from './widgets'
 import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } from './widget-settings'
+import { initWidgetDetailIpc, getWidgetDetailWindow } from './widget-detail'
 import type { WidgetData } from './widgets'
 import { isWidgetLayout } from '../shared/widgets'
 import { fetchFavicon } from './webicon'
@@ -80,6 +81,11 @@ if (!app.requestSingleInstanceLock()) {
 // HTTP 推送口 / 原生回调里的同步异常不应带走整个桌面：记录日志后继续存活
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaught exception:', err)
+})
+// fire-and-forget 的 Promise（void save() / void writeFile() 等）拒绝时同样不能带走桌面。
+// Node 22 起未处理拒绝默认终止进程，常驻桌面套件必须自己兜住。
+process.on('unhandledRejection', (reason) => {
+  console.error('[main] unhandled rejection:', reason)
 })
 
 // ===== 置顶等主进程配置：持久化到 userData/dd-config.json，默认都不置顶 =====
@@ -984,12 +990,8 @@ app.whenReady().then(async () => {
   // Dock 透明表面看门狗：Win+D / 切显示器之后系统会重排桌面层，透明窗偶尔会留下
   // 一整片不透明白底（整条 1920×260 发白、盖住下面的桌面图标，而且不会自愈）。
   //
-  // 三种处理，从轻到重：
-  //   1. 不可见 → 可见的翻转：重建一次表面；
-  //   2. 采样到白底：先做一次尺寸抖动（肉眼不可见），多数情况即可复原；
-  //   3. 抖动无效：隐藏 80ms 再显示，让 DWM 用当前透明帧重建合成表面。
-  let dockHiddenSeen = false
-  let whiteStreak = 0
+  // 采样到白底后按 12s 节流做一次 hide → 320ms → showInactive：
+  // 让 DWM 释放旧表面、用当前透明帧重建（实测尺寸抖动换不掉白表面，已弃用）。
   let lastHardRebuild = 0
   let tick = 0
   setInterval(() => {
@@ -998,21 +1000,12 @@ app.whenReady().then(async () => {
     try {
       const hwnd = Number(win.getNativeWindowHandle().readBigUInt64LE(0))
       const st = hwndState(hwnd)
-      if (st.iconic || !st.visible || st.cloaked > 0) {
-        dockHiddenSeen = true
-        return
-      }
-      if (dockHiddenSeen) dockHiddenSeen = false
+      if (st.iconic || !st.visible || st.cloaked > 0) return
       // 隔一拍（约 2.4s）采样一次，避免频繁 GetPixel
       if (++tick % 2 !== 0) return
-      if (!dockSurfaceLooksWhite(win.getBounds(), hwnd)) {
-        whiteStreak = 0
-        return
-      }
-      whiteStreak++
+      if (!dockSurfaceLooksWhite(win.getBounds(), hwnd)) return
       if (Date.now() - lastHardRebuild > 12000) {
         lastHardRebuild = Date.now()
-        whiteStreak = 0
         console.log('[dock] 表面残留白底，重建合成表面')
         // 只做 hide→show：改尺寸那套抖动换不掉白表面，反而可能把它再建回来。
         // 隐藏时长是关键，80ms 太短（DWM 还没释放旧表面，重显会复用同一块白表面）。
@@ -1035,6 +1028,8 @@ app.whenReady().then(async () => {
   initCtxMenuIpc()
   // 单个小部件的设置面板窗口
   initWidgetSettingsIpc()
+  // 双击卡片打开的放大详情面板
+  initWidgetDetailIpc()
 
   // ===== 覆盖层光标仲裁 =====
   // Dock / 桌宠同时 forward 会互相抢系统光标（箭头与小手来回跳）。
@@ -1051,6 +1046,7 @@ app.whenReady().then(async () => {
     return [
       { blocker: getCtxMenuBounds },
       { blocker: () => visibleBounds(getWidgetSettingsWindow()) },
+      { blocker: () => visibleBounds(getWidgetDetailWindow()) },
       { blocker: () => visibleBounds(launcherWindow) },
       'island',
       'pet',

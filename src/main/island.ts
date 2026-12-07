@@ -1263,18 +1263,18 @@ function runMediaAction(action: 'prev' | 'toggle' | 'next'): void {
   // 且播放器会回 bool 告诉我们到底认不认这条命令
   if (mediaState.smtc && mediaProc && mediaCmdPath) {
     const seq = ++mediaCmdSeq
-    try {
-      void writeFile(mediaCmdPath, JSON.stringify({ seq, action }), 'utf-8')
-      const timer = setTimeout(() => {
-        if (!mediaCmdPending || mediaCmdPending.seq !== seq) return
-        mediaCmdPending = null
-        sendMediaFallback(action)
-      }, 1200)
-      mediaCmdPending = { seq, action, timer }
-      return
-    } catch {
-      /* 写命令文件失败 → 走旧通道 */
-    }
+    const timer = setTimeout(() => {
+      if (!mediaCmdPending || mediaCmdPending.seq !== seq) return
+      mediaCmdPending = null
+      sendMediaFallback(action)
+    }, 1200)
+    mediaCmdPending = { seq, action, timer }
+    // 写命令文件失败（userData 被锁 / 只读）必须吃掉 rejection，否则主进程
+    // 会因未处理的 Promise 拒绝而崩；按「播放器拒收」处理，退回旧通道
+    void writeFile(mediaCmdPath, JSON.stringify({ seq, action }), 'utf-8').catch(() => {
+      handleMediaCmdAck(seq, false)
+    })
+    return
   }
   sendMediaFallback(action)
 }
@@ -1461,10 +1461,14 @@ const LRCLIB_MAX_MISSES = 3
 
 /** 把歌词写入缓存并广播（首次取词与后台升级共用） */
 function applyLyrics(key: string, lines: LyricLine[]): void {
-  lyricCache.set(key, lines)
-  if (lyricCache.size > 40) {
-    const oldest = lyricCache.keys().next().value
-    if (oldest !== undefined) lyricCache.delete(oldest)
+  // 空结果不入缓存：网络抖动/接口临时失效导致的「没取到词」不该被记住，
+  // 否则 40 首以内再切回这首歌会永远命中空缓存、再也不重试
+  if (lines.length) {
+    lyricCache.set(key, lines)
+    if (lyricCache.size > 40) {
+      const oldest = lyricCache.keys().next().value
+      if (oldest !== undefined) lyricCache.delete(oldest)
+    }
   }
   lyricKey = key
   lyricLines = lines

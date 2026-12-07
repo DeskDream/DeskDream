@@ -946,7 +946,7 @@ function PetMain(): React.JSX.Element {
       requestAnimationFrame(step)
     }
     requestAnimationFrame(step)
-  }, [floorY, moveWin, say, randLine, t])
+  }, [floorY, moveWin, say, t])
 
   /* ---------- 连点彩蛋：3 秒内戳 4 次以上 → 抗议 ---------- */
   const pokeTimes = useRef<number[]>([])

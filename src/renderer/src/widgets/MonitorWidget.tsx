@@ -1,12 +1,21 @@
 import { useState, useEffect } from 'react'
 import { Chrome, useWidgetEnv } from './common'
 import { useT } from '../i18n'
+import type { SystemStats } from '../../../shared/types'
 // ===== 系统监控小部件 =====
+
+/** 网速格式化（与详情面板同一套口径） */
+function fmtRate(bps: number): string {
+  if (!bps) return '0 B/s'
+  if (bps < 1024) return `${bps} B/s`
+  if (bps < 1024 * 1024) return `${(bps / 1024).toFixed(0)} KB/s`
+  return `${(bps / 1024 / 1024).toFixed(1)} MB/s`
+}
 
 export function MonitorWidget(): React.JSX.Element {
   const t = useT()
   const { id: widgetId, size: widgetSize } = useWidgetEnv()
-  const [stats, setStats] = useState<{ cpu: number; memUsed: number; memTotal: number } | null>(null)
+  const [stats, setStats] = useState<SystemStats | null>(null)
   const [cpuHist, setCpuHist] = useState<number[]>([])
 
   useEffect(() => {
@@ -68,6 +77,10 @@ export function MonitorWidget(): React.JSX.Element {
           {cpuHist.map((v, i) => (
             <i key={i} style={{ height: `${Math.max(2, v)}%` }} />
           ))}
+        </div>
+        <div className="mon-net">
+          <span>↓ {fmtRate(stats?.rxBps ?? 0)}</span>
+          <span>↑ {fmtRate(stats?.txBps ?? 0)}</span>
         </div>
         <div className="mon-mem">
           <div className="mon-mem-head">

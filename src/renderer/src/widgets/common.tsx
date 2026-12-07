@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useT } from '../i18n'
-import type { MsgKey } from '../../../shared/locales'
 import { prewarmCtxMenu, useCtxMenu, type MenuItem } from '../ContextMenu'
 import { IconClose, IconLock, IconSliders } from '../Icons'
 import { LAYOUTS, nearestLayout, type WidgetLayout, type WidgetSize } from '../../../shared/widgets'
+import { SEARCH_WIDTHS } from './searchConfig'
 import type { WidgetConfig } from '../../../shared/types'
 
 /**
@@ -30,14 +30,6 @@ export function useWidgetEnv(): WidgetEnv {
 
 /** 卡片与名称标签之间的拖动阈值：小于该位移仍视为点击（日历点选/待办勾选不受影响） */
 const DRAG_THRESHOLD = 4
-
-/** 搜索框专属宽度档位：高度固定为一条搜索条（58px），右键菜单按宽度切换 */
-export const SEARCH_WIDTHS: { w: number; label: MsgKey }[] = [
-  { w: 300, label: 'widget.width.narrow' },
-  { w: 380, label: 'widget.width.standard' },
-  { w: 480, label: 'widget.width.wide' },
-  { w: 600, label: 'widget.width.xwide' }
-]
 
 export function Chrome({
   id,
@@ -262,11 +254,16 @@ export function Chrome({
       onPointerCancel={onPointerUp}
       onMouseEnter={prewarmCtxMenu}
       onDoubleClick={(e) => {
-        // 双击卡片空白处进入设置（与 itab 一致）；控件上的双击交给控件自己
+        // 双击 = 打开该部件的「放大详情」（对标 itab 点开组件看详情）：
+        // 设置面板改由悬停条齿轮 / 右键菜单进入，不再和双击抢同一个入口
         const t = e.target as HTMLElement
         if (t.closest('button, input, textarea, select, a, [contenteditable="true"]')) return
         if (dragMovedRef.current) return
-        openSettings(e)
+        if (widgetType === 'search') {
+          openSettings(e)
+          return
+        }
+        window.api.widgetDetailOpen(id)
       }}
       onClickCapture={onClickCapture}
       onContextMenu={(e) => {

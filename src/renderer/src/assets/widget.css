@@ -219,11 +219,53 @@
   cursor: pointer;
   line-height: 1.15;
   min-width: 0;
+  position: relative;
 }
 
 .cal-day.blank {
   visibility: hidden;
   cursor: default;
+}
+
+/* 上下月补位：压暗但仍可点（点了直接翻到那个月） */
+.cal-day.out {
+  opacity: 0.32;
+}
+
+.cal-day.out:hover {
+  opacity: 0.6;
+}
+
+/* 休 / 班角标：法定假日与调休补班是日历里最需要一眼看到的信息 */
+.cal-mark {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  font-size: 7.5px;
+  line-height: 1;
+  font-weight: 600;
+  padding: 0.5px 1.5px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.cal-day.off .cal-mark {
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.18);
+}
+
+.cal-day.off .cal-solar {
+  color: #fb7185;
+}
+
+.cal-day.makeup .cal-mark {
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cal-day.today .cal-mark {
+  color: #fff;
+  background: rgba(0, 0, 0, 0.22);
 }
 
 .cal-solar {
@@ -325,6 +367,13 @@
   background: rgba(52, 211, 153, 0.14);
   color: #34d399;
   border-color: rgba(52, 211, 153, 0.35);
+}
+
+/* 法定假日沿用默认粉红；调休补班日是「要去上班」，用中性的灰 */
+.cal-detail-tag.holiday.makeup {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.7);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .cal-reminder-item {
@@ -727,40 +776,51 @@
   opacity: 1;
 }
 
-.wx-fc {
+/* 七日预报：横向 7 等分（2x2 卡片里竖排 7 行会挤掉正文，横排更省高度） */
+.wx-week {
   margin-top: auto;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.wx-week-col {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-}
-
-.wx-fc-row {
-  display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-}
-
-.wx-fc-day {
-  opacity: 0.75;
-  width: 34px;
-}
-
-.wx-fc-ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  gap: 3px;
+  min-width: 0;
   color: rgba(255, 255, 255, 0.9);
 }
 
-.wx-fc-range {
-  opacity: 0.85;
+.wx-week-day {
+  font-size: 9.5px;
+  opacity: 0.6;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
 }
 
-.wx-fc-range b {
+.wx-week-temp {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 10.5px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wx-week-temp b {
   font-weight: 600;
+}
+
+.wx-week-temp i {
+  font-style: normal;
+  opacity: 0.45;
 }
 
 .wx-err {
@@ -1011,6 +1071,26 @@
   display: flex;
   gap: 8px;
   margin-top: 4px;
+}
+
+/* 每年重复开关（倒计时卡片编辑态） */
+.cd-repeat {
+  align-self: flex-start;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.6);
+  font-size: 10px;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.cd-repeat.on {
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  background: rgb(var(--accent-rgb) / 0.18);
+  color: rgb(var(--accent-light));
 }
 
 .cd-btn {
@@ -2154,7 +2234,10 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 14px;
+  /* 卡片高度富余时把主图区居中分配，避免「更新」与周报之间留一大块空白 */
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
 }
 .wx-hero-main {
   flex: 1;
@@ -2182,31 +2265,23 @@
 }
 .wx .wx-meta {
   margin-top: 12px;
+  margin-bottom: 10px;
   gap: 14px;
   font-size: 11px;
   opacity: 0.62;
 }
-.wx .wx-fc {
+.wx .wx-week {
   margin-top: auto;
-  padding-top: 4px;
-  gap: 0;
+  padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
+  gap: 4px;
 }
-.wx .wx-fc-row {
-  height: 37px;
-  font-size: 12.5px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+.wx .wx-week-day {
+  font-size: 10px;
+  opacity: 0.76;
 }
-.wx .wx-fc-row:first-child {
-  border-top: none;
-}
-.wx .wx-fc-day {
-  width: 52px;
-  font-size: 12px;
-  opacity: 0.8;
-}
-.wx .wx-fc-range {
-  font-variant-numeric: tabular-nums;
+.wx .wx-week-temp {
+  font-size: 11.5px;
 }
 .wx-empty {
   flex: 1;
@@ -2260,6 +2335,15 @@
   border-radius: 2px 2px 0 0;
   background: linear-gradient(to top, rgba(14, 165, 233, 0.2), rgba(14, 165, 233, 0.9));
 }
+.mon-net {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 10px;
+  color: rgb(var(--accent-light) / 0.85);
+  letter-spacing: 0.01em;
+}
+
 .mon-mem {
   margin-top: 14px;
   display: flex;
@@ -3007,19 +3091,19 @@
   flex-shrink: 0;
 }
 
-/* 引擎选择菜单：iTab 同款磨砂面板 */
+/* 引擎选择菜单：iTab 同款磨砂面板；16 个引擎排两列，不用滚动 */
 .search-menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 4px;
   z-index: 40;
-  min-width: 148px;
+  width: 272px;
   max-height: 262px;
   overflow-y: auto;
   padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px 2px;
   border-radius: 14px;
   background: var(--sw-sug);
   backdrop-filter: var(--sw-blur);
@@ -3031,15 +3115,15 @@
 .search-menu-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 7px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 7px;
   border: none;
   border-radius: 9px;
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: 12.5px;
   text-align: left;
   cursor: pointer;
   transition: background 0.12s;
@@ -3197,6 +3281,139 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 聚合翻译：译文行固定在联想词上方，点一下整行复制 */
+.search-tr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-bottom: 2px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.055);
+  color: var(--sw-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-tr:hover {
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.search-tr-tag {
+  flex-shrink: 0;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgba(34, 34, 34, 0.1);
+  color: var(--sw-ico);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.search-tr-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-tr-act {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--sw-ph);
+}
+
+/* 搜索历史（输入框为空且聚焦时出现） */
+.search-hist {
+  gap: 0;
+}
+
+.search-hist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 4px;
+  font-size: 11px;
+  color: var(--sw-ph);
+}
+
+.search-hist-clear {
+  border: none;
+  background: transparent;
+  color: var(--sw-ph);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.search-hist-clear:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--sw-text);
+}
+
+.search-hist-item {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sw-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-hist-item:hover {
+  background: var(--sw-hover);
+}
+
+/* 前缀快捷说明 */
+.search-prefix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  padding: 8px 10px 2px;
+  border-top: 1px solid rgba(0, 0, 0, 0.07);
+  font-size: 10.5px;
+  color: var(--sw-ph);
+}
+
+.search-prefix-label {
+  opacity: 0.8;
+}
+
+.search-prefix-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.search-prefix-item b {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.07);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 9.5px;
+  font-weight: 600;
 }
 
 /* ==========================================================================

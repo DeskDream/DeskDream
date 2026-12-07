@@ -147,6 +147,7 @@ export const IPC = {
   hubNavigate: 'hub:navigate',
   // search
   searchSuggest: 'search:suggest',
+  searchTranslate: 'search:translate',
   // shell
   shellGetIntegrated: 'shell:get-integrated',
   shellOpenExternal: 'shell:open-external',
@@ -212,6 +213,12 @@ export const IPC = {
   widgetSettingsClose: 'widget-settings:close',
   widgetSettingsChanged: 'widget-settings:changed',
   widgetSettingsMeasure: 'widget-settings:measure',
+  // widget detail（双击卡片 / 点迷你卡打开的放大详情面板）
+  widgetDetailOpen: 'widget-detail:open',
+  widgetDetailInit: 'widget-detail:init',
+  widgetDetailClose: 'widget-detail:close',
+  widgetDetailChanged: 'widget-detail:changed',
+  widgetDetailMeasure: 'widget-detail:measure',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

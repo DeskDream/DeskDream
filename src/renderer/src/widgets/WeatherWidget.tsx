@@ -58,7 +58,7 @@ function isWeatherData(v: unknown): v is WeatherData {
 }
 
 /** WMO 天气代码 → 词条（具体文案交给当前语言） */
-function wmoKey(code: number): MsgKey {
+export function wmoKey(code: number): MsgKey {
   if (code === 0) return 'widget.wmo.clear'
   if (code === 1 || code === 2) return 'widget.wmo.partly'
   if (code === 3) return 'widget.wmo.cloudy'
@@ -74,7 +74,7 @@ function wmoKey(code: number): MsgKey {
 }
 
 /** WMO 天气代码 → 线条图标（与全应用图标库一致的 stroke 风格） */
-function WeatherIcon({
+export function WeatherIcon({
   code,
   size = 44,
   className
@@ -249,7 +249,7 @@ export function WeatherWidget(): React.JSX.Element {
         const url =
           `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
           '&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m' +
-          '&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto'
+          '&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=auto'
         const r = await fetchJson<{
           current?: { temperature_2m: number; relative_humidity_2m: number; weather_code: number; wind_speed_10m: number }
           daily?: { time: string[]; weather_code: number[]; temperature_2m_max: number[]; temperature_2m_min: number[] }
@@ -434,19 +434,18 @@ export function WeatherWidget(): React.JSX.Element {
                 })}
               </span>
             </div>
-            <div className="wx-fc">
-              {data.daily.slice(0, 4).map((d, i) => {
+            <div className="wx-week">
+              {data.daily.slice(0, 7).map((d, i) => {
                 const dt = new Date(d.date + 'T12:00:00')
                 return (
-                  <div className="wx-fc-row" key={d.date}>
-                    <span className="wx-fc-day">
+                  <div className="wx-week-col" key={d.date} title={wmoText(d.code)}>
+                    <span className="wx-week-day">
                       {i === 0 ? t('common.today') : weekShort(dt)}
                     </span>
-                    <span className="wx-fc-ico" title={wmoText(d.code)}>
-                      <WeatherIcon code={d.code} size={18} />
-                    </span>
-                    <span className="wx-fc-range">
-                      {d.min}° / <b>{d.max}°</b>
+                    <WeatherIcon code={d.code} size={17} />
+                    <span className="wx-week-temp">
+                      <b>{d.max}°</b>
+                      <i>{d.min}°</i>
                     </span>
                   </div>
                 )

@@ -68,6 +68,7 @@ declare global {
       fetchFavicon: (url: string) => Promise<string>
       openExternal: (url: string) => void
       searchSuggest: (q: string) => Promise<string[]>
+      searchTranslate: (q: string) => Promise<{ text: string; from: string; to: string } | null>
       setIgnoreMouse: (ignore: boolean) => void
       dockDragExpand: (expand: boolean) => Promise<void>
       setPetIgnoreMouse: (ignore: boolean) => void
@@ -218,7 +219,7 @@ declare global {
       loadWidgetRaw: (id: string) => Promise<WidgetData>
       saveWidgetRaw: (id: string, data: WidgetData) => Promise<void>
       onWidgetSynced: (cb: (id: string, data: WidgetData) => void) => () => void
-      sysStats: () => Promise<{ cpu: number; memUsed: number; memTotal: number; rxBps: number; txBps: number }>
+      sysStats: () => Promise<import('../shared/types').SystemStats>
       memoExport: (id: string) => Promise<boolean>
       memoImport: (id: string) => Promise<boolean>
       onMemoDataChanged: (cb: (text: string) => void) => () => void
@@ -230,6 +231,11 @@ declare global {
       widgetSettingsClose: () => void
       onWidgetSettingsChanged: (cb: (id: string | null) => void) => () => void
       widgetSettingsMeasure: (height: number) => void
+      widgetDetailOpen: (id: string) => void
+      widgetDetailInit: () => Promise<WidgetConfig | null>
+      widgetDetailClose: () => void
+      onWidgetDetailChanged: (cb: (id: string | null) => void) => () => void
+      widgetDetailMeasure: (height: number) => void
       openStore: () => void
       dropFilePaths: (files: File[]) => string[]
       setIslandIgnoreMouse: (ignore: boolean) => void

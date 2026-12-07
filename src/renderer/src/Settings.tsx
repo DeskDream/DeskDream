@@ -1091,7 +1091,10 @@ export default function Settings(): React.JSX.Element {
                         {f.title || folderLabel(f.folder) || t('fence.untitled')}
                         {f.hidden ? t('fence.hiddenSuffix') : ''}
                       </div>
-                      <div className="settings-row-desc">{f.folder}</div>
+                      {/* 副标题：优先显示绑定目录，空目录（纯手工分区）退化成条目数，别留一行空白 */}
+                      <div className="settings-row-desc">
+                        {f.folder || t('fence.count', { count: f.items?.length ?? 0 })}
+                      </div>
                     </div>
                     <div className="settings-row-ops">
                       <button
@@ -1144,8 +1147,13 @@ export default function Settings(): React.JSX.Element {
                   >
                     <button
                       className="settings-btn"
+                      // 锚点放在本窗右边缘外侧：设置面板贴边弹出，不会盖住这一列表
                       onClick={() =>
-                        window.api.widgetSettingsOpen(w.id, window.screenX + 220, window.screenY + 160)
+                        window.api.widgetSettingsOpen(
+                          w.id,
+                          window.screenX + window.innerWidth,
+                          window.screenY + 160
+                        )
                       }
                     >
                       {t('common.settings')}
@@ -1208,7 +1216,7 @@ export default function Settings(): React.JSX.Element {
                         </button>
                       )}
                       <button className="settings-btn danger" onClick={clearWall}>
-                        {t('common.cancel')}
+                        {t('wall.clear')}
                       </button>
                     </>
                   )}

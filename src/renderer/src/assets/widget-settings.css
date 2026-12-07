@@ -623,3 +623,88 @@
 .wset-btn.danger-solid:hover {
   background: #f05252;
 }
+
+/* 智能搜索：引擎多选与宽度档位 */
+
+.wset-engines {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.wset-engine {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--glass) / 0.06);
+  border-radius: 9px;
+  background: rgb(var(--glass) / 0.04);
+  color: rgb(var(--fg) / 0.78);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.wset-engine:hover {
+  background: rgb(var(--glass) / 0.1);
+  color: rgb(var(--fg));
+}
+
+.wset-engine.on {
+  border-color: rgb(var(--accent-rgb) / 0.55);
+  background: rgb(var(--accent-rgb) / 0.14);
+  color: #fff;
+}
+
+.wset-engine-badge {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.wset-engine-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.wset-widths {
+  display: flex;
+  gap: 5px;
+}
+
+.wset-width {
+  flex: 1;
+  height: 28px;
+  border: 1px solid rgb(var(--glass) / 0.06);
+  border-radius: 8px;
+  background: rgb(var(--glass) / 0.04);
+  color: rgb(var(--fg) / 0.62);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.wset-width:hover {
+  background: rgb(var(--glass) / 0.1);
+  color: rgb(var(--fg));
+}
+
+.wset-width.on {
+  border-color: transparent;
+  background: var(--accent-deep);
+  color: #fff;
+}

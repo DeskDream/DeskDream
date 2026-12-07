@@ -1,4 +1,7 @@
 import { IPC } from '../shared/ipc'
+
+/** 搜索框是一条单行控件：卡片高度固定 78（渲染、命中判定、落盘三处共用） */
+const SEARCH_BAR_H = 78
 /**
  * 小部件系统：内置日历 / 备忘录 + 用户导入的 HTML 小部件。
  *
@@ -167,15 +170,18 @@ async function load(): Promise<void> {
   // 智能搜索改版：旧的 2×2 大卡一次性收成 2×1 搜索条（只调整它自己，不重排其它部件）
   let searchChanged = false
   for (const c of configs) {
-    if (c.type !== 'search' || (c.uiV ?? 0) >= 1) continue
-    c.uiV = 1
+    if (c.type !== 'search') continue
+    // uiV=1 是「收成 2×1」，uiV=2 才把高度也对齐到单行（2×1 预设带标签条，比实际卡片高 42px，
+    // 那段高度会变成看不见的命中区，光标从搜索条下方划过时把桌面点击吃掉）
+    if ((c.uiV ?? 0) >= 2 && c.height === SEARCH_BAR_H) continue
     searchChanged = true
+    c.uiV = 2
     if (c.layout !== '2x1') {
       const dims = layoutDims('2x1')
       c.layout = '2x1'
       c.width = dims.width
-      c.height = dims.height
     }
+    c.height = SEARCH_BAR_H
   }
   if (searchChanged) void save()
   // 旧配置里贴着屏幕边缘的窗口整体内缩，四周留出 EDGE_MARGIN（不重排相对位置）
@@ -389,7 +395,7 @@ function boardContains(x: number, y: number): boolean {
   // 命中判定永远失败 → 板永久穿透，分区完全无法交互（打包版首例实测）。
   for (const c of boardItems()) {
     const w = c.width ?? 280
-    const h = c.height ?? 360
+    const h = c.type === 'search' ? SEARCH_BAR_H : (c.height ?? 360)
     if (x >= (c.x ?? 0) && x < (c.x ?? 0) + w && y >= (c.y ?? 0) && y < (c.y ?? 0) + h) return true
   }
   for (const f of boardFences()) {
@@ -843,14 +849,16 @@ export async function addWidget(
   }
   const l: WidgetLayout = isWidgetLayout(layout) ? layout : meta.defaultLayout
   const dims = layoutDims(l)
-  const spot = findFreeSpot(dims.width, dims.height)
+  // 搜索框只占一条：新建时也用 SEARCH_BAR_H，别让配置比渲染高出一截
+  const boxH = type === 'search' ? SEARCH_BAR_H : dims.height
+  const spot = findFreeSpot(dims.width, boxH)
   const cfg: WidgetConfig = {
     id: newId(),
     type,
     name: WIDGET_LABEL[type] ? t(WIDGET_LABEL[type]) : meta.name,
     layout: l,
     width: dims.width,
-    height: dims.height,
+    height: boxH,
     visible: true,
     x: spot.x,
     y: spot.y
@@ -1189,12 +1197,14 @@ export function dragEnd(id: string): void {
 /** 右下角手柄调整大小：transparent 窗口原生边缘拖拽在 Windows 上不可靠，改 IPC 显式设尺寸 */
 export function resizeWidget(id: string, width: number, height: number): void {
   if (!Number.isFinite(width) || !Number.isFinite(height)) return
+  /** 搜索框只有一条：高度固定 SEARCH_BAR_H（组件板按它渲染），落盘也用同一个值，避免配置比实际高出一截 */
+  const fixedH = (type: string | undefined): number | null => (type === 'search' ? SEARCH_BAR_H : null)
   const board = isBoardWidget(id) ? boardWin : null
   if (board && !board.isDestroyed()) {
     const c = configs.find((it) => it.id === id)
     if (!c) return
     const w = Math.max(200, Math.round(width))
-    const h = Math.max(120, Math.round(height))
+    const h = fixedH(c.type) ?? Math.max(120, Math.round(height))
     // 缩放也不允许超出主屏右/下边界（板只铺主屏）
     const { x, y } = clampToBoard(c.x ?? 0, c.y ?? 0, w, h)
     c.x = x
@@ -1210,13 +1220,15 @@ export function resizeWidget(id: string, width: number, height: number): void {
   const win = windows.get(id)
   if (!win || win.isDestroyed()) return
   const b = win.getBounds()
+  const type = configs.find((it) => it.id === id)?.type
+  const finalH = fixedH(type) ?? Math.max(120, Math.round(height))
   // 缩放也不允许超出屏幕右/下边界
-  const { x, y } = clampPosition(b.x, b.y, Math.round(width), Math.round(height))
+  const { x, y } = clampPosition(b.x, b.y, Math.round(width), finalH)
   win.setBounds({
     x,
     y,
     width: Math.max(200, Math.round(width)),
-    height: Math.max(120, Math.round(height))
+    height: finalH
   })
 }
 
@@ -1297,7 +1309,8 @@ export async function importMemo(id: string): Promise<boolean> {
 // ===== 日历提醒：主进程定时检查 + Windows 原生通知 =====
 
 /**
- * 已触发过的提醒 key（widgetId|date|time），落盘持久化。
+ * 已触发过的提醒 key（widgetId|kind|date|time），落盘持久化。
+ * kind 区分日历提醒（cal）与待办（todo），两者互不干扰。
  * 只存内存的话每次重启都会把过期提醒重弹一遍，所以必须写盘。
  * 不含提醒文本：编辑文字不应视为「新提醒」再弹一次。
  */
@@ -1309,11 +1322,11 @@ function firedPath(): string {
   return join(app.getPath('userData'), 'reminder-fired.json')
 }
 
-/** 清掉 30 天前的 key，避免文件无限增长 */
+/** 清掉 30 天前的 key，避免文件无限增长（从 key 里挑出日期段比较） */
 function pruneFired(): void {
   const cutoff = localDateStr(new Date(Date.now() - 30 * 86400000))
   for (const k of firedReminders) {
-    const date = k.split('|')[1]
+    const date = k.split('|').find((p) => /^\d{4}-\d{2}-\d{2}$/.test(p))
     if (date && date < cutoff) firedReminders.delete(k)
   }
 }
@@ -1361,7 +1374,7 @@ export function initReminderChecker(): void {
         for (const [date, r] of Object.entries(reminders)) {
           if (!r || !r.text) continue
           const fireAt = /^\d{1,2}:\d{2}$/.test(r.time ?? '') ? (r.time as string).padStart(5, '0') : '09:00'
-          const key = `${c.id}|${date}|${fireAt}`
+          const key = `${c.id}|cal|${date}|${fireAt}`
           if (firedReminders.has(key)) continue
           // 当天到点，或 7 天内错过的补发一次；更早的历史不再一次性轰炸
           const due =
@@ -1386,6 +1399,42 @@ export function initReminderChecker(): void {
             }
             const win = windows.get(c.id)
             if (win && !win.isDestroyed()) win.show()
+          })
+          n.show()
+        }
+      }
+
+      // 待办清单：带日期（+可选时间）的未完成条目到点同样弹通知。
+      // 与日历提醒分开记 key，改文字不会重复弹。
+      for (const c of configs.filter((x) => x.type === 'todo' && x.visible !== false)) {
+        const { todos } = await loadWidgetData(c.id)
+        if (!todos) continue
+        for (const it of todos) {
+          if (!it || it.done || !it.text || !/^\d{4}-\d{2}-\d{2}$/.test(it.date ?? '')) continue
+          const date = it.date as string
+          const fireAt = /^\d{1,2}:\d{2}$/.test(it.time ?? '')
+            ? (it.time as string).padStart(5, '0')
+            : '09:00'
+          const key = `${c.id}|todo|${date}|${fireAt}:${it.id}`
+          if (firedReminders.has(key)) continue
+          const due = date === today ? nowHm >= fireAt : date < today && date >= backfillFrom
+          if (!due) continue
+          firedReminders.add(key)
+          persistFired()
+          const n = new Notification({
+            title: t('notify.todo.title'),
+            body:
+              date === today
+                ? t('notify.reminder.bodyToday', { text: it.text })
+                : t('notify.reminder.body', { date, text: it.text }),
+            silent: false
+          })
+          n.on('click', () => {
+            if (startupSuppressed) return
+            if (boardWin && !boardWin.isDestroyed()) {
+              ensureVisible(hwndOf(boardWin))
+              boardWin.showInactive()
+            }
           })
           n.show()
         }

@@ -65,7 +65,7 @@ export const WIDGETS: WidgetMeta[] = [
   {
     type: 'calendar',
     name: '日历',
-    desc: '农历节日 · 日期提醒',
+    desc: '农历节日 · 法定假期 · 日期提醒',
     defaultLayout: '1x1'
   },
   {
@@ -77,7 +77,7 @@ export const WIDGETS: WidgetMeta[] = [
   {
     type: 'weather',
     name: '天气',
-    desc: '实时天气 · 三日预报',
+    desc: '实时天气 · 七日预报',
     defaultLayout: '1x1'
   },
   {
@@ -113,7 +113,7 @@ export const WIDGETS: WidgetMeta[] = [
   {
     type: 'search',
     name: '智能搜索',
-    desc: '一条搜索框 · 联想词 · 回车用浏览器打开',
+    desc: '多引擎切换 · 前缀快捷 · 历史 · 翻译',
     defaultLayout: '2x1'
   }
 ]
