@@ -156,6 +156,30 @@ declare global {
         kind?: 'static' | 'video' | 'web'
       }>
       wallpaperDelete: (id: string) => Promise<boolean>
+      plugins: () => Promise<
+        {
+          id: string
+          name: string
+          version: string
+          kind: 'wallpaper' | 'pet' | 'widget' | 'fence-skin' | 'dock-icons' | 'island-panel'
+          desc?: string
+          media?: 'static' | 'video' | 'web'
+          builtin: boolean
+          legacy: boolean
+          enabled: boolean
+          permissions?: string[]
+          preview: string | null
+        }[]
+      >
+      pluginImport: () => Promise<{
+        ok: boolean
+        canceled?: boolean
+        id?: string
+        error?: string
+      }>
+      pluginRemove: (id: string) => Promise<boolean>
+      pluginSetEnabled: (id: string, on: boolean) => Promise<boolean>
+      onPluginsChanged: (cb: () => void) => () => void
       onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void) => () => void
       onHubNavigate: (cb: (tab: string) => void) => () => void
       onPetCursor: (cb: (x: number, y: number) => void) => () => void

@@ -23,6 +23,7 @@ import { existsSync } from 'fs'
 import { ensureMounted, hwndState, invalidateWorkerWCache, mountAsWallpaperChild, isWallpaperChild, unparentFromWallpaper, refreshDesktopWallpaper } from './desk-layer'
 import { loadRenderer, lockThirdPartyWindow } from './load'
 import { loadJson, saveJson } from './json-store'
+import { resolvePluginFile, listPlugins, isEnabled } from './plugins'
 import { t } from './i18n'
 
 // ===== 壁纸包扫描 =====
@@ -124,12 +125,27 @@ async function scanRoot(root: string, builtin: boolean): Promise<WallpaperInfo[]
 
 /** 列出全部壁纸包：用户目录优先（同 id 覆盖内置），其余保持目录序 */
 export async function listWallpapers(): Promise<WallpaperInfo[]> {
-  const [bundled, user] = await Promise.all([
+  const [bundled, user, plugins] = await Promise.all([
     scanRoot(wallRootBundled(), true),
-    scanRoot(wallRootUser(), false)
+    scanRoot(wallRootUser(), false),
+    listPlugins('wallpaper')
   ])
-  const seen = new Set(user.map((w) => w.id))
-  return [...user, ...bundled.filter((w) => !seen.has(w.id))]
+  // 装在 plugins/<id> 的新式壁纸包：旧清单目录里没有它们，单独并进来
+  const fromPlugins: WallpaperInfo[] = plugins
+    .filter((p) => !p.legacy && p.enabled && p.manifest.entry)
+    .map((p) => ({
+      id: p.manifest.id,
+      name: p.manifest.name,
+      kind: (p.media ?? 'static') as WallpaperKind,
+      entry: p.manifest.entry as string,
+      desc: p.manifest.desc ?? '',
+      thumb: p.manifest.preview ? wallPreviewUrl(p.manifest.id, p.manifest.preview) : null,
+      builtin: p.builtin
+    }))
+  const seen = new Set([...user, ...fromPlugins].map((w) => w.id))
+  const merged = [...user, ...fromPlugins, ...bundled.filter((w) => !seen.has(w.id))]
+  // 启停状态统一由装载器管：内置包被停用后也不该再出现在选包列表里
+  return merged.filter((w) => isEnabled(w.id))
 }
 
 // ===== 用户导入 / 删除 =====
@@ -252,7 +268,7 @@ export async function deleteWallpaper(id: string): Promise<boolean> {
 // ===== 协议：dd-wallpaper://wp/<id>/<file> 与 thumbs/<id>/<preview> =====
 
 /** 解析协议 URL 到真实文件路径，防目录穿越（与 pet-models 同款） */
-function resolveWallFile(url: URL): string | null {
+async function resolveWallFile(url: URL): Promise<string | null> {
   if (url.host !== 'wp' && url.host !== 'thumbs') return null
   const pathname = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
   if (!pathname || pathname.includes('..')) return null
@@ -266,7 +282,9 @@ function resolveWallFile(url: URL): string | null {
     if (!file.startsWith(dir) || !existsSync(file)) continue
     return file
   }
-  return null
+  // 装在新式插件目录（plugins/<id>）的壁纸包：旧协议同样要认得，
+  // 否则用户装完包会发现「列表里有、点开 404」
+  return resolvePluginFile(id, rel)
 }
 
 /** 壁纸协议权限描述。与 pet-models 一起由 index.ts 一次性注册（多次调用互相覆盖） */
@@ -285,7 +303,7 @@ export function handleWallpaperProtocol(): void {
   protocol.handle('dd-wallpaper', async (request) => {
     try {
       const url = new URL(request.url)
-      const file = resolveWallFile(url)
+      const file = await resolveWallFile(url)
       if (!file) return new Response('not found', { status: 404 })
       const st = await stat(file)
       if (!st.isFile()) return new Response('not found', { status: 404 })

@@ -1289,3 +1289,143 @@ html.store-page #root {
   overflow: visible;
   padding: 0;
 }
+
+/* ===== 已安装插件 ===== */
+
+.store-plugins {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgb(var(--glass) / 0.08);
+}
+
+.store-plugins-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.store-plugins-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.store-plugins-title b {
+  font-size: 13px;
+  font-weight: 500;
+  color: rgb(var(--fg) / 0.9);
+}
+
+.store-plugins-title span {
+  font-size: 12px;
+  color: rgb(var(--fg) / 0.42);
+}
+
+.store-plugins-empty {
+  padding: 24px 0;
+}
+
+.store-plugin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.store-plugin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgb(var(--glass) / 0.04);
+  border: 1px solid rgb(var(--glass) / 0.08);
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.store-plugin:hover {
+  background: rgb(var(--glass) / 0.06);
+  border-color: rgb(var(--glass) / 0.14);
+}
+
+.store-plugin.off {
+  opacity: 0.55;
+}
+
+.store-plugin-art {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgb(var(--glass) / 0.06);
+  color: rgb(var(--fg) / 0.5);
+}
+
+.store-plugin-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.store-plugin-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.store-plugin-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: rgb(var(--fg) / 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-plugin-ver {
+  font-size: 11px;
+  font-style: normal;
+  color: rgb(var(--fg) / 0.36);
+}
+
+.store-plugin-tag {
+  font-size: 11px;
+  font-style: normal;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgb(var(--glass) / 0.08);
+  color: rgb(var(--fg) / 0.5);
+}
+
+.store-plugin-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.42);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.store-plugin-del {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgb(var(--fg) / 0.4);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.store-plugin-del:hover {
+  background: rgb(255 92 92 / 0.14);
+  color: rgb(255 120 120);
+}

@@ -2,15 +2,33 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { saveConfig } from './configStore'
 import {
   IconCheck,
+  IconGrid,
   IconImport,
   IconPuzzle,
   IconPaw,
   IconPalette,
-  IconSparkle
+  IconSparkle,
+  IconTrash
 } from './Icons'
 import { useLocale, useT, type MsgKey } from './i18n'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
+import { PLUGIN_KIND_LABEL } from '../../shared/plugins'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
+
+/** 与主进程 PluginPublicInfo 对齐的渲染端视图（不含磁盘路径） */
+type PluginEntry = {
+  id: string
+  name: string
+  version: string
+  kind: keyof typeof PLUGIN_KIND_LABEL
+  desc?: string
+  media?: 'static' | 'video' | 'web'
+  builtin: boolean
+  legacy: boolean
+  enabled: boolean
+  permissions?: string[]
+  preview: string | null
+}
 
 /**
  * 应用商店：内置小部件 + Live2D 桌宠模型 + 壁纸库。
@@ -189,10 +207,11 @@ interface WallpaperEntry {
 const TAB_META: Record<string, { label: MsgKey; sub: MsgKey }> = {
   widgets: { label: 'store.tabWidgets', sub: 'store.subWidgets' },
   pet: { label: 'store.tabPet', sub: 'store.subPet' },
-  wallpaper: { label: 'store.tabWallpaper', sub: 'store.subWallpaper' }
+  wallpaper: { label: 'store.tabWallpaper', sub: 'store.subWallpaper' },
+  plugins: { label: 'plugin.title', sub: 'store.subPlugins' }
 }
 
-type StoreTab = 'widgets' | 'pet' | 'wallpaper'
+type StoreTab = 'widgets' | 'pet' | 'wallpaper' | 'plugins'
 
 /**
  * 壁纸格子的预览：默认只放一张静态缩略图，指针悬停时才真正跑动态内容。
@@ -258,6 +277,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   /** 模型导入进度（解压 / 复制文件），空闲为 null */
   const [prog, setProg] = useState<PetImportProgress | null>(null)
   const [wallCat, setWallCat] = useState<'dynamic' | 'static'>('dynamic')
+  const [plugins, setPlugins] = useState<PluginEntry[]>([])
   const wallCatInit = useRef(false)
   const dynamicWalls = walls.filter((w) => w.kind !== 'static')
   const staticWalls = walls.filter((w) => w.kind === 'static')
@@ -289,6 +309,48 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     })
   }
 
+  /** 插件列表（内置 + 用户安装 + 旧格式包） */
+  const refreshPlugins = (): void => {
+    void window.api
+      .plugins()
+      .then((list) => setPlugins(list as PluginEntry[]))
+      .catch(() => {})
+  }
+
+  const importPlugin = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const r = await window.api.pluginImport()
+      if (r.canceled) return
+      if (!r.ok) {
+        setErr(r.error ?? t('dlg.importFailed', { err: '' }))
+        return
+      }
+      setMsg(t('plugin.installOk', { name: r.id ?? '' }))
+      refreshPlugins()
+      refreshWalls()
+      void window.api
+        .petModels()
+        .then(setL2dModels)
+        .catch(() => {})
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const togglePlugin = async (p: PluginEntry): Promise<void> => {
+    await window.api.pluginSetEnabled(p.id, !p.enabled)
+    refreshPlugins()
+    refreshWalls()
+  }
+
+  const removePlugin = async (p: PluginEntry): Promise<void> => {
+    if (!window.confirm(t('plugin.removeConfirm', { name: p.name }))) return
+    await window.api.pluginRemove(p.id)
+    refreshPlugins()
+    refreshWalls()
+  }
+
   useEffect(() => {
     refreshWidgets()
     void window.api
@@ -296,6 +358,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .then(setL2dModels)
       .catch(() => {})
     refreshWalls()
+    refreshPlugins()
     const onStorage = (e: StorageEvent): void => {
       if (e.key === MODEL_KEY || e.key === null) setL2dCurrent(localStorage.getItem(MODEL_KEY))
     }
@@ -305,10 +368,20 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       setWallPaused(s.paused)
     })
     const offProg = window.api.onPetImportProgress(setProg)
+    // 插件装/卸/启停后，壁纸与桌宠列表都可能变，一并刷新
+    const offPlugins = window.api.onPluginsChanged(() => {
+      refreshPlugins()
+      refreshWalls()
+      void window.api
+        .petModels()
+        .then(setL2dModels)
+        .catch(() => {})
+    })
     return () => {
       window.removeEventListener('storage', onStorage)
       offWall()
       offProg()
+      offPlugins()
     }
   }, [])
 
@@ -583,6 +656,12 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
           onClick={() => setTab('wallpaper')}
         >
           <IconPalette size={15} /> {t('store.tabWallpaper')}
+        </button>
+        <button
+          className={`store-nav-item${tab === 'plugins' ? ' on' : ''}`}
+          onClick={() => setTab('plugins')}
+        >
+          <IconGrid size={15} /> {t('plugin.title')}
         </button>
         <span className="store-embed-sub">{t(meta.sub)}</span>
       </nav>
@@ -911,6 +990,74 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                 </div>
               )}
             </>
+          )}
+          {tab === 'plugins' && (
+          <section className="store-plugins">
+            <header className="store-plugins-head">
+              <div className="store-plugins-title">
+                <b>{t('plugin.title')}</b>
+                <span>{t('plugin.shots', { n: String(plugins.length) })}</span>
+              </div>
+              <button className="store-btn" disabled={busy} onClick={() => void importPlugin()}>
+                <IconImport size={14} /> {t('plugin.import')}
+              </button>
+            </header>
+            {plugins.length === 0 ? (
+              <div className="store-empty store-plugins-empty">
+                <IconPuzzle size={22} />
+                <span>{t('plugin.empty')}</span>
+              </div>
+            ) : (
+              <div className="store-plugin-list">
+                {plugins.map((p) => (
+                  <div
+                    className={`store-plugin${p.enabled ? '' : ' off'}`}
+                    key={p.id}
+                  >
+                    <div className="store-plugin-art">
+                      {p.preview ? (
+                        <img src={p.preview} alt="" draggable={false} />
+                      ) : (
+                        <IconPuzzle size={18} />
+                      )}
+                    </div>
+                    <div className="store-plugin-main">
+                      <div className="store-plugin-name">
+                        <span>{p.name}</span>
+                        <i className="store-plugin-ver">v{p.version}</i>
+                        {p.builtin && (
+                          <i className="store-badge-official">{t('plugin.builtin')}</i>
+                        )}
+                        {p.legacy && <i className="store-plugin-tag">{t('plugin.legacy')}</i>}
+                      </div>
+                      <div className="store-plugin-sub">
+                        {t(PLUGIN_KIND_LABEL[p.kind])}
+                        {p.desc ? ` · ${p.desc}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      className={`settings-toggle${p.enabled ? ' on' : ''}`}
+                      role="switch"
+                      aria-checked={p.enabled}
+                      title={p.enabled ? t('plugin.enabled') : t('plugin.disabled')}
+                      onClick={() => void togglePlugin(p)}
+                    >
+                      <span className="settings-knob" />
+                    </button>
+                    {!p.builtin && (
+                      <button
+                        className="store-plugin-del"
+                        title={t('common.remove')}
+                        onClick={() => void removePlugin(p)}
+                      >
+                        <IconTrash size={13} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
           )}
         </div>
 

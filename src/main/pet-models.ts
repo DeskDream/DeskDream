@@ -3,6 +3,7 @@ import { basename, dirname, join, sep } from 'path'
 import { readdir, readFile, stat, mkdir, copyFile, rm } from 'fs/promises'
 import { existsSync, rmSync } from 'fs'
 import { t } from './i18n'
+import { resolvePluginFile, listPlugins, isEnabled } from './plugins'
 
 /** 桌宠模型类型：live2d=pixi 渲染；image=分帧图片；mmd=PMX/PMD(+VMD) */
 export type PetModelKind = 'live2d' | 'image' | 'mmd'
@@ -166,15 +167,33 @@ const PINNED_MODELS = ['mengmeng']
 export async function listPetModels(): Promise<PetModelInfo[]> {
   const bundledRoot = join(app.getAppPath(), 'resources/pet-models')
   const userRoot = join(app.getPath('userData'), 'pet-models')
-  const [bundled, user] = await Promise.all([scanRoot(bundledRoot, true), scanRoot(userRoot, false)])
-  const seen = new Set(user.map((m) => m.id))
-  const all = [...user, ...bundled.filter((m) => !seen.has(m.id))]
+  const [bundled, user, plugins] = await Promise.all([
+    scanRoot(bundledRoot, true),
+    scanRoot(userRoot, false),
+    listPlugins('pet')
+  ])
+  // 装在 plugins/<id> 的新式桌宠包：旧目录扫不到，按清单转成同一结构并进来
+  const fromPlugins: PetModelInfo[] = plugins
+    .filter((p) => !p.legacy && p.enabled && p.pet)
+    .map((p) => ({
+      id: p.manifest.id,
+      name: p.manifest.name,
+      kind: p.pet!.kind,
+      entry: p.pet!.entry,
+      ...(p.pet!.motions.length ? { motions: p.pet!.motions } : {}),
+      thumb: p.manifest.preview ? petModelUrl(p.manifest.id, p.manifest.preview) : null,
+      builtin: p.builtin
+    }))
+  const seen = new Set([...user, ...fromPlugins].map((m) => m.id))
+  const all = [...user, ...fromPlugins, ...bundled.filter((m) => !seen.has(m.id))]
+  // 停用的包不进列表（内置包同样受管）
+  const live = all.filter((m) => isEnabled(m.id))
   // 置顶模型排最前，其余保持原顺序
   const rank = (id: string): number => {
     const i = PINNED_MODELS.indexOf(id)
     return i < 0 ? PINNED_MODELS.length : i
   }
-  return all.sort((a, b) => rank(a.id) - rank(b.id))
+  return live.sort((a, b) => rank(a.id) - rank(b.id))
 }
 
 /** 缩略图缓存目录（userData/pet-thumbs/<id>.png） */
@@ -288,7 +307,7 @@ export async function deletePetModel(id: string): Promise<boolean> {
 }
 
 /** 解析 dd-petmodel://models/<id>/<path> 到真实文件路径，防目录穿越 */
-function resolveModelFile(url: URL): string | null {
+async function resolveModelFile(url: URL): Promise<string | null> {
   if (url.host === 'thumbs') {
     // 缩略图：dd-petmodel://thumbs/<id>.png → userData/pet-thumbs
     const name = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
@@ -310,7 +329,8 @@ function resolveModelFile(url: URL): string | null {
     if (!file.startsWith(dir) || !existsSync(file)) continue
     return file
   }
-  return null
+  // 装在新式插件目录（plugins/<id>）的桌宠模型：旧协议回落查找
+  return resolvePluginFile(id, rel)
 }
 
 /**
@@ -335,7 +355,7 @@ export function handlePetModelProtocol(): void {
   protocol.handle('dd-petmodel', async (request) => {
     try {
       const url = new URL(request.url)
-      const file = resolveModelFile(url)
+      const file = await resolveModelFile(url)
       if (!file) return new Response('not found', { status: 404 })
       const st = await stat(file)
       if (!st.isFile()) return new Response('not found', { status: 404 })

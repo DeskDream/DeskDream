@@ -1,0 +1,732 @@
+/**
+ * 统一插件装载器（P0）。
+ *
+ * 职责：扫目录 → 归一化清单 → 登记启停状态 → 提供文件解析与统一协议。
+ *
+ * 三类来源合并成一张表，同一 id 先到先得（用户覆盖内置）：
+ *   1. userData/plugins/<id>/        新式插件包（manifest.json）
+ *   2. userData/wallpapers/ 等旧目录  用户已导入的壁纸包 / 桌宠模型
+ *   3. resources/plugins/<id>/       随应用内置的新式包
+ *   4. resources/wallpapers/ 等      随应用内置的旧包
+ *
+ * 旧包不要求改文件：壁纸靠 wallpaper.json、桌宠靠扩展名探测，装载时合成 manifest。
+ * 这样「启用/禁用、统一协议、插件管理页」对内置内容同样成立，而壁纸/桌宠原有
+ * 的选包 UI 与协议完全不受影响（它们继续用自己的协议与列表，只是解析文件时
+ * 也会走到这里，从而认得新装在 plugins/ 下的包）。
+ */
+import { app, protocol, BrowserWindow, dialog, ipcMain } from 'electron'
+import { existsSync } from 'fs'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat } from 'fs/promises'
+import { tmpdir } from 'os'
+import { basename, extname, join, sep } from 'path'
+import { IPC } from '../shared/ipc'
+import { extractArchive } from './archive'
+import { t } from './i18n'
+import {
+  PLUGIN_KIND_ORDER,
+  normalizeManifest,
+  safeRelPath,
+  PLUGIN_ID_RE,
+  type PluginKind,
+  type PluginManifest,
+  type PluginMedia,
+  type PluginPermission
+} from '../shared/plugins'
+import { loadJson, saveJson } from './json-store'
+
+export interface PluginPetInfo {
+  kind: 'live2d' | 'image' | 'mmd'
+  entry: string
+  motions: string[]
+}
+
+export interface PluginEntry {
+  manifest: PluginManifest
+  /** 包目录绝对路径 */
+  dir: string
+  builtin: boolean
+  legacy: boolean
+  /** 壁纸包的媒介类型（kind=wallpaper 时有值） */
+  media?: PluginMedia
+  /** 桌宠模型信息（kind=pet 时有值） */
+  pet?: PluginPetInfo
+}
+
+export interface PluginListItem extends PluginEntry {
+  enabled: boolean
+}
+
+// ===== 目录 =====
+
+interface RootSpec {
+  path: string
+  builtin: boolean
+  legacy: boolean
+}
+
+function roots(): RootSpec[] {
+  const user = app.getPath('userData')
+  const appRoot = app.getAppPath()
+  return [
+    { path: join(user, 'plugins'), builtin: false, legacy: false },
+    { path: join(user, 'wallpapers'), builtin: false, legacy: true },
+    { path: join(user, 'pet-models'), builtin: false, legacy: true },
+    { path: join(appRoot, 'resources', 'plugins'), builtin: true, legacy: false },
+    { path: join(appRoot, 'resources', 'wallpapers'), builtin: true, legacy: true },
+    { path: join(appRoot, 'resources', 'pet-models'), builtin: true, legacy: true }
+  ]
+}
+
+// ===== 启停状态 =====
+
+/** 只存「被禁用」的 id：新装的包默认可用，不必写一条记录 */
+interface PluginState {
+  disabled: string[]
+}
+
+const state: PluginState = { disabled: [] }
+let stateLoaded = false
+
+function statePath(): string {
+  return join(app.getPath('userData'), 'plugins-state.json')
+}
+
+async function loadState(): Promise<void> {
+  if (stateLoaded) return
+  stateLoaded = true
+  const r = await loadJson<PluginState>(statePath())
+  if (r.value && Array.isArray(r.value.disabled)) {
+    state.disabled = r.value.disabled.filter((x): x is string => typeof x === 'string')
+  }
+}
+
+async function saveState(): Promise<void> {
+  try {
+    await saveJson(statePath(), state)
+  } catch {
+    /* 写入失败不影响运行 */
+  }
+}
+
+export function isEnabled(id: string): boolean {
+  return !state.disabled.includes(id)
+}
+
+export async function setEnabled(id: string, on: boolean): Promise<boolean> {
+  await loadState()
+  if (!PLUGIN_ID_RE.test(id)) return false
+  const has = state.disabled.includes(id)
+  if (on && has) state.disabled = state.disabled.filter((x) => x !== id)
+  else if (!on && !has) state.disabled = [...state.disabled, id]
+  else return true
+  await saveState()
+  return true
+}
+
+// ===== 扫描 =====
+
+/** 旧壁纸清单 → manifest */
+function wallManifestFromLegacy(id: string, raw: unknown): PluginManifest | null {
+  if (!raw || typeof raw !== 'object') return null
+  const m = raw as Record<string, unknown>
+  const kind = m.kind
+  const media: PluginMedia | null =
+    kind === 'static' || kind === 'video' || kind === 'web' ? kind : null
+  if (!media) return null
+  const entry = safeRelPath(m.entry) ?? (media === 'web' ? 'index.html' : null)
+  if (!entry) return null
+  const preview = safeRelPath(m.preview)
+  return normalizeManifest(
+    {
+      id,
+      name: typeof m.name === 'string' ? m.name : id,
+      version: '1.0.0',
+      kind: 'wallpaper',
+      apiVersion: 1,
+      entry,
+      desc: m.desc,
+      ...(preview ? { preview } : {}),
+      media
+    },
+    id
+  )
+}
+
+/** 逐层查找 .vmd（MMD 动作常分散在子目录） */
+async function collectVmd(dir: string, depth = 2): Promise<string[]> {
+  const out: string[] = []
+  let items: import('fs').Dirent[] = []
+  try {
+    items = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return out
+  }
+  for (const it of items) {
+    const p = join(dir, it.name)
+    if (it.isFile() && it.name.toLowerCase().endsWith('.vmd')) out.push(p.slice(dir.length + 1))
+    else if (it.isDirectory() && depth > 0) out.push(...(await collectVmd(p, depth - 1)))
+  }
+  return out
+}
+
+/**
+ * 无清单目录的类型探测（桌宠沿用旧约定：Live2D 有 .model3.json、MMD 有 .pmx/.pmd、
+ * 图片桌宠有 pet.json）。只读一层目录，与旧扫描保持一致。
+ */
+async function detectPet(
+  dir: string
+): Promise<{ pet: PluginPetInfo; name: string } | null> {
+  let files: string[] = []
+  try {
+    files = await readdir(dir)
+  } catch {
+    return null
+  }
+  const lower = files.map((f) => f.toLowerCase())
+  const l2d = files[lower.findIndex((f) => f.endsWith('.model3.json'))]
+  if (l2d) {
+    return { pet: { kind: 'live2d', entry: l2d, motions: [] }, name: l2d.replace(/\.model3\.json$/i, '') }
+  }
+  const mmdIdx = lower.findIndex((f) => f.endsWith('.pmx') || f.endsWith('.pmd'))
+  if (mmdIdx >= 0) {
+    return {
+      pet: { kind: 'mmd', entry: files[mmdIdx], motions: await collectVmd(dir) },
+      name: dir.split(/[\\/]/).pop() ?? ''
+    }
+  }
+  const petJsonIdx = lower.indexOf('pet.json')
+  if (petJsonIdx >= 0) {
+    let name = dir.split(/[\\/]/).pop() ?? ''
+    try {
+      const m = JSON.parse(await readFile(join(dir, files[petJsonIdx]), 'utf-8')) as {
+        name?: string
+      }
+      if (typeof m.name === 'string' && m.name.trim()) name = m.name.trim()
+    } catch {
+      /* 清单坏了按目录名展示 */
+    }
+    return { pet: { kind: 'image', entry: files[petJsonIdx], motions: [] }, name }
+  }
+  return null
+}
+
+function cleanName(dir: string): string {
+  return dir.replace(/[-_]+/g, ' ').trim() || dir
+}
+
+/** 扫描一个根目录，识别新式清单包与旧协议包 */
+async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
+  if (!existsSync(spec.path)) return []
+  let dirs: string[] = []
+  try {
+    const items = await readdir(spec.path, { withFileTypes: true })
+    dirs = items.filter((i) => i.isDirectory()).map((i) => i.name)
+  } catch {
+    return []
+  }
+  const out: PluginEntry[] = []
+  for (const id of dirs) {
+    if (!PLUGIN_ID_RE.test(id)) continue
+    const dir = join(spec.path, id)
+    try {
+      // 1) 新式清单
+      const manifestPath = join(dir, 'manifest.json')
+      if (existsSync(manifestPath)) {
+        const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
+        const manifest = normalizeManifest(raw, id)
+        if (!manifest) continue
+        const entry = manifest.entry
+        if (entry && !existsSync(join(dir, entry))) continue
+        out.push({
+          manifest: manifest.kind === 'wallpaper' ? { ...manifest, media: manifest.media ?? 'static' } : manifest,
+          dir,
+          builtin: spec.builtin,
+          legacy: false,
+          ...(manifest.kind === 'wallpaper' ? { media: manifest.media ?? 'static' } : {})
+        })
+        continue
+      }
+      // 2) 旧壁纸清单
+      const wallPath = join(dir, 'wallpaper.json')
+      if (existsSync(wallPath)) {
+        const raw = JSON.parse(await readFile(wallPath, 'utf-8')) as unknown
+        const manifest = wallManifestFromLegacy(id, raw)
+        if (!manifest?.entry || !existsSync(join(dir, manifest.entry))) continue
+        out.push({
+          manifest: { ...manifest, legacy: true },
+          dir,
+          builtin: spec.builtin,
+          legacy: true,
+          media: manifest.media ?? 'static'
+        })
+        continue
+      }
+      // 3) 旧桌宠目录
+      if (spec.legacy) {
+        const pet = await detectPet(dir)
+        if (!pet) continue
+        const manifest = normalizeManifest(
+          {
+            id,
+            name: cleanName(pet.name || id),
+            version: '1.0.0',
+            kind: 'pet',
+            apiVersion: 1,
+            entry: pet.pet.entry
+          },
+          id
+        )
+        if (!manifest || !existsSync(join(dir, pet.pet.entry))) continue
+        out.push({
+          manifest: { ...manifest, legacy: true },
+          dir,
+          builtin: spec.builtin,
+          legacy: true,
+          pet: pet.pet
+        })
+      }
+    } catch {
+      // 清单损坏或不可读：跳过该目录，不影响其余包
+    }
+  }
+  return out
+}
+
+let cache: PluginEntry[] | null = null
+
+/** 全量扫描（同一 id 先到先得，用户目录优先于内置） */
+export async function scanPlugins(): Promise<PluginEntry[]> {
+  await loadState()
+  if (cache) return cache
+  const specs = roots()
+  const lists = await Promise.all(specs.map((s) => scanRoot(s)))
+  const seen = new Set<string>()
+  const out: PluginEntry[] = []
+  for (const list of lists) {
+    for (const p of list) {
+      if (seen.has(p.manifest.id)) continue
+      seen.add(p.manifest.id)
+      out.push(p)
+    }
+  }
+  cache = out
+  return out
+}
+
+/** 清缓存：安装 / 卸载 / 导入后必须调用，否则列表不刷新 */
+export function invalidatePluginCache(): void {
+  cache = null
+}
+
+export async function listPlugins(kind?: PluginKind): Promise<PluginListItem[]> {
+  const all = await scanPlugins()
+  return all
+    .filter((p) => !kind || p.manifest.kind === kind)
+    .map((p) => ({ ...p, enabled: isEnabled(p.manifest.id) }))
+}
+
+/** 按 id 取插件包（含禁用状态，调用方自行判断） */
+export async function getPlugin(id: string): Promise<PluginEntry | null> {
+  if (!PLUGIN_ID_RE.test(id)) return null
+  const all = await scanPlugins()
+  return all.find((p) => p.manifest.id === id) ?? null
+}
+
+// ===== 文件解析 =====
+
+/**
+ * 把插件包内的相对路径解析成绝对路径，防目录穿越。
+ * 只在 id 对应的包目录内查找，缺少文件返回 null。
+ */
+export async function resolvePluginFile(id: string, rel: string): Promise<string | null> {
+  const safe = safeRelPath(rel)
+  if (!safe) return null
+  const p = await getPlugin(id)
+  if (!p) return null
+  const file = join(p.dir, safe)
+  if (!file.startsWith(p.dir + sep)) return null
+  if (!existsSync(file)) return null
+  return file
+}
+
+/** 插件包是否存在（不判断启用状态） */
+export async function hasPlugin(id: string): Promise<boolean> {
+  return (await getPlugin(id)) !== null
+}
+
+// ===== 统一协议 dd-plugin://<id>/<file> =====
+
+const MIME: Record<string, string> = {
+  '.json': 'application/json',
+  '.model3': 'application/json',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.ico': 'image/x-icon',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.moc3': 'application/octet-stream',
+  '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2'
+}
+
+export function mimeOf(file: string): string {
+  const dot = file.lastIndexOf('.')
+  if (dot < 0) return 'application/octet-stream'
+  return MIME[file.slice(dot).toLowerCase()] ?? 'application/octet-stream'
+}
+
+/** 协议权限：与壁纸/模型协议同款（standard + secure + fetch + stream + bypassCSP） */
+export const pluginScheme = {
+  scheme: 'dd-plugin',
+  privileges: {
+    standard: true,
+    secure: true,
+    supportFetchAPI: true,
+    corsEnabled: true,
+    stream: true,
+    bypassCSP: true
+  }
+}
+
+export function pluginUrl(id: string, rel: string): string {
+  return `dd-plugin://${encodeURIComponent(id)}/${rel
+    .split(/[\\/]/)
+    .map((p) => encodeURIComponent(p))
+    .join('/')}`
+}
+
+export function handlePluginProtocol(): void {
+  protocol.handle('dd-plugin', async (request) => {
+    try {
+      const url = new URL(request.url)
+      // 允许 dd-plugin://<id>/<rel> 与 dd-plugin:///<id>/<rel> 两种写法
+      const raw = decodeURIComponent(`${url.host}${url.pathname}`).replace(/^\/+/, '')
+      const cut = raw.indexOf('/')
+      const id = cut < 0 ? raw : raw.slice(0, cut)
+      const rel = cut < 0 ? '' : raw.slice(cut + 1)
+      if (!id || !rel) return new Response('not found', { status: 404 })
+      const file = await resolvePluginFile(id, rel)
+      if (!file) return new Response('not found', { status: 404 })
+      const st = await stat(file)
+      if (!st.isFile()) return new Response('not found', { status: 404 })
+
+      const type = mimeOf(file)
+      // 媒体（壁纸视频、模型配音）需要 Range：不返回 206 时 Chromium 会判定源不支持
+      const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') ?? '')
+      if (range) {
+        const buf = await readFile(file)
+        const total = buf.length
+        const start = range[1] ? Number(range[1]) : 0
+        const end = range[2] ? Math.min(Number(range[2]), total - 1) : total - 1
+        if (start >= total || start > end) {
+          return new Response(null, {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${total}` }
+          })
+        }
+        const chunk = buf.subarray(start, end + 1)
+        return new Response(new Uint8Array(chunk), {
+          status: 206,
+          headers: {
+            'Content-Type': type,
+            'Content-Length': String(chunk.length),
+            'Content-Range': `bytes ${start}-${end}/${total}`,
+            'Accept-Ranges': 'bytes',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-cache'
+          }
+        })
+      }
+      const buf = await readFile(file)
+      return new Response(new Uint8Array(buf), {
+        status: 200,
+        headers: {
+          'Content-Type': type,
+          'Content-Length': String(buf.length),
+          'Accept-Ranges': 'bytes',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-cache'
+        }
+      })
+    } catch (err) {
+      return new Response(`error: ${String(err)}`, { status: 500 })
+    }
+  })
+}
+
+/** 权限声明 → 展示用（安装确认弹窗 / 插件详情） */
+export function describePermissions(perms: PluginPermission[] | undefined): string[] {
+  return perms ?? []
+}
+
+// ===== 安装 / 卸载（P1：只处理资源型插件） =====
+
+/** 单个插件包解压后的体积与文件数上限：拦住误拖的巨型素材包与解压炸弹 */
+const MAX_PACKAGE_BYTES = 200 * 1024 * 1024
+const MAX_PACKAGE_FILES = 5000
+
+export interface PluginImportResult {
+  ok: boolean
+  canceled?: boolean
+  /** 成功安装的 id（失败为空） */
+  id?: string
+  /** 失败原因（已本地化） */
+  error?: string
+}
+
+async function measureDir(dir: string): Promise<{ bytes: number; files: number }> {
+  let bytes = 0
+  let files = 0
+  const walk = async (d: string): Promise<void> => {
+    let items: import('fs').Dirent[] = []
+    try {
+      items = await readdir(d, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const it of items) {
+      const p = join(d, it.name)
+      if (it.isDirectory()) await walk(p)
+      else {
+        files++
+        try {
+          bytes += (await stat(p)).size
+        } catch {
+          /* 统计失败按 0 计 */
+        }
+      }
+    }
+  }
+  await walk(dir)
+  return { bytes, files }
+}
+
+/** 在解压目录里找包根：含 manifest.json / wallpaper.json / 桌宠模型入口的那一层 */
+async function findPackRoot(dir: string, depth = 3): Promise<string | null> {
+  let items: import('fs').Dirent[] = []
+  try {
+    items = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return null
+  }
+  const names = items.filter((i) => i.isFile()).map((i) => i.name.toLowerCase())
+  if (
+    names.includes('manifest.json') ||
+    names.includes('wallpaper.json') ||
+    names.includes('pet.json') ||
+    names.some((n) => n.endsWith('.model3.json') || n.endsWith('.pmx') || n.endsWith('.pmd'))
+  ) {
+    return dir
+  }
+  if (depth <= 0) return null
+  for (const it of items) {
+    if (!it.isDirectory()) continue
+    const found = await findPackRoot(join(dir, it.name), depth - 1)
+    if (found) return found
+  }
+  return null
+}
+
+/** 从展示名派生 id：小写字母数字与连字符，非 ASCII 一律回落到时间戳 */
+function slugId(name: string): string {
+  const s = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+  return s && /^[a-z0-9]/.test(s) ? s : `plugin-${Date.now().toString(36)}`
+}
+
+/** 在包根上识别类型：新式清单优先，其次旧壁纸清单，最后按桌宠目录探测 */
+async function readPackManifest(
+  root: string,
+  fallbackId: string
+): Promise<{ manifest: PluginManifest; legacy: boolean } | null> {
+  const manifestPath = join(root, 'manifest.json')
+  if (existsSync(manifestPath)) {
+    try {
+      const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
+      const manifest = normalizeManifest(raw, fallbackId)
+      if (!manifest) return null
+      // P1 只接资源型：代码型要等沙箱（P3），装进来也跑不了，宁可提前拒绝
+      if (manifest.kind !== 'wallpaper' && manifest.kind !== 'pet') return null
+      const entry = manifest.entry
+      if (entry && !existsSync(join(root, entry))) return null
+      return { manifest, legacy: false }
+    } catch {
+      return null
+    }
+  }
+  const wallPath = join(root, 'wallpaper.json')
+  if (existsSync(wallPath)) {
+    try {
+      const raw = JSON.parse(await readFile(wallPath, 'utf-8')) as unknown
+      const manifest = wallManifestFromLegacy(fallbackId, raw)
+      if (!manifest?.entry || !existsSync(join(root, manifest.entry))) return null
+      return { manifest: { ...manifest, legacy: true }, legacy: true }
+    } catch {
+      return null
+    }
+  }
+  const pet = await detectPet(root)
+  if (pet) {
+    const manifest = normalizeManifest(
+      {
+        id: fallbackId,
+        name: cleanName(pet.name || fallbackId),
+        version: '1.0.0',
+        kind: 'pet',
+        apiVersion: 1,
+        entry: pet.pet.entry
+      },
+      fallbackId
+    )
+    if (manifest) return { manifest: { ...manifest, legacy: true }, legacy: true }
+  }
+  return null
+}
+
+/**
+ * 导入插件包：选 zip / rar → 解压到临时目录 → 找包根 → 校验 → 落到 userData/plugins/<id>。
+ * 旧格式（壁纸包 / 桌宠模型目录）自动合成清单，用户不用懂 manifest。
+ */
+export async function importPluginArchive(): Promise<PluginImportResult> {
+  const win = BrowserWindow.getFocusedWindow()
+  const opts: Electron.OpenDialogOptions = {
+    title: t('dlg.importPluginTitle'),
+    properties: ['openFile', 'dontAddToRecent'],
+    filters: [{ name: t('dlg.filterPlugin'), extensions: ['zip', 'rar'] }]
+  }
+  const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  if (dlg.canceled || dlg.filePaths.length === 0) return { ok: false, canceled: true }
+  const file = dlg.filePaths[0]
+
+  const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-plugin-'))
+  try {
+    await extractArchive(file, tmp)
+    const root = await findPackRoot(tmp)
+    if (!root) return { ok: false, error: t('err.pluginNoManifest') }
+
+    const { bytes, files } = await measureDir(root)
+    if (bytes > MAX_PACKAGE_BYTES) return { ok: false, error: t('err.pluginTooBig') }
+    if (files > MAX_PACKAGE_FILES) return { ok: false, error: t('err.pluginTooManyFiles') }
+
+    const base = root === tmp ? basename(file, extname(file)) : basename(root)
+    const detected = await readPackManifest(root, slugId(base))
+    if (!detected) return { ok: false, error: t('err.pluginBadManifest') }
+
+    // 目标 id 已存在（同一插件重装）：覆盖安装，保留启用状态与配置
+    const id = detected.manifest.id
+    await loadState()
+    const dest = join(app.getPath('userData'), 'plugins', id)
+    await rm(dest, { recursive: true, force: true })
+    await mkdir(join(app.getPath('userData'), 'plugins'), { recursive: true })
+    await cp(root, dest, { recursive: true })
+
+    // 旧目录里的同名包会抢占优先级，重装时一并让位（内置包不可删，跳过）
+    invalidatePluginCache()
+    cache = null
+    broadcastChanged()
+    return { ok: true, id }
+  } catch (err) {
+    return { ok: false, error: String(err).slice(0, 200) }
+  } finally {
+    await rm(tmp, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/** 卸载用户安装的插件（内置包拒绝卸载，返回 false） */
+export async function removePlugin(id: string): Promise<boolean> {
+  if (!PLUGIN_ID_RE.test(id)) return false
+  const p = await getPlugin(id)
+  if (!p || p.builtin) return false
+  try {
+    await rm(p.dir, { recursive: true, force: true })
+  } catch {
+    return false
+  }
+  await loadState()
+  if (state.disabled.includes(id)) {
+    state.disabled = state.disabled.filter((x) => x !== id)
+    await saveState()
+  }
+  invalidatePluginCache()
+  broadcastChanged()
+  return true
+}
+
+function broadcastChanged(): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(IPC.pluginChanged)
+  }
+}
+
+// ===== IPC =====
+
+/** 渲染端可见的字段：不暴露绝对路径，避免把用户目录结构带到界面 */
+export interface PluginPublicInfo {
+  id: string
+  name: string
+  version: string
+  kind: PluginKind
+  desc?: string
+  media?: PluginMedia
+  builtin: boolean
+  legacy: boolean
+  enabled: boolean
+  permissions?: PluginPermission[]
+  preview: string | null
+}
+
+export async function publicPluginList(): Promise<PluginPublicInfo[]> {
+  const all = await scanPlugins()
+  return all
+    .map((p) => ({
+      id: p.manifest.id,
+      name: p.manifest.name,
+      version: p.manifest.version,
+      kind: p.manifest.kind,
+      ...(p.manifest.desc ? { desc: p.manifest.desc } : {}),
+      ...(p.media ? { media: p.media } : {}),
+      builtin: p.builtin,
+      legacy: p.legacy,
+      enabled: isEnabled(p.manifest.id),
+      ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
+      preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null
+    }))
+    .sort((a, b) => {
+      const ka = PLUGIN_KIND_ORDER.indexOf(a.kind)
+      const kb = PLUGIN_KIND_ORDER.indexOf(b.kind)
+      if (ka !== kb) return ka - kb
+      if (a.builtin !== b.builtin) return a.builtin ? 1 : -1
+      return a.name.localeCompare(b.name)
+    })
+}
+
+export function initPluginIpc(): void {
+  ipcMain.handle(IPC.pluginList, () => publicPluginList())
+  ipcMain.handle(IPC.pluginImport, () => importPluginArchive())
+  ipcMain.handle(IPC.pluginRemove, (_e, id: unknown) =>
+    typeof id === 'string' ? removePlugin(id) : false
+  )
+  ipcMain.handle(IPC.pluginSetEnabled, (_e, id: unknown, on: unknown) =>
+    typeof id === 'string' && typeof on === 'boolean' ? setEnabled(id, on) : false
+  )
+}
+

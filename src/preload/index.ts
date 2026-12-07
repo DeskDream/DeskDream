@@ -307,6 +307,36 @@ const api = {
   }> => ipcRenderer.invoke(IPC.wallpaperImport),
   /** 删除用户导入的壁纸包（内置包不可删） */
   wallpaperDelete: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.wallpaperDelete, id),
+  /** 插件包列表：内置 + 用户安装，旧的壁纸包/桌宠模型也在内（legacy=true） */
+  plugins: (): Promise<
+    {
+      id: string
+      name: string
+      version: string
+      kind: 'wallpaper' | 'pet' | 'widget' | 'fence-skin' | 'dock-icons' | 'island-panel'
+      desc?: string
+      media?: 'static' | 'video' | 'web'
+      builtin: boolean
+      legacy: boolean
+      enabled: boolean
+      permissions?: string[]
+      preview: string | null
+    }[]
+  > => ipcRenderer.invoke(IPC.pluginList),
+  /** 导入插件包（zip / rar，旧格式自动合成清单） */
+  pluginImport: (): Promise<{ ok: boolean; canceled?: boolean; id?: string; error?: string }> =>
+    ipcRenderer.invoke(IPC.pluginImport),
+  /** 卸载用户安装的插件（内置包拒绝） */
+  pluginRemove: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.pluginRemove, id),
+  /** 启用 / 停用插件（停用后不出现在选包列表） */
+  pluginSetEnabled: (id: string, on: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.pluginSetEnabled, id, on),
+  /** 插件增删或启停后的广播 */
+  onPluginsChanged: (cb: () => void): (() => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.pluginChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginChanged, listener)
+  },
   /** 壁纸变化推送（商店/控制面板刷新选中态） */
   onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, state: { id: string | null; paused: boolean }): void =>

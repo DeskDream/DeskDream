@@ -37,6 +37,7 @@ import {
   type PetModelInfo
 } from './pet-models'
 import { importPetArchive, importPetMotions } from './pet-archive'
+import { pluginScheme, handlePluginProtocol, initPluginIpc } from './plugins'
 import {
   wallpaperScheme,
   handleWallpaperProtocol,
@@ -66,9 +67,9 @@ import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
 import { foregroundApp } from './running'
 import type { PetMode } from '../shared/types'
 
-// 自定义协议（桌宠模型 + 壁纸包）必须在 app ready 前注册，
+// 自定义协议（桌宠模型 + 壁纸包 + 插件包）必须在 app ready 前注册，
 // 且 registerSchemesAsPrivileged 多次调用只有最后一次生效，必须合并为一次
-protocol.registerSchemesAsPrivileged([petModelScheme, wallpaperScheme])
+protocol.registerSchemesAsPrivileged([petModelScheme, wallpaperScheme, pluginScheme])
 
 // 系统右键「添加到分区」需要单实例锁：第二个实例退出并把 --dd-add 参数转交首实例。
 // 注意：app.quit() 在 ready 前调用时 whenReady 仍会触发，必须用标志挡住初始化
@@ -888,6 +889,7 @@ app.whenReady().then(async () => {
   console.log('[load] packaged=', app.isPackaged, 'rendererUrl=', process.env['ELECTRON_RENDERER_URL'] ?? '(none)')
   handlePetModelProtocol()
   handleWallpaperProtocol()
+  handlePluginProtocol()
   // 音频频谱小部件：自动批准系统音频回环捕获（Windows loopback），无需用户每次弹窗选择
   try {
     const { desktopCapturer, session, webContents } = await import('electron')
@@ -943,6 +945,7 @@ app.whenReady().then(async () => {
   // 初始化动态壁纸（恢复上次选择 + 挂桌面层看门狗）
   initWallpapers().catch((err) => console.error('[wallpaper] init failed:', err))
   initWallpaperIpc()
+  initPluginIpc()
   initWeatherIpc()
   initSearchIpc()
   // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）

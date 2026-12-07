@@ -1,0 +1,177 @@
+/**
+ * 插件清单（主进程与渲染端共用）。
+ *
+ * 一个插件 = 一个目录 + manifest.json。两份目录按优先级合并：
+ *   userData/plugins/<id>/   用户安装（可卸载、可覆盖内置）
+ *   resources/plugins/<id>/  随应用内置
+ *
+ * 早期壁纸包（wallpaper.json）与桌宠模型（无清单，靠扩展名识别）继续被识别，
+ * 由 main/plugins.ts 归一化成同一份 PluginManifest —— 老包不用改一个字节，
+ * 新能力（启用/禁用、导入、统一协议）对它们同样生效。
+ */
+import type { MsgKey } from './locales'
+
+/** 清单结构版本。插件声明 apiVersion，宿主只接受 <= 本值的清单 */
+export const PLUGIN_API_VERSION = 1
+
+export type PluginKind =
+  | 'wallpaper'
+  | 'pet'
+  | 'widget'
+  | 'fence-skin'
+  | 'dock-icons'
+  | 'island-panel'
+
+export const PLUGIN_KINDS: PluginKind[] = [
+  'wallpaper',
+  'pet',
+  'widget',
+  'fence-skin',
+  'dock-icons',
+  'island-panel'
+]
+
+/** 目前只有资源型（L1）落地，其余留给 P2/P3；清单先支持声明，装载时按 kind 分派 */
+export type PluginPermission = 'storage' | 'notify' | 'theme' | 'clipboard' | 'net' | 'exec'
+
+export const PLUGIN_PERMISSIONS: PluginPermission[] = [
+  'storage',
+  'notify',
+  'theme',
+  'clipboard',
+  'net',
+  'exec'
+]
+
+/** 壁纸包的三种媒介类型，与旧 wallpaper.json 的 kind 字段一一对应 */
+export type PluginMedia = 'static' | 'video' | 'web'
+
+export interface PluginManifest {
+  /** 目录名，同时是协议 URL 与状态里的标识 */
+  id: string
+  name: string
+  version: string
+  kind: PluginKind
+  apiVersion: number
+  /** 入口文件（相对路径）：壁纸为媒体/网页，桌宠为模型清单，代码型插件为 HTML */
+  entry?: string
+  desc?: string
+  /** 列表缩略图（相对路径） */
+  preview?: string
+  /** 仅壁纸：媒介类型 */
+  media?: PluginMedia
+  /** 仅部件：支持的布局 */
+  slots?: string[]
+  permissions?: PluginPermission[]
+  /** 来源：旧目录识别出来的包（wallpapers/ pet-models/），迁移期标记 */
+  legacy?: boolean
+}
+
+/** 合法的插件 id：小写字母数字开头，允许连字符，最长 64（同时是目录名，不允许路径分隔符） */
+export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+const MAX_NAME = 60
+const MAX_DESC = 200
+const MAX_VERSION = 24
+const MAX_ENTRY = 200
+
+/**
+ * 相对路径安全校验：插件包内的路径只允许「目录/文件」形态。
+ * 拒绝绝对路径、盘符、`..`、空段与超长，返回规范化后的相对路径（统一用 `/`）。
+ */
+export function safeRelPath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const v = raw.trim().replace(/\\/g, '/')
+  if (!v || v.length > MAX_ENTRY) return null
+  if (v.startsWith('/') || /^[a-zA-Z]:/.test(v)) return null
+  const parts = v.split('/')
+  for (const p of parts) {
+    if (!p || p === '.' || p === '..') return null
+    if (p.includes('\0')) return null
+  }
+  return parts.join('/')
+}
+
+function clip(v: unknown, max: number): string {
+  if (typeof v !== 'string') return ''
+  return v.trim().slice(0, max)
+}
+
+function isKind(v: unknown): v is PluginKind {
+  return typeof v === 'string' && (PLUGIN_KINDS as string[]).includes(v)
+}
+
+function isMedia(v: unknown): v is PluginMedia {
+  return v === 'static' || v === 'video' || v === 'web'
+}
+
+function normalizePermissions(raw: unknown): PluginPermission[] {
+  if (!Array.isArray(raw)) return []
+  const out: PluginPermission[] = []
+  for (const p of raw) {
+    if (typeof p === 'string' && (PLUGIN_PERMISSIONS as string[]).includes(p)) {
+      out.push(p as PluginPermission)
+    }
+  }
+  return [...new Set(out)]
+}
+
+/**
+ * 把磁盘上的清单归一化。任何 kill 级问题（id 非法、kind 未知、apiVersion 过高）返回 null，
+ * 其余字段做裁剪与兜底 —— 清单只要「能用」就尽量装进来，坏字段不该让整个包消失。
+ */
+export function normalizeManifest(raw: unknown, fallbackId: string): PluginManifest | null {
+  if (!raw || typeof raw !== 'object') return null
+  const m = raw as Record<string, unknown>
+  // 显式声明了 id 就必须合法：悄悄回落到目录名会让插件身份漂移，
+  // 后续更新/卸载按 id 找不到自己。没声明才用目录名兜底。
+  const declared = typeof m.id === 'string' ? m.id.trim() : ''
+  if (declared && !PLUGIN_ID_RE.test(declared)) return null
+  const id = declared || fallbackId
+  if (!PLUGIN_ID_RE.test(id)) return null
+  if (!isKind(m.kind)) return null
+  const apiVersion = typeof m.apiVersion === 'number' ? m.apiVersion : PLUGIN_API_VERSION
+  if (!Number.isFinite(apiVersion) || apiVersion > PLUGIN_API_VERSION) return null
+
+  const entry = safeRelPath(m.entry) ?? undefined
+  const preview = safeRelPath(m.preview) ?? undefined
+  const slots = Array.isArray(m.slots)
+    ? m.slots.filter((s): s is string => typeof s === 'string' && s.length <= 8).slice(0, 6)
+    : undefined
+
+  return {
+    id,
+    name: clip(m.name, MAX_NAME) || id,
+    version: clip(m.version, MAX_VERSION) || '1.0.0',
+    kind: m.kind,
+    apiVersion,
+    ...(entry ? { entry } : {}),
+    ...(clip(m.desc, MAX_DESC) ? { desc: clip(m.desc, MAX_DESC) } : {}),
+    ...(preview ? { preview } : {}),
+    ...(isMedia(m.media) ? { media: m.media } : {}),
+    ...(slots && slots.length ? { slots } : {}),
+    ...(normalizePermissions(m.permissions).length
+      ? { permissions: normalizePermissions(m.permissions) }
+      : {})
+  }
+}
+
+/** 插件类型 → 词条（商店分组标题用） */
+export const PLUGIN_KIND_LABEL: Record<PluginKind, MsgKey> = {
+  wallpaper: 'deskTab.wallpaper',
+  pet: 'nav.pet',
+  widget: 'deskTab.widgets',
+  'fence-skin': 'nav.desktop',
+  'dock-icons': 'deskTab.dock',
+  'island-panel': 'nav.island'
+}
+
+/** 类型分组展示顺序：与设置页导航一致，壁纸/桌宠在最前（内容型） */
+export const PLUGIN_KIND_ORDER: PluginKind[] = [
+  'wallpaper',
+  'pet',
+  'widget',
+  'fence-skin',
+  'dock-icons',
+  'island-panel'
+]

@@ -157,6 +157,12 @@ export const IPC = {
   startupSetMode: 'startup:set-mode',
   // store
   storeOpen: 'store:open',
+  // plugin（插件包：列表 / 导入 / 卸载 / 启停）
+  pluginImport: 'plugin:import',
+  pluginList: 'plugin:list',
+  pluginChanged: 'plugin:changed',
+  pluginRemove: 'plugin:remove',
+  pluginSetEnabled: 'plugin:set-enabled',
   // sys
   sysStats: 'sys:stats',
   // uiwin
