@@ -194,6 +194,10 @@ function Live2dStage(props: {
           width: holder.clientWidth,
           height: holder.clientHeight
         })
+        // Live2D 的动作数据本身就是 30fps，物理 / 呼吸 / 眨眼也都按帧推进：
+        // ticker 跟着显示器跑 60~144Hz 只是在重复插值，实测空闲时单核占用能到 38%。
+        // 钉在 30 后画面与素材原始节奏一致，不会看出卡顿。
+        stage.ticker.maxFPS = 30
         if (disposed) {
           stage.destroy(true)
           return
