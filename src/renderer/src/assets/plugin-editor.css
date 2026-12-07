@@ -541,3 +541,228 @@ html.plugin-editor-page #root {
   color: rgb(var(--fg) / 0.35);
   font-size: 11px;
 }
+
+/* ===== 皮肤页：token 栏 / 预览 ===== */
+
+.pe-tabs {
+  display: flex;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(var(--glass) / 0.06);
+}
+
+.pe-tabs button {
+  height: 20px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgb(var(--fg) / 0.5);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pe-tabs button.on {
+  background: rgb(var(--accent-rgb) / 0.24);
+  color: var(--accent-bright);
+}
+
+/* 皮肤没有树可点，只留「token 栏 + 预览」两栏 */
+.pe-body-skin {
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+
+.pe-skin-col {
+  overflow: hidden;
+}
+
+.pe-skin-col .pe-fields {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pe-presets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 4px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.pe-presets-label {
+  flex: 0 0 100%;
+  margin-bottom: 1px;
+  color: rgb(var(--fg) / 0.42);
+  font-size: 10.5px;
+  letter-spacing: 0.3px;
+}
+
+.pe-preset {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 4px;
+  border-radius: 7px;
+  border: 1px solid rgb(var(--glass) / 0.12);
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg) / 0.7);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.pe-preset:hover:not(:disabled) {
+  background: rgb(var(--glass) / 0.12);
+  color: rgb(var(--fg));
+}
+
+.pe-preset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 预设自己的样子：圆角与底色直接来自那套 token */
+.pe-preset-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: rgb(var(--glass) / 0.2);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
+/* 滑杆行：标签在上、滑杆在下（数值挤在一行会太窄） */
+.pe-field-slide {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.pe-field-slide > span {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pe-slide-val {
+  font-style: normal;
+  color: rgb(var(--fg) / 0.72);
+  font-variant-numeric: tabular-nums;
+}
+
+.pe-field-slide input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  accent-color: var(--accent-bright);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* ---- 预览台 ---- */
+
+.pe-skin-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+}
+
+/* 假壁纸：模糊与半透明只有在背景有内容时才看得出来 */
+.pe-skin-wall {
+  width: 100%;
+  max-width: 460px;
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  border-radius: 14px;
+  background: radial-gradient(120% 90% at 18% 6%, #2a4a7a 0%, #16243c 38%, #0d1220 78%),
+    radial-gradient(80% 70% at 88% 92%, #6b3f6a 0%, transparent 62%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  overflow: hidden;
+}
+
+.pe-mock {
+  box-sizing: border-box;
+  /* 兜底材质：token 没给的部分要有个像样的底，否则预览是一片空白 */
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  color: #e8edf7;
+}
+
+/* 分区：一块玻璃板里排着图标 */
+.pe-mock-fence {
+  width: 100%;
+  max-width: 320px;
+}
+
+.pe-mock-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+
+.pe-mock-tile {
+  aspect-ratio: 1;
+  border-radius: 10px;
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.08));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+/* Dock：一排圆角图标，尺寸与间距都跟着 token 走 */
+.pe-mock-dock {
+  display: flex;
+  align-items: center;
+  border-radius: 18px;
+}
+
+.pe-mock-icon {
+  flex-shrink: 0;
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.1));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09);
+}
+
+/* 岛：一颗胶囊，左点右两行字 */
+.pe-mock-island {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  min-width: 190px;
+}
+
+.pe-mock-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.pe-mock-island-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.3;
+}
+
+.pe-mock-island-txt b {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.pe-mock-island-txt i {
+  font-style: normal;
+  font-size: 10.5px;
+  opacity: 0.62;
+}

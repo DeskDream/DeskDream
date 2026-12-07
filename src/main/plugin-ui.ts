@@ -28,7 +28,16 @@ import {
   type UiNode,
   type UiSaveResult
 } from '../shared/plugin-ui'
-import { normalizeSkin, slotOfKind, type SkinTokens, type PluginSlot } from '../shared/plugin-slots'
+import {
+  defaultSkin,
+  normalizeSkin,
+  skinSlotOfKind,
+  slotOfKind,
+  type PluginSlot,
+  type SkinDraft,
+  type SkinSaveResult,
+  type SkinTokens
+} from '../shared/plugin-slots'
 import {
   getPlugin,
   invalidatePluginCache,
@@ -45,13 +54,16 @@ function uiRelOf(kind: PluginKind, declared?: string): string | null {
 }
 
 /**
- * 皮肤文件的相对路径。分区/Dock 只有皮肤（默认 skin.json），岛面板两样都有：
- * 先看清单声明的 skin，再看包里有没有 skin.json，都没有就是「没皮肤」——
- * 这时岛沿用宿主材质，而不是报错。
+ * 皮肤文件的相对路径。
+ *   allowMissing=false（渲染用）：只认包里真有的文件 —— 声明了但没落盘的皮肤，
+ *     渲染时按「没皮肤」处理，沿用宿主材质，而不是报错。
+ *   allowMissing=true（编辑用）：清单声明优先，没声明就是默认 skin.json，
+ *     文件不存在也算「有这个路径」，保存时新建。
  */
-function skinRelOf(p: PluginEntry): string | null {
+function skinRelOf(p: PluginEntry, allowMissing = false): string | null {
   const declared = safeRelPath(p.manifest.skin)
-  if (declared) return existsSync(join(p.dir, declared)) ? declared : null
+  if (declared) return allowMissing || existsSync(join(p.dir, declared)) ? declared : null
+  if (allowMissing) return 'skin.json'
   if (existsSync(join(p.dir, 'skin.json'))) return 'skin.json'
   return null
 }
@@ -70,12 +82,14 @@ function absolutize(node: UiNode, id: string): UiNode {
 async function readDeclarative(
   id: string,
   slot: PluginSlot,
-  rel: string | null
+  rel: string | null,
+  /** 渲染要「正在生效」，编辑不该有这条限制：停用了也能先把皮肤修好再启用 */
+  needEnabled = true
 ): Promise<DeclarativeResult<string>> {
   if (!PLUGIN_ID_RE.test(id) || !rel) return { ok: false, reason: 'no-file' }
   const p = await getPlugin(id)
   if (!p) return { ok: false, reason: 'no-plugin' }
-  if (!isEnabled(id)) return { ok: false, reason: 'disabled' }
+  if (needEnabled && !isEnabled(id)) return { ok: false, reason: 'disabled' }
   // 清单里的 kind 必须真的能在该槽位用：否则 A 类型插件塞进 B 槽位也能渲染
   if (slotOfKind(p.manifest.kind) !== slot) return { ok: false, reason: 'invalid' }
   const file = join(p.dir, rel)
@@ -92,13 +106,16 @@ async function readDeclarative(
  * 渲染与编辑两条路共用这一处解析：编辑器拿到的树必须是「渲染时看到的同一棵树」，
  * 否则保存一次就会把插件作者手写、但宿主能接受的内容悄悄改掉。
  */
-async function readUiDoc(id: string): Promise<DeclarativeResult<{ doc: PluginUiDoc; rel: string; builtin: boolean }>> {
+async function readUiDoc(
+  id: string,
+  needEnabled = true
+): Promise<DeclarativeResult<{ doc: PluginUiDoc; rel: string; builtin: boolean }>> {
   const p = await getPlugin(id)
   if (!p) return { ok: false, reason: 'no-plugin' }
   const slot = slotOfKind(p.manifest.kind)
   if (slot !== 'widget' && slot !== 'island') return { ok: false, reason: 'invalid' }
   const rel = uiRelOf(p.manifest.kind, p.manifest.ui)
-  const raw = await readDeclarative(id, slot, rel)
+  const raw = await readDeclarative(id, slot, rel, needEnabled)
   if (!raw.ok) return raw
   let parsed: unknown
   try {
@@ -137,9 +154,29 @@ export async function loadPluginUiDraft(id: string): Promise<DeclarativeResult<U
       value: { id, doc: starterDoc(p.manifest.kind), rel, builtin: p.builtin, exists: false }
     }
   }
-  const r = await readUiDoc(id)
+  const r = await readUiDoc(id, false)
   if (!r.ok) return r
   return { ok: true, value: { id, doc: r.value.doc, rel: r.value.rel, builtin: r.value.builtin, exists: true } }
+}
+
+/**
+ * 改清单里的 name。
+ * 只动 name 一个键，清单里其他字段（权限/布局/入口）原样保留；
+ * 写不进去不算整次保存失败 —— 内容已经落盘了，名字下次再改。
+ */
+async function renamePlugin(p: PluginEntry, name: unknown): Promise<void> {
+  if (typeof name !== 'string') return
+  const clean = name.trim().slice(0, 32)
+  if (!clean) return
+  const mf = join(p.dir, 'manifest.json')
+  const cur = await loadJson<Record<string, unknown>>(mf)
+  if (!cur.value) return
+  try {
+    await backupJson(mf, 'bak')
+    await saveJson(mf, { ...cur.value, name: clean })
+  } catch {
+    /* 名字写不进去不该让整次保存失败：内容已经落盘了 */
+  }
 }
 
 /**
@@ -167,23 +204,8 @@ export async function savePluginUi(id: string, raw: unknown, name?: unknown): Pr
   } catch {
     return { ok: false, reason: 'write' }
   }
-  // 名字一起改：新建的包默认叫「我的部件」，作者总要先起个名。
-  // 只动 name 一个键，清单里其他字段（权限/布局/入口）原样保留。
-  if (typeof name === 'string') {
-    const clean = name.trim().slice(0, 32)
-    if (clean) {
-      const mf = join(p.dir, 'manifest.json')
-      const cur = await loadJson<Record<string, unknown>>(mf)
-      if (cur.value) {
-        try {
-          await backupJson(mf, 'bak')
-          await saveJson(mf, { ...cur.value, name: clean })
-        } catch {
-          /* 名字写不进去不该让整次保存失败：界面已经落盘了 */
-        }
-      }
-    }
-  }
+  // 名字一起改：新建的包默认叫「我的部件」，作者总要先起个名
+  await renamePlugin(p, name)
   // 清单名字改过之后，扫目录得到的缓存已经不准（列表里还显示旧名），一并清掉
   invalidatePluginCache()
   // 其余窗口（部件卡、岛面板）立刻重读，桌面上就能看到改完的样子
@@ -196,10 +218,8 @@ export async function loadPluginSkin(id: string): Promise<DeclarativeResult<Skin
   const p = await getPlugin(id)
   if (!p) return { ok: false, reason: 'no-plugin' }
   if (!isEnabled(id)) return { ok: false, reason: 'disabled' }
-  const slot = slotOfKind(p.manifest.kind)
-  if (slot !== 'fence' && slot !== 'dock' && slot !== 'island') {
-    return { ok: false, reason: 'invalid' }
-  }
+  const slot = skinSlotOfKind(p.manifest.kind)
+  if (!slot) return { ok: false, reason: 'invalid' }
   const raw = await readDeclarative(id, slot, skinRelOf(p))
   if (!raw.ok) return raw
   let parsed: unknown
@@ -211,6 +231,76 @@ export async function loadPluginSkin(id: string): Promise<DeclarativeResult<Skin
   const skin = normalizeSkin(parsed, slot)
   if (!skin) return { ok: false, reason: 'invalid' }
   return { ok: true, value: skin }
+}
+
+/**
+ * 编辑器读草稿。
+ *
+ * 文件不存在不算错：皮肤类插件刚建出来时只是一份默认 token，
+ * 编辑器拿到默认值让人接着调，保存时才真正落盘。
+ */
+export async function loadPluginSkinDraft(id: string): Promise<DeclarativeResult<SkinDraft>> {
+  const p = await getPlugin(id)
+  if (!p) return { ok: false, reason: 'no-plugin' }
+  const slot = skinSlotOfKind(p.manifest.kind)
+  if (!slot) return { ok: false, reason: 'invalid' }
+  const rel = skinRelOf(p, true)
+  if (!rel) return { ok: false, reason: 'no-file' }
+  if (!existsSync(join(p.dir, rel))) {
+    return {
+      ok: true,
+      value: { id, slot, skin: defaultSkin(slot), rel, builtin: p.builtin, exists: false }
+    }
+  }
+  // 停用状态也允许进来改：先修好再启用比「必须先启用才能修」顺
+  const raw = await readDeclarative(id, slot, rel, false)
+  if (!raw.ok) return raw
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw.value)
+  } catch {
+    return { ok: false, reason: 'bad-json' }
+  }
+  const skin = normalizeSkin(parsed, slot)
+  // 文件在、token 却一个都不认 —— 当坏文件报出来，不要悄悄替换成默认值，
+  // 否则用户以为自己在改原文件，其实保存的是另一份内容
+  if (!skin) return { ok: false, reason: 'invalid' }
+  return {
+    ok: true,
+    value: { id, slot, skin, rel, builtin: p.builtin, exists: true }
+  }
+}
+
+/**
+ * 写回 skin.json。
+ *
+ * 空 token 一律拒绝：一份没有 token 的皮肤在商店里会显示「皮肤无效」，
+ * 看起来像坏了。想还原宿主外观应该是「停用插件」，不是留一份空皮肤。
+ */
+export async function savePluginSkin(id: string, raw: unknown, name?: unknown): Promise<SkinSaveResult> {
+  if (!PLUGIN_ID_RE.test(id)) return { ok: false, reason: 'no-plugin' }
+  const p = await getPlugin(id)
+  if (!p) return { ok: false, reason: 'no-plugin' }
+  if (p.builtin) return { ok: false, reason: 'builtin' }
+  const slot = skinSlotOfKind(p.manifest.kind)
+  if (!slot) return { ok: false, reason: 'invalid' }
+  const rel = skinRelOf(p, true)
+  if (!rel) return { ok: false, reason: 'invalid' }
+  const skin = normalizeSkin(raw, slot)
+  if (!skin) return { ok: false, reason: 'invalid' }
+  const file = join(p.dir, rel)
+  try {
+    await backupJson(file, 'bak')
+    await saveJson(file, skin)
+  } catch {
+    return { ok: false, reason: 'write' }
+  }
+  await renamePlugin(p, name)
+  invalidatePluginCache()
+  // 分区 / Dock / 岛都是常驻窗口：不广播的话它们不会重读皮肤，
+  // 编辑器里调好了桌面却没变，最容易被当成「保存无效」
+  broadcastPluginChanged()
+  return { ok: true }
 }
 
 export function initPluginUiIpc(): void {
@@ -226,5 +316,11 @@ export function initPluginUiIpc(): void {
   // 保存的内容当外部输入看待：savePluginUi 内部再归一化一次
   ipcMain.handle(IPC.pluginUiSave, (_e, id: unknown, doc: unknown, name: unknown) =>
     typeof id === 'string' ? savePluginUi(id, doc, name) : { ok: false, reason: 'no-plugin' }
+  )
+  ipcMain.handle(IPC.pluginSkinDraft, (_e, id: unknown) =>
+    typeof id === 'string' ? loadPluginSkinDraft(id) : { ok: false, reason: 'no-plugin' }
+  )
+  ipcMain.handle(IPC.pluginSkinSave, (_e, id: unknown, skin: unknown, name: unknown) =>
+    typeof id === 'string' ? savePluginSkin(id, skin, name) : { ok: false, reason: 'no-plugin' }
   )
 }

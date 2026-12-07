@@ -222,6 +222,26 @@ resources/wallpapers|pet-models/
 树的增删移动是 `src/shared/plugin-tree.ts` 的纯函数（`tests/plugin-tree.test.ts` 22 条）：
 只认 `box` 为容器、根节点不可删不可移、越界不生效 —— 下标错误代价是用户内容被删，所以不留在组件里。
 
+**同一个窗口的第二页：皮肤编辑器**（`skin.json`）。页签只在两样都有的包里出现（岛面板），
+部件只有界面页、分区/Dock 只有皮肤页。四条约定：
+
+1. token 的**范围与标签只有一份**（`SKIN_FIELD_META` / `skinFields(slot)` / `SLOT_SKIN_KEYS`）：
+   编辑器出滑杆用的区间就是主进程 `normalizeSkin` 夹紧的区间，不存在「滑杆能拖到 60、保存被砍回 48」；
+2. **只回写真正改过的那份文件**。岛面板两份都有，改排版时顺手写一次 `skin.json`，
+   会让原本没有皮肤的岛突然从宿主材质变成插件材质 —— 用户没要求的变化不能由保存动作带出来；
+3. 预设（毛玻璃 / 极简 / 实色）走 `presetSkin(slot, tokens)` 过滤后再落，Dock 会自动补上
+   `icon/gap`。目的不是「一键好看」，而是给一排空滑杆一个像样的起点；
+4. `opacity` 归一化**不取整**（`num(..., integer=false)`）。早期版本一律 `Math.round`，
+   导致 0.5 变成 1 —— 除了 0 和 1，不透明度整项失效。
+
+**岛不给 `radius` token**：它的圆角是「收起胶囊 → 展开卡片」这段形变的一部分
+（`island.css` 里 19px ↔ 26px），钉成固定值动效就死了。要换形状是布局的事，不是皮肤的事。
+
+预览区的 mock（分区玻璃板 / Dock 图标排 / 岛胶囊）**复用渲染端的 `skinStyle`**：
+预览与桌面走同一个 token→CSS 转换，这样「预览对了但桌面不对」只可能是数值本身的问题。
+对应地，`useSlotSkin` 除了跟 `id` 走还要听 `pluginsChanged` —— 否则保存后 id 没变、不会重读，
+表现出来就是「编辑器里调好了，桌面没反应」。
+
 **还没做**：L3 代码型沙箱（iframe `allow-scripts` 无 `allow-same-origin` + MessageChannel 桥
 + 权限门 + 崩溃隔离）。真要做时，权限声明已经在清单的 `permissions` 里预留。
 

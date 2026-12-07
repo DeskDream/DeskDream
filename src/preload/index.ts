@@ -7,11 +7,14 @@ import type {
   DeclarativeSkin,
   DeclarativeUi,
   PluginUiDoc,
+  SkinDraft,
+  SkinSaveResult,
+  SkinTokens,
   UiDraft,
   UiSaveResult
 } from '../shared/plugin-ui'
 
-export type { DeclarativeSkin, DeclarativeUi, UiDraft, UiSaveResult }
+export type { DeclarativeSkin, DeclarativeUi, SkinDraft, SkinSaveResult, SkinTokens, UiDraft, UiSaveResult }
 
 export type { AppInfo, BuildInfo, FenceConfig, FenceFile }
 
@@ -356,9 +359,17 @@ const api = {
   /** 可视化编辑器：写回 ui.json（可顺带改清单名称） */
   pluginUiSave: (id: string, doc: PluginUiDoc, name?: string): Promise<UiSaveResult> =>
     ipcRenderer.invoke(IPC.pluginUiSave, id, doc, name),
+  /** 皮肤编辑器：读 skin.json 草稿（文件不存在时给一份默认 token） */
+  pluginSkinDraft: (
+    id: string
+  ): Promise<{ ok: true; value: SkinDraft } | { ok: false; reason: string }> =>
+    ipcRenderer.invoke(IPC.pluginSkinDraft, id),
+  /** 皮肤编辑器：写回 skin.json（可顺带改清单名称） */
+  pluginSkinSave: (id: string, skin: SkinTokens, name?: string): Promise<SkinSaveResult> =>
+    ipcRenderer.invoke(IPC.pluginSkinSave, id, skin, name),
   /** 新建声明式插件包，返回新 id */
   pluginCreate: (
-    kind: 'widget' | 'island-panel',
+    kind: 'widget' | 'island-panel' | 'fence-skin' | 'dock-icons',
     name: string
   ): Promise<{ ok: true; id: string } | { ok: false; error: string }> =>
     ipcRenderer.invoke(IPC.pluginCreate, kind, name),

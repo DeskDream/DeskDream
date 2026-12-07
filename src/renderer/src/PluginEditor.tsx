@@ -1,21 +1,25 @@
 /**
- * 插件界面编辑器（可视化）。
+ * 插件编辑器（可视化）—— 两个页签，同一份「文件即真相」的立场。
  *
- * 目标：让不会写 JSON 的人也能做出一个能看的部件，同时不牺牲「ui.json 还是那份人可读的文件」。
- * 所以这里编辑的始终是同一棵 UiNode 树 —— 保存就是把树序列化回去，格式不变、字段不变。
+ * 「界面」页编辑 ui.json 的节点树，「皮肤」页编辑 skin.json 的视觉 token。
+ * 两页都不是另造一套模型：保存就是把手上这份数据序列化回去，格式不变、字段不变。
+ * 所以同一个包里既可以用编辑器改，也可以直接用文本编辑器改，来回切换不会打架。
  *
- * 三个刻意的决定：
+ * 几个刻意的决定：
  *   1. 工作区的树可以暂时不合法（比如 progress 刚加进来还没给数值）。预览用 normalizeUiDoc
  *      现算一份再渲染，用户当场就能看见「这么写宿主会扔掉这个节点」，而不是保存后才发现。
  *   2. 保存走主进程，主进程再归一化一次。编辑器是渲染进程，它发过来的一律当外部输入。
  *   3. 值不让人手打：所有会产生绑定 / 数值的字段都用下拉与数字框，
  *      {{stats.memPercent}} 这种大小写陷阱不可能出现在这里。
+ *   4. 只回写真正改过的那份文件。岛面板同时有 ui.json 与 skin.json，
+ *      只改了排版却顺手新建一份皮肤文件，会让它突然从宿主材质变成插件材质。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconArrowDown, IconArrowUp, IconClose, IconPlus, IconTrash } from './Icons'
 import { useT, type MsgKey } from './i18n'
 import { useWindowDrag } from './useWindowDrag'
 import { DeclarativeTree, useBindingContext } from './PluginCard'
+import { skinStyle } from './pluginSlots'
 import {
   BINDINGS,
   UI_NODE_TYPES,
@@ -24,7 +28,17 @@ import {
   type UiNode,
   type UiNodeType
 } from '../../shared/plugin-ui'
-import { pluginUrl } from '../../shared/plugins'
+import { pluginUrl, type PluginKind } from '../../shared/plugins'
+import {
+  SKIN_FILLS,
+  SKIN_PRESETS,
+  presetSkin,
+  skinFields,
+  slotOfKind,
+  type PluginSlot,
+  type SkinField as SkinFieldSpec,
+  type SkinTokens
+} from '../../shared/plugin-slots'
 import { WIDGET_LABEL_H, layoutDims, type WidgetLayout } from '../../shared/widgets'
 import {
   appendChild,
@@ -38,6 +52,15 @@ import {
 
 /** 从根到节点的索引链：0.1.2 = 根的第 0 个孩子的第 1 个孩子的第 2 个孩子 */
 type Path = NodePath
+
+/** 两个页签；皮肤类插件只有 skin */
+type Tab = 'ui' | 'skin'
+
+/** 撤销栈里的一份快照：两页共用一个栈，Ctrl+Z 不该因为切页签而失效 */
+interface Snap {
+  ui: PluginUiDoc | null
+  skin: SkinTokens | null
+}
 
 /** 渲染端能看到的插件公开信息（主进程不下发清单与其他绝对路径） */
 interface PluginInfo {
@@ -172,16 +195,24 @@ export default function PluginEditor(): React.JSX.Element {
 
   const [id, setId] = useState(() => new URLSearchParams(window.location.search).get('id') ?? '')
   const [info, setInfo] = useState<PluginInfo | null>(null)
-  const [doc, setDoc] = useState<PluginUiDoc | null>(null)
+  /** 两页共用的工作区与撤销栈 */
+  const [snap, setSnap] = useState<Snap>({ ui: null, skin: null })
+  const [past, setPast] = useState<Snap[]>([])
+  const [future, setFuture] = useState<Snap[]>([])
   const [name, setName] = useState('')
+  const [tab, setTab] = useState<Tab>('ui')
   const [rel, setRel] = useState('ui.json')
+  const [skinRel, setSkinRel] = useState('skin.json')
   const [builtin, setBuiltin] = useState(false)
   const [missing, setMissing] = useState(false)
+  const [skinMissing, setSkinMissing] = useState(false)
+  /** 该插件能不能编辑这两份文件（由 kind 决定，不是看文件在不在） */
+  const [caps, setCaps] = useState<{ ui: boolean; skin: boolean }>({ ui: false, skin: false })
   const [fail, setFail] = useState('')
   const [sel, setSel] = useState<Path | null>(null)
-  const [past, setPast] = useState<PluginUiDoc[]>([])
-  const [future, setFuture] = useState<PluginUiDoc[]>([])
-  const [dirty, setDirty] = useState(false)
+  const [dirtyUi, setDirtyUi] = useState(false)
+  const [dirtySkin, setDirtySkin] = useState(false)
+  const [dirtyName, setDirtyName] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [layout, setLayout] = useState<WidgetLayout>('2x1')
@@ -190,42 +221,87 @@ export default function PluginEditor(): React.JSX.Element {
   /** 外部改了清单（比如别处重装同名包）时用来决定要不要覆盖输入框里的名字 */
   const dirtyRef = useRef(false)
 
+  const doc = snap.ui
+  const skin = snap.skin
+  const dirty = dirtyUi || dirtySkin || dirtyName
+  const slot: PluginSlot | null = info ? slotOfKind(info.kind as PluginKind) : null
+
   // ===== 载入 =====
 
   const load = useCallback((target: string) => {
     if (!target) return
     setFail('')
     setBusy(true)
-    void window.api
-      .pluginUiDraft(target)
-      .then((r) => {
-        if (r.ok) {
-          setDoc(r.value.doc)
-          setRel(r.value.rel)
-          setBuiltin(r.value.builtin)
-          setMissing(!r.value.exists)
-          setPast([])
-          setFuture([])
-          setSel(null)
-          setDirty(false)
-          setMsg('')
-        } else {
-          setFail(r.reason)
-        }
-      })
-      .catch((e: unknown) => setFail(String(e).slice(0, 80)))
-      .finally(() => setBusy(false))
-    void window.api
-      .plugins()
-      .then((list) => {
+    setPast([])
+    setFuture([])
+    setSel(null)
+    setMsg('')
+    setDirtyUi(false)
+    setDirtySkin(false)
+    setDirtyName(false)
+    setSnap({ ui: null, skin: null })
+
+    // 先问清单：能不能编辑这两份文件由 kind 决定，不看文件在不在
+    void (async () => {
+      try {
+        const list = await window.api.plugins()
         const hit = list.find((p) => p.id === target)
-        if (!hit) return
+        if (!hit) {
+          setFail('no-plugin')
+          return
+        }
         setInfo(hit)
         setName(hit.name)
         const first = hit.layouts?.[0]
         if (first) setLayout(first)
-      })
-      .catch(() => {})
+        const s = slotOfKind(hit.kind as PluginKind)
+        const canUi = s === 'widget' || s === 'island'
+        const canSkin = s === 'fence' || s === 'dock' || s === 'island'
+        setCaps({ ui: canUi, skin: canSkin })
+        // 两页都有的（岛面板）默认停在界面页：内容才是「面板」的本体
+        setTab(canUi ? 'ui' : 'skin')
+        const jobs: Promise<void>[] = []
+        if (canUi) {
+          jobs.push(
+            window.api
+              .pluginUiDraft(target)
+              .then((u) => {
+                if (!u.ok) {
+                  setFail(u.reason)
+                  return
+                }
+                setSnap((cur) => ({ ...cur, ui: u.value.doc }))
+                setRel(u.value.rel)
+                setBuiltin(u.value.builtin)
+                setMissing(!u.value.exists)
+              })
+              .catch((e: unknown) => setFail(String(e).slice(0, 80)))
+          )
+        }
+        if (canSkin) {
+          jobs.push(
+            window.api
+              .pluginSkinDraft(target)
+              .then((k) => {
+                if (!k.ok) {
+                  setFail(k.reason)
+                  return
+                }
+                setSnap((cur) => ({ ...cur, skin: k.value.skin }))
+                setSkinRel(k.value.rel)
+                setBuiltin(k.value.builtin)
+                setSkinMissing(!k.value.exists)
+              })
+              .catch((e: unknown) => setFail(String(e).slice(0, 80)))
+          )
+        }
+        await Promise.all(jobs)
+      } catch (e: unknown) {
+        setFail(String(e).slice(0, 80))
+      } finally {
+        setBusy(false)
+      }
+    })()
   }, [])
 
   useEffect(() => {
@@ -256,17 +332,37 @@ export default function PluginEditor(): React.JSX.Element {
   }, [id])
 
   // ===== 编辑动作 =====
+  //
+  // 撤销栈存的是整份快照（ui + skin），不是单页的：
+  // 改完皮肤切回界面又按 Ctrl+Z，期望的是「上一步」而不是「这一页的上一步」。
 
-  const commit = useCallback(
-    (fn: (d: PluginUiDoc) => PluginUiDoc) => {
-      if (!doc) return
-      setPast((p) => [...p.slice(-49), doc])
+  const push = useCallback(
+    (next: Snap, from: Snap) => {
+      setPast((p) => [...p.slice(-49), from])
       setFuture([])
-      setDoc(fn(doc))
-      setDirty(true)
+      setSnap(next)
       setMsg('')
     },
-    [doc]
+    []
+  )
+
+  /** 「保存」按钮要亮起来，所以三个来源各自记一笔脏 */
+  const commit = useCallback(
+    (fn: (d: PluginUiDoc) => PluginUiDoc) => {
+      if (!snap.ui) return
+      push({ ...snap, ui: fn(snap.ui) }, snap)
+      setDirtyUi(true)
+    },
+    [push, snap]
+  )
+
+  const commitSkin = useCallback(
+    (fn: (k: SkinTokens) => SkinTokens) => {
+      if (!snap.skin) return
+      push({ ...snap, skin: fn(snap.skin) }, snap)
+      setDirtySkin(true)
+    },
+    [push, snap]
   )
 
   const patch = (path: Path, fn: (n: UiNode) => UiNode): void => {
@@ -274,45 +370,77 @@ export default function PluginEditor(): React.JSX.Element {
   }
 
   const undo = useCallback(() => {
-    if (!doc || past.length === 0) return
+    if (past.length === 0) return
     const prev = past[past.length - 1]
     setPast((p) => p.slice(0, -1))
-    setFuture((f) => [doc, ...f])
-    setDoc(prev)
-    setDirty(true)
-  }, [doc, past])
+    setFuture((f) => [snap, ...f])
+    setSnap(prev)
+  }, [past, snap])
 
   const redo = useCallback(() => {
-    if (!doc || future.length === 0) return
+    if (future.length === 0) return
     const next = future[0]
     setFuture((f) => f.slice(1))
-    setPast((p) => [...p, doc])
-    setDoc(next)
-    setDirty(true)
-  }, [doc, future])
+    setPast((p) => [...p, snap])
+    setSnap(next)
+  }, [future, snap])
 
+  /**
+   * 保存：只回写真正改过的那份文件。
+   *
+   * 岛面板两份都有，若「改排版」时也顺手写一次 skin.json，
+   * 原本没有皮肤的岛会突然多出一份默认 token，观感从宿主材质变成插件材质 ——
+   * 用户没有要求的变化，不能由保存动作偷偷带出来。
+   */
   const save = useCallback(() => {
-    if (!doc || !id || busy) return
+    if (!id || busy) return
+    const targets: Tab[] = []
+    if (dirtyUi && snap.ui) targets.push('ui')
+    if (dirtySkin && snap.skin) targets.push('skin')
+    // 只改了名字：挑一份已有的文件走一遍保存，把 name 带进清单
+    if (targets.length === 0 && dirtyName) {
+      if (snap.ui) targets.push('ui')
+      else if (snap.skin) targets.push('skin')
+    }
+    if (targets.length === 0) return
     setBusy(true)
     setMsg('')
-    void window.api
-      .pluginUiSave(id, doc, name)
-      .then((r) => {
-        if (r.ok) {
-          setDirty(false)
-          setMissing(false)
-          setMsg(t('pe.saved'))
-          void window.api.plugins().then((list) => {
-            const hit = list.find((p) => p.id === id)
-            if (hit) setInfo(hit)
-          })
-        } else {
-          setMsg(r.reason === 'builtin' ? t('pe.readonly') : t('pe.saveFail'))
+    void (async () => {
+      try {
+        const jobs = targets.map((which, i) => {
+          // 名字只在真改过时才带下去：每次保存都重写 manifest 会平白多出一堆 .bak
+          const nm = i === 0 && dirtyName ? name : undefined
+          const call =
+            which === 'ui'
+              ? window.api.pluginUiSave(id, snap.ui!, nm)
+              : window.api.pluginSkinSave(id, snap.skin!, nm)
+          return call.then((r) => ({ which, r }))
+        })
+        const results = await Promise.all(jobs)
+        const bad = results.find((x) => !x.r.ok)
+        if (bad && !bad.r.ok) {
+          setMsg(bad.r.reason === 'builtin' ? t('pe.readonly') : t('pe.saveFail'))
+          return
         }
-      })
-      .catch(() => setMsg(t('pe.saveFail')))
-      .finally(() => setBusy(false))
-  }, [busy, doc, id, name, t])
+        setDirtyUi(false)
+        setDirtySkin(false)
+        setDirtyName(false)
+        setMissing(false)
+        setSkinMissing(false)
+        setMsg(t('pe.saved'))
+        const list = await window.api.plugins()
+        const hit = list.find((p) => p.id === id)
+        if (hit) {
+          setInfo(hit)
+          setName(hit.name)
+        }
+      } catch {
+        setMsg(t('pe.saveFail'))
+      } finally {
+        setBusy(false)
+      }
+    })()
+  }, [busy, dirtyName, dirtySkin, dirtyUi, id, name, snap, t])
 
   saveRef.current = save
   dirtyRef.current = dirty
@@ -366,14 +494,35 @@ export default function PluginEditor(): React.JSX.Element {
             placeholder={t('pe.name')}
             onChange={(e) => {
               setName(e.target.value)
-              setDirty(true)
+              setDirtyName(true)
             }}
           />
           <span className="pe-file">
-            {t('pe.file')} · {rel}
+            {t(tab === 'ui' ? 'pe.file' : 'pe.skinFile')} · {tab === 'ui' ? rel : skinRel}
             {builtin && <i className="pe-badge">{t('pe.readonly')}</i>}
-            {missing && !builtin && <i className="pe-badge warn">{t('pe.missing')}</i>}
+            {(tab === 'ui' ? missing : skinMissing) && !builtin && (
+              <i className="pe-badge warn">
+                {t(tab === 'ui' ? 'pe.missing' : 'pe.skinMissing')}
+              </i>
+            )}
           </span>
+          {/* 两页都有才需要页签（岛面板）；否则页签只是噪音 */}
+          {caps.ui && caps.skin && (
+            <div className="pe-tabs">
+              {(['ui', 'skin'] as Tab[]).map((x) => (
+                <button
+                  key={x}
+                  className={x === tab ? 'on' : ''}
+                  onClick={() => {
+                    setTab(x)
+                    setSel(null)
+                  }}
+                >
+                  {t(x === 'ui' ? 'pe.tabUi' : 'pe.tabSkin')}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="pe-head-actions">
           <button className="pe-btn" disabled={past.length === 0} onClick={undo} title="Ctrl+Z">
@@ -413,10 +562,20 @@ export default function PluginEditor(): React.JSX.Element {
 
       {msg && <div className="pe-toast">{msg}</div>}
 
-      {fail || !doc ? (
+      {fail ? (
         <div className="pe-empty">
-          <b>{fail === 'no-plugin' ? t('pe.notFound') : t('plugin.uiInvalid')}</b>
-          {fail && <span>{fail}</span>}
+          <b>
+            {fail === 'no-plugin'
+              ? t('pe.notFound')
+              : t(tab === 'skin' ? 'plugin.skinInvalid' : 'plugin.uiInvalid')}
+          </b>
+          <span>{fail}</span>
+        </div>
+      ) : tab === 'skin' ? (
+        <SkinBody slot={slot} skin={skin} builtin={builtin} commit={commitSkin} />
+      ) : !doc ? (
+        <div className="pe-empty">
+          <b>{t('plugin.uiInvalid')}</b>
         </div>
       ) : (
         <div className="pe-body">
@@ -568,6 +727,295 @@ export default function PluginEditor(): React.JSX.Element {
           </aside>
         </div>
       )}
+    </div>
+  )
+}
+
+// ===== 皮肤页 =====
+
+/** 一栏 token + 一栏预览：皮肤没有「树」可点，用不上三栏 */
+function SkinBody({
+  slot,
+  skin,
+  builtin,
+  commit
+}: {
+  slot: PluginSlot | null
+  skin: SkinTokens | null
+  builtin: boolean
+  commit: (fn: (k: SkinTokens) => SkinTokens) => void
+}): React.JSX.Element {
+  const t = useT()
+  if (!skin || !slot) {
+    return (
+      <div className="pe-empty">
+        <b>{t('plugin.skinInvalid')}</b>
+      </div>
+    )
+  }
+  const fields = skinFields(slot)
+  const set = (k: keyof SkinTokens, v: unknown): void =>
+    commit((s) => {
+      const next = { ...s }
+      const bag = next as unknown as Record<string, unknown>
+      // undefined = 这一项回到「跟随宿主」，不是设成 0
+      if (v === undefined) delete bag[k]
+      else bag[k] = v
+      return next
+    })
+
+  return (
+    <div className="pe-body pe-body-skin">
+      <aside className="pe-col pe-skin-col">
+        <div className="pe-col-head">
+          <span>{t('pe.skinTokens')}</span>
+          <button
+            className="pe-chip"
+            disabled={builtin || Object.keys(skin).length === 0}
+            onClick={() => commit(() => ({}))}
+            title={t('pe.skinReset')}
+          >
+            {t('pe.skinReset')}
+          </button>
+        </div>
+        <div className="pe-presets">
+          <span className="pe-presets-label">{t('pe.skinPreset')}</span>
+          {SKIN_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              className="pe-preset"
+              disabled={builtin}
+              onClick={() => commit(() => presetSkin(slot, p.tokens))}
+            >
+              {/* 小小一块色板：只借它的底色（同一套 token→CSS 转换），圆角固定，
+                  否则 20px 圆角的预设会变成一个圆点、8px 是个圆角方块，看着像三种形状 */}
+              <i
+                className="pe-preset-dot"
+                style={{ background: skinStyle(presetSkin(slot, p.tokens)).background }}
+                aria-hidden
+              />
+              {t(p.label)}
+            </button>
+          ))}
+        </div>
+        <div className="pe-fields">
+          {fields.map((f) => (
+            <SkinField
+              key={f.k}
+              field={f}
+              value={skin[f.k]}
+              disabled={builtin}
+              onChange={(v) => set(f.k, v)}
+            />
+          ))}
+        </div>
+        <div className="pe-hint">{t('pe.skinNeedOne')}</div>
+      </aside>
+
+      <section className="pe-col pe-preview-col">
+        <div className="pe-col-head">
+          <span>{t('pe.skinPreview')}</span>
+        </div>
+        {/* 桌面上真实的壁纸背景：模糊/透明只有在有东西可透时才看得出来 */}
+        <div className="pe-skin-stage">
+          <div className="pe-skin-wall">
+            <SkinMock slot={slot} skin={skin} />
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+/** 单个 token 的控件：数值给滑杆 + 数字框，颜色给取色器 + hex，底色给 token 下拉 */
+function SkinField({
+  field,
+  value,
+  disabled,
+  onChange
+}: {
+  field: SkinFieldSpec
+  value: unknown
+  disabled: boolean
+  onChange: (v: unknown) => void
+}): React.JSX.Element {
+  const t = useT()
+
+  if (field.kind === 'bool') {
+    return (
+      <label className="pe-field pe-field-check">
+        <span>{t(field.label)}</span>
+        <input
+          type="checkbox"
+          checked={value === true}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.checked ? true : false)}
+        />
+      </label>
+    )
+  }
+
+  if (field.kind === 'color') {
+    const hex = typeof value === 'string' && /^#[0-9a-f]{3,8}$/i.test(value) ? value : ''
+    return (
+      <label className="pe-field">
+        <span>{t(field.label)}</span>
+        <div className="pe-field-row">
+          <input
+            type="color"
+            className="pe-color"
+            value={hex && hex.length >= 7 ? hex.slice(0, 7) : '#38bdef'}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <input
+            className="pe-hex"
+            value={hex}
+            placeholder="#rrggbb"
+            disabled={disabled}
+            spellCheck={false}
+            onChange={(e) => {
+              const v = e.target.value.trim()
+              onChange(v || undefined)
+            }}
+          />
+          <button className="pe-chip" disabled={disabled} onClick={() => onChange(undefined)}>
+            ✕
+          </button>
+        </div>
+      </label>
+    )
+  }
+
+  if (field.kind === 'fill') {
+    // 底色两选一：主题 token（跟随明暗主题）或固定 #hex（不随主题变）
+    const isHex = typeof value === 'string' && value.startsWith('#')
+    return (
+      <label className="pe-field">
+        <span>{t(field.label)}</span>
+        <div className="pe-field-row">
+          <select
+            value={isHex || value === undefined ? '' : String(value)}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value || undefined)}
+          >
+            <option value="">—</option>
+            {SKIN_FILLS.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <input
+            type="color"
+            className="pe-color"
+            value={isHex ? value.slice(0, 7) : '#101218'}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value)}
+            title="#hex"
+          />
+          <button className="pe-chip" disabled={disabled} onClick={() => onChange(undefined)}>
+            ✕
+          </button>
+        </div>
+      </label>
+    )
+  }
+
+  // num：滑杆 + 数字框。滑杆拖不出越界值，范围与主进程归一化同一份元数据
+  const min = field.min ?? 0
+  const max = field.max ?? 100
+  const step = field.step ?? 1
+  const n = typeof value === 'number' ? value : undefined
+  const shown = field.percent
+    ? n === undefined
+      ? '—'
+      : `${Math.round(n * 100)}%`
+    : n === undefined
+      ? '—'
+      : `${n}${field.unit ?? ''}`
+  return (
+    <label className="pe-field pe-field-slide">
+      <span>
+        {t(field.label)}
+        <i className="pe-slide-val">{shown}</i>
+      </span>
+      <div className="pe-field-row">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={n ?? (min + max) / 2}
+          disabled={disabled}
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            if (Number.isFinite(v)) onChange(v)
+          }}
+        />
+        <button
+          className="pe-chip"
+          disabled={disabled || n === undefined}
+          onClick={() => onChange(undefined)}
+          title={t('pe.skinReset')}
+        >
+          ✕
+        </button>
+      </div>
+    </label>
+  )
+}
+
+/**
+ * 皮肤预览：按槽位画一块「真家伙的缩小版」。
+ *
+ * 刻意复用 skinStyle —— 预览与实际桌面走同一个转换函数，
+ * 这样「预览对了但桌面不对」只可能是槽位数值本身的问题，不会是两套实现不一致。
+ */
+function SkinMock({ slot, skin }: { slot: PluginSlot; skin: SkinTokens }): React.JSX.Element {
+  const t = useT()
+  const base = skinStyle(skin)
+
+  if (slot === 'dock') {
+    const icon = skin.icon ?? 40
+    const gap = skin.gap ?? 10
+    return (
+      <div
+        className="pe-mock pe-mock-dock"
+        style={{ ...base, gap, padding: base.padding ?? 10 }}
+        data-skin-dock
+      >
+        {Array.from({ length: 7 }, (_, i) => (
+          <span
+            key={i}
+            className="pe-mock-icon"
+            style={{ width: icon, height: icon, borderRadius: Math.min(22, icon / 3) }}
+          />
+        ))}
+      </div>
+    )
+  }
+
+  if (slot === 'island') {
+    return (
+      <div className="pe-mock pe-mock-island" style={base}>
+        <span className="pe-mock-dot" style={{ background: skin.accent ?? 'var(--accent)' }} />
+        <span className="pe-mock-island-txt">
+          <b>{t('sk.mock.weather')}</b>
+          <i>{t('sk.mock.status')}</i>
+        </span>
+      </div>
+    )
+  }
+
+  // 分区：一块装着一堆图标的玻璃板
+  return (
+    <div className="pe-mock pe-mock-fence" style={base}>
+      <div className="pe-mock-grid">
+        {Array.from({ length: 10 }, (_, i) => (
+          <span key={i} className="pe-mock-tile" />
+        ))}
+      </div>
     </div>
   )
 }

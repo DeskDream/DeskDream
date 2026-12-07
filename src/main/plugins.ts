@@ -37,11 +37,14 @@ import { starterDoc } from '../shared/plugin-ui'
 import { pluginUrl } from '../shared/plugins'
 import type { WidgetLayout } from '../shared/widgets'
 import {
+  defaultSkin,
+  skinSlotOfKind,
   SINGLETON_SLOTS,
   slotOfKind,
   type SingletonSlot,
   type SlotAssign
 } from '../shared/plugin-slots'
+import type { MsgKey } from '../shared/locales'
 
 export interface PluginPetInfo {
   kind: 'live2d' | 'image' | 'mmd'
@@ -742,20 +745,29 @@ export async function importPluginArchive(): Promise<PluginImportResult> {
   }
 }
 
+/** 新建包支持的四类：两类交界面（ui.json），两类交皮肤（skin.json） */
+const CREATABLE: Partial<Record<PluginKind, { label: MsgKey; file: string }>> = {
+  widget: { label: 'plugin.untitledWidget', file: 'ui.json' },
+  'island-panel': { label: 'plugin.untitledPanel', file: 'ui.json' },
+  'fence-skin': { label: 'plugin.untitledFence', file: 'skin.json' },
+  'dock-icons': { label: 'plugin.untitledDock', file: 'skin.json' }
+}
+
 /**
- * 新建一个用户插件包（商店「新建部件」的落点）。
+ * 新建一个用户插件包（商店「新建」的落点）。
  *
- * 只支持声明式可编辑的两类（部件 / 岛面板）：它们的内容就是 ui.json，
- * 建完直接进可视化编辑器。皮肤类要落一套 token，等皮肤编辑器做的时候再接。
+ * 落盘时就带上默认内容：界面类落一棵骨架树，皮肤类落一套默认 token ——
+ * 新建出来的包必须立刻能渲染，否则用户在编辑器里面对的是「改了没东西可看」。
  */
 export async function createPlugin(
   kind: unknown,
   name: unknown
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  if (kind !== 'widget' && kind !== 'island-panel') return { ok: false, error: t('err.pluginBadKind') }
-  const label =
-    (typeof name === 'string' ? name.trim() : '').slice(0, 32) ||
-    t(kind === 'island-panel' ? 'plugin.untitledPanel' : 'plugin.untitledWidget')
+  const spec = typeof kind === 'string' ? CREATABLE[kind as PluginKind] : undefined
+  if (!spec) return { ok: false, error: t('err.pluginBadKind') }
+  const k = kind as PluginKind
+  // 岛面板两样都交：内容管排版，皮肤管材质，先给内容（它才是「面板」的本体）
+  const label = (typeof name === 'string' ? name.trim() : '').slice(0, 32) || t(spec.label)
   const root = join(app.getPath('userData'), 'plugins')
   const base = slugId(label)
   // id 同时是目录名与槽位键：撞了往后加序号，不能覆盖已有包
@@ -775,17 +787,25 @@ export async function createPlugin(
           id,
           name: label,
           version: '1.0.0',
-          kind,
+          kind: k,
           apiVersion: 1,
-          desc: t('plugin.newDesc'),
-          ui: 'ui.json'
+          desc: t(spec.file === 'skin.json' ? 'plugin.newDescSkin' : 'plugin.newDesc'),
+          [spec.file === 'skin.json' ? 'skin' : 'ui']: spec.file
         },
         null,
         2
       ),
       'utf-8'
     )
-    await writeFile(join(dir, 'ui.json'), JSON.stringify(starterDoc(kind), null, 2), 'utf-8')
+    await writeFile(
+      join(dir, spec.file),
+      JSON.stringify(
+        spec.file === 'skin.json' ? defaultSkin(skinSlotOfKind(k) ?? 'fence') : starterDoc(k),
+        null,
+        2
+      ),
+      'utf-8'
+    )
   } catch {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
     return { ok: false, error: t('err.pluginCreate') }

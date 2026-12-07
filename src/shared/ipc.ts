@@ -176,6 +176,10 @@ export const IPC = {
   pluginUiDraft: 'plugin:ui-draft',
   /** 可视化编辑器：写回 ui.json（主进程再归一化一次） */
   pluginUiSave: 'plugin:ui-save',
+  /** 皮肤编辑器：读皮肤草稿（token 原样给，不做 CSS 转换） */
+  pluginSkinDraft: 'plugin:skin-draft',
+  /** 皮肤编辑器：写回 skin.json（主进程再归一化一次） */
+  pluginSkinSave: 'plugin:skin-save',
   /** 新建一个声明式插件包 */
   pluginCreate: 'plugin:create',
   /** 打开某个插件的界面编辑器 */

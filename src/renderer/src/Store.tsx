@@ -18,6 +18,16 @@ import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-s
 import { pluginWidgetType } from '../../shared/plugin-id'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
 
+/** 商店「新建」里能直接开工的四类包 */
+type CreateKind = 'widget' | 'island-panel' | 'fence-skin' | 'dock-icons'
+
+const NEW_KINDS: { kind: CreateKind; label: MsgKey }[] = [
+  { kind: 'widget', label: 'plugin.newWidget' },
+  { kind: 'island-panel', label: 'plugin.newPanel' },
+  { kind: 'fence-skin', label: 'plugin.newFenceSkin' },
+  { kind: 'dock-icons', label: 'plugin.newDockSkin' }
+]
+
 /** 与主进程 PluginPublicInfo 对齐的渲染端视图（不含磁盘路径） */
 type PluginEntry = {
   id: string
@@ -283,6 +293,8 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const [plugins, setPlugins] = useState<PluginEntry[]>([])
   /** 单例槽位的当前分配：fence/dock/island 各自被哪个插件占着 */
   const [slots, setSlots] = useState<Record<string, string>>({})
+  /** 商店「新建」下拉是否展开 */
+  const [newOpen, setNewOpen] = useState(false)
   const wallCatInit = useRef(false)
   const dynamicWalls = walls.filter((w) => w.kind !== 'static')
   const staticWalls = walls.filter((w) => w.kind === 'static')
@@ -425,12 +437,12 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .finally(() => setBusy(false))
   }
 
-  /** 新建一个声明式部件包，成功即打开编辑器 */
-  const newPlugin = (): void => {
+  /** 新建一个声明式插件包，成功即打开编辑器 */
+  const newPlugin = (kind: CreateKind): void => {
     setBusy(true)
     setErr('')
     void window.api
-      .pluginCreate('widget', '')
+      .pluginCreate(kind, '')
       .then((r) => {
         if (!r.ok) {
           setErr(r.error || t('err.pluginCreate'))
@@ -1057,9 +1069,32 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                 <span>{t('plugin.shots', { n: String(plugins.length) })}</span>
               </div>
               <div className="store-plugins-actions">
-                <button className="store-btn" disabled={busy} onClick={() => void newPlugin()}>
-                  <IconPlus size={14} /> {t('plugin.newWidget')}
-                </button>
+                {/* 新建菜单：四类包——界面类交 ui.json，皮肤类交 skin.json */}
+                <div className="store-new-wrap">
+                  <button
+                    className="store-btn"
+                    disabled={busy}
+                    onClick={() => setNewOpen((v) => !v)}
+                  >
+                    <IconPlus size={14} /> {t('plugin.new')}
+                  </button>
+                  {newOpen && (
+                    <div className="store-new-menu">
+                      {NEW_KINDS.map((k) => (
+                        <button
+                          key={k.kind}
+                          disabled={busy}
+                          onClick={() => {
+                            setNewOpen(false)
+                            void newPlugin(k.kind)
+                          }}
+                        >
+                          {t(k.label)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button className="store-btn" disabled={busy} onClick={() => void importPlugin()}>
                   <IconImport size={14} /> {t('plugin.import')}
                 </button>
@@ -1106,7 +1141,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         {p.desc ? ` · ${p.desc}` : ''}
                       </div>
                     </div>
-                    {/* 声明式可编辑的两类（部件 / 岛面板）给一个进编辑器的入口；
+                    {/* 声明式可编辑的三类：部件/岛面板进「界面」页，分区/Dock 皮肤进「皮肤」页。
                         内置包在应用目录里，改它会被下次更新覆盖，所以只开放用户包 */}
                     {!p.builtin && (p.kind === 'widget' || p.kind === 'island-panel') && (
                       <button
@@ -1115,6 +1150,15 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         onClick={() => window.api.openPluginEditor(p.id)}
                       >
                         {t('plugin.editUi')}
+                      </button>
+                    )}
+                    {!p.builtin && (p.kind === 'fence-skin' || p.kind === 'dock-icons') && (
+                      <button
+                        className="store-plugin-apply"
+                        title={t('plugin.editSkin')}
+                        onClick={() => window.api.openPluginEditor(p.id)}
+                      >
+                        {t('plugin.editSkin')}
                       </button>
                     )}
                     {/* 内容型插件（部件）加到桌面；表面型插件（皮肤/面板）占住槽位 */}

@@ -14,6 +14,9 @@ import type {
   DeclarativeSkin,
   DeclarativeUi,
   PluginUiDoc,
+  SkinDraft,
+  SkinSaveResult,
+  SkinTokens,
   UiDraft,
   UiSaveResult
 } from '../shared/plugin-ui'
@@ -195,8 +198,12 @@ declare global {
       onPluginSlotChanged: (cb: () => void) => () => void
       pluginUiDraft: (id: string) => Promise<{ ok: true; value: UiDraft } | { ok: false; reason: string }>
       pluginUiSave: (id: string, doc: PluginUiDoc, name?: string) => Promise<UiSaveResult>
+      pluginSkinDraft: (
+        id: string
+      ) => Promise<{ ok: true; value: SkinDraft } | { ok: false; reason: string }>
+      pluginSkinSave: (id: string, skin: SkinTokens, name?: string) => Promise<SkinSaveResult>
       pluginCreate: (
-        kind: 'widget' | 'island-panel',
+        kind: 'widget' | 'island-panel' | 'fence-skin' | 'dock-icons',
         name: string
       ) => Promise<{ ok: true; id: string } | { ok: false; error: string }>
       openPluginEditor: (id: string) => void

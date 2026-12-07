@@ -46,6 +46,16 @@ export type SingletonSlot = Exclude<PluginSlot, 'widget'>
 
 export const SINGLETON_SLOTS: SingletonSlot[] = ['fence', 'dock', 'island']
 
+/**
+ * 能挂皮肤的槽位。
+ * 部件卡的外观走 ui.json 里的节点属性（radius/bg/opacity 每条节点各管各的），
+ * 不进 skin.json —— 一块板上多个部件不该被同一份 token 绑死。
+ */
+export function skinSlotOfKind(kind: PluginKind): PluginSlot | null {
+  const slot = slotOfKind(kind)
+  return slot === 'fence' || slot === 'dock' || slot === 'island' ? slot : null
+}
+
 /** 单例槽位的当前分配表，存进 plugins-state.json */
 export type SlotAssign = Partial<Record<SingletonSlot, string>>
 
@@ -77,15 +87,141 @@ export const SLOT_SKIN_KEYS: Record<PluginSlot, (keyof SkinTokens)[]> = {
   widget: ['radius', 'bg', 'border', 'pad', 'opacity'],
   fence: ['radius', 'blur', 'bg', 'border', 'pad', 'opacity'],
   dock: ['icon', 'gap', 'pad', 'radius', 'bg', 'blur', 'opacity'],
-  island: ['radius', 'bg', 'accent', 'blur', 'opacity']
+  // 岛不给 radius：它的圆角是「收起胶囊 → 展开卡片」这段形变的一部分，
+  // 让插件把它钉成一个固定值，动效就死了。要换形状该改布局，不是改皮肤。
+  island: ['bg', 'accent', 'blur', 'opacity']
 }
 
 export const SKIN_FILLS = ['none', 'fill', 'fill2', 'line', 'accentFill'] as const
 const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
-function num(v: unknown, min: number, max: number): number | undefined {
+// ===== token 元数据 =====
+//
+// 编辑器要出滑杆、要出范围、要出标签；渲染端要的是 CSS。两边共用这一份规格，
+// 免得「编辑器允许拖到 60，主进程却砍到 48」这种只在保存时才暴露的错位。
+
+export type SkinFieldKind = 'num' | 'bool' | 'select' | 'color' | 'fill'
+
+export interface SkinField {
+  k: keyof SkinTokens
+  kind: SkinFieldKind
+  label: MsgKey
+  min?: number
+  max?: number
+  step?: number
+  /** 显示单位，仅是给数值后面挂个 px */
+  unit?: string
+  /** 0..1 的量，滑杆上按百分比显示 */
+  percent?: boolean
+  /** select 的候选；fill 用 SKIN_FILLS */
+  opts?: string[]
+}
+
+const SKIN_FIELD_META: Record<keyof SkinTokens, SkinField> = {
+  radius: { k: 'radius', kind: 'num', label: 'sk.f.radius', min: 0, max: 48, unit: 'px' },
+  blur: { k: 'blur', kind: 'num', label: 'sk.f.blur', min: 0, max: 40, unit: 'px' },
+  bg: { k: 'bg', kind: 'fill', label: 'sk.f.bg' },
+  accent: { k: 'accent', kind: 'color', label: 'sk.f.accent' },
+  border: { k: 'border', kind: 'bool', label: 'sk.f.border' },
+  icon: { k: 'icon', kind: 'num', label: 'sk.f.icon', min: 16, max: 96, unit: 'px' },
+  gap: { k: 'gap', kind: 'num', label: 'sk.f.gap', min: 0, max: 32, unit: 'px' },
+  pad: { k: 'pad', kind: 'num', label: 'sk.f.pad', min: 0, max: 40, unit: 'px' },
+  opacity: {
+    k: 'opacity',
+    kind: 'num',
+    label: 'sk.f.opacity',
+    min: 0,
+    max: 1,
+    step: 0.05,
+    percent: true
+  }
+}
+
+/** 该槽位可编辑的 token，按「先形状、后材质」的顺序排 */
+export function skinFields(slot: PluginSlot): SkinField[] {
+  return SLOT_SKIN_KEYS[slot].map((k) => SKIN_FIELD_META[k])
+}
+
+// ===== 预设 =====
+//
+// 不写代码的人打开皮肤编辑器，最怕的是一排空滑杆 —— 不知道拖到哪才算好看。
+// 给几套成品当起点，改哪一项都是在「一套像样的东西」上微调。
+
+export type SkinPresetId = 'glass' | 'minimal' | 'solid'
+
+export const SKIN_PRESETS: { id: SkinPresetId; label: MsgKey; tokens: SkinTokens }[] = [
+  {
+    id: 'glass',
+    label: 'sk.preset.glass',
+    tokens: { radius: 20, blur: 28, bg: 'fill', border: true, pad: 14, opacity: 1 }
+  },
+  {
+    id: 'minimal',
+    label: 'sk.preset.minimal',
+    tokens: { radius: 8, blur: 0, bg: 'fill2', border: false, pad: 8, opacity: 0.94 }
+  },
+  {
+    id: 'solid',
+    label: 'sk.preset.solid',
+    tokens: { radius: 14, blur: 0, bg: '#101218', border: true, pad: 12, opacity: 1 }
+  }
+]
+
+/**
+ * 预设套到槽位上：只保留该槽位认得的 token。
+ * Dock 的预设还要带上图标尺寸与间距，否则「换了皮肤图标没变」会让人以为没生效。
+ */
+export function presetSkin(slot: PluginSlot, tokens: SkinTokens): SkinTokens {
+  const allowed = SLOT_SKIN_KEYS[slot]
+  const out: SkinTokens = {}
+  for (const k of allowed) {
+    if (tokens[k] !== undefined) (out as Record<string, unknown>)[k] = tokens[k]
+  }
+  if (slot === 'dock') {
+    out.icon = out.icon ?? 44
+    out.gap = out.gap ?? 10
+  }
+  return out
+}
+
+/** 新建皮肤包的初值：一落盘就是个能看的样子，而不是一排空滑杆 */
+export function defaultSkin(slot: PluginSlot): SkinTokens {
+  switch (slot) {
+    case 'fence':
+      return { radius: 18, blur: 24, bg: 'fill', border: true, pad: 14, opacity: 1 }
+    case 'dock':
+      return { icon: 44, gap: 10, radius: 18, pad: 10, bg: 'fill', blur: 18, opacity: 1 }
+    case 'island':
+      // 圆角不进来：形变动画自己管形状（见 SLOT_SKIN_KEYS 的说明）
+      return { bg: 'fill', accent: '#38bdef', blur: 20, opacity: 1 }
+    default:
+      return { radius: 18, bg: 'fill', border: true, pad: 12, opacity: 1 }
+  }
+}
+
+/** 编辑器读到的皮肤草稿 */
+export interface SkinDraft {
+  id: string
+  /** 该插件占的槽位，决定能改哪些 token */
+  slot: PluginSlot
+  skin: SkinTokens
+  /** 皮肤文件相对路径（保存写回同一个文件） */
+  rel: string
+  /** 内置包随应用分发，只读 */
+  builtin: boolean
+  /** 皮肤文件是否存在：false = 保存时会新建 */
+  exists: boolean
+}
+
+export type SkinSaveResult =
+  | { ok: true }
+  | { ok: false; reason: 'no-plugin' | 'builtin' | 'invalid' | 'write' }
+
+function num(v: unknown, min: number, max: number, integer = true): number | undefined {
   if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
-  return Math.round(Math.min(max, Math.max(min, v)))
+  const c = Math.min(max, Math.max(min, v))
+  // 像素量取整；比例量（opacity）保留两位 —— 取整会把 0.5 变成 1，等于该项没生效
+  return integer ? Math.round(c) : Math.round(c * 100) / 100
 }
 
 /**
@@ -124,8 +260,8 @@ export function normalizeSkin(
     if (v !== undefined) out.pad = v
   }
   if (has('opacity')) {
-    const v = num(r.opacity, 0, 1)
-    if (v !== undefined) out.opacity = Math.min(1, Math.max(0, v))
+    const v = num(r.opacity, 0, 1, false)
+    if (v !== undefined) out.opacity = v
   }
   if (has('border') && typeof r.border === 'boolean') out.border = r.border
 
@@ -145,34 +281,6 @@ export function normalizeSkin(
   return Object.keys(out).length ? out : null
 }
 
-/** 把 token 转成 CSS 自定义属性（渲染端直接 spread 到 style） */
-export function skinToCss(t: SkinTokens): Record<string, string> {
-  const css: Record<string, string> = {}
-  if (t.radius !== undefined) css['--skin-radius'] = `${t.radius}px`
-  if (t.blur !== undefined) css['--skin-blur'] = `blur(${t.blur}px)`
-  if (t.bg !== undefined) css['--skin-bg'] = tokenToCssColor(t.bg)
-  if (t.accent !== undefined) css['--skin-accent'] = t.accent
-  if (t.border !== undefined) css['--skin-border'] = t.border ? '1px' : '0px'
-  if (t.icon !== undefined) css['--skin-icon'] = `${t.icon}px`
-  if (t.gap !== undefined) css['--skin-gap'] = `${t.gap}px`
-  if (t.pad !== undefined) css['--skin-pad'] = `${t.pad}px`
-  if (t.opacity !== undefined) css['--skin-opacity'] = String(t.opacity)
-  return css
-}
-
-function tokenToCssColor(v: string): string {
-  switch (v) {
-    case 'fill':
-      return 'var(--w-fill)'
-    case 'fill2':
-      return 'var(--w-fill-2)'
-    case 'line':
-      return 'var(--w-line)'
-    case 'accentFill':
-      return 'var(--w-accent-fill)'
-    case 'none':
-      return 'transparent'
-    default:
-      return v
-  }
-}
+// token → CSS 的转换只有一处：渲染端 pluginSlots.ts 的 skinStyle。
+// 这里刻意不再提供第二份实现 —— 两条出口迟早会不一致，
+// 表现出来就是「编辑器里预览对了，桌面上却不对」。

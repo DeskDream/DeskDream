@@ -14,6 +14,8 @@
   display: flex;
   flex-direction: column;
   position: relative;
+  /* 皮肤 bg:fill 的基准色（与下面这行同源，改底色要一起改） */
+  --skin-surface: 16 18 26;
   /* 与小部件卡片同一套玻璃材质：圆角 22、同底色、同描边 */
   background: rgba(16, 18, 26, 0.86);
   border: 1px solid rgb(var(--glass) / 0.14);

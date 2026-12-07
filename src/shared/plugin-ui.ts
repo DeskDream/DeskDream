@@ -15,6 +15,9 @@
 import { safeRelPath } from './plugins'
 import type { SkinTokens } from './plugin-slots'
 
+/** 编辑器契约类型统一从这一处再导出：preload 与 d.ts 不必分别认两个模块 */
+export type { SkinDraft, SkinSaveResult, SkinTokens } from './plugin-slots'
+
 /** 清单里声明的 UI 版本：宿主只渲染 <= 本值 */
 export const PLUGIN_UI_VERSION = 1
 

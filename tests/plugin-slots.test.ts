@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeSkin, skinToCss, slotOfKind, SINGLETON_SLOTS } from '../src/shared/plugin-slots'
+import {
+  SKIN_PRESETS,
+  defaultSkin,
+  normalizeSkin,
+  presetSkin,
+  skinFields,
+  skinSlotOfKind,
+  slotOfKind,
+  SINGLETON_SLOTS,
+  SLOT_SKIN_KEYS
+} from '../src/shared/plugin-slots'
 import { pluginIdOfType, pluginWidgetType } from '../src/shared/plugin-id'
 
 describe('slotOfKind', () => {
@@ -59,16 +69,60 @@ describe('normalizeSkin', () => {
     expect(normalizeSkin({ nope: 1 }, 'fence')).toBeNull()
   })
 
-  it('token 转 CSS 变量', () => {
-    expect(skinToCss({ radius: 16, blur: 24, bg: 'fill', icon: 48, opacity: 0.9 })).toEqual({
-      '--skin-radius': '16px',
-      '--skin-blur': 'blur(24px)',
-      '--skin-bg': 'var(--w-fill)',
-      '--skin-icon': '48px',
-      '--skin-opacity': '0.9'
-    })
-    expect(skinToCss({ bg: '#123456' })['--skin-bg']).toBe('#123456')
-    expect(skinToCss({})).toEqual({})
+  it('opacity 不取整：0.5 不能变成 1', () => {
+    // 取整会把 0.5 抹成 1，等于「不透明度」这一项永远只能取 0 或 1
+    expect(normalizeSkin({ opacity: 0.5 }, 'fence')!.opacity).toBe(0.5)
+    expect(normalizeSkin({ opacity: 0.35 }, 'fence')!.opacity).toBe(0.35)
+    expect(normalizeSkin({ opacity: 0 }, 'fence')!.opacity).toBe(0)
+  })
+})
+
+describe('skinSlotOfKind', () => {
+  it('只有三个表面槽位能挂皮肤，部件与壁纸、桌宠不能', () => {
+    expect(skinSlotOfKind('fence-skin')).toBe('fence')
+    expect(skinSlotOfKind('dock-icons')).toBe('dock')
+    expect(skinSlotOfKind('island-panel')).toBe('island')
+    // 部件卡的外观写在 ui.json 的节点属性里，不走皮肤
+    expect(skinSlotOfKind('widget')).toBeNull()
+    expect(skinSlotOfKind('wallpaper')).toBeNull()
+    expect(skinSlotOfKind('pet')).toBeNull()
+  })
+})
+
+describe('皮肤 token 元数据', () => {
+  it('编辑器给出的字段与归一化接受的范围是同一套', () => {
+    for (const slot of ['fence', 'dock', 'island'] as const) {
+      const keys = skinFields(slot).map((f) => f.k)
+      expect(keys).toEqual(SLOT_SKIN_KEYS[slot])
+      for (const f of skinFields(slot)) {
+        expect(f.label.startsWith('sk.f.')).toBe(true)
+        if (f.kind === 'num') {
+          // 越界值该被夹紧到 meta 给的区间：滑杆拖不到外面，手写 JSON 也一样
+          const over = normalizeSkin({ [f.k]: (f.max ?? 1) + 1000 }, slot)
+          expect(over![f.k]).toBe(f.max)
+          const under = normalizeSkin({ [f.k]: (f.min ?? 0) - 1000 }, slot)
+          expect(under![f.k]).toBe(f.min)
+        }
+      }
+    }
+  })
+
+  it('默认皮肤一落盘就有效（新包不能是空 token）', () => {
+    for (const slot of ['widget', 'fence', 'dock', 'island'] as const) {
+      expect(normalizeSkin(defaultSkin(slot), slot)).not.toBeNull()
+    }
+  })
+
+  it('预设套到槽位上只保留该槽位认得的 token，Dock 补上图标尺寸', () => {
+    const glass = SKIN_PRESETS[0].tokens
+    // accent 不在分区的白名单里
+    const fence = presetSkin('fence', { ...glass, accent: '#ff0000' })
+    expect(fence.accent).toBeUndefined()
+    expect(normalizeSkin(fence, 'fence')).not.toBeNull()
+    const dock = presetSkin('dock', glass)
+    expect(dock.icon).toBe(44)
+    expect(dock.gap).toBe(10)
+    expect(normalizeSkin(dock, 'dock')).not.toBeNull()
   })
 })
 
