@@ -7,7 +7,13 @@ import { app } from 'electron'
 import { join } from 'path'
 import { loadJsonSync, saveJsonSync } from './json-store'
 
-const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
+/**
+ * 键名：小写字母 / 数字 / 连字符，允许尾部挂一段 `:实例 id` 的后缀。
+ * 冒号只用于「前缀:实例」这种分组（如 `dd-weather-data:widget-ab12cd34`）：
+ * 它是 JSON 对象的键，不参与文件名拼接，所以不需要像路径那样禁掉；
+ * 但不能出现在首尾、也不能出现两次，避免出现 `::` 或空段这种没意义的键。
+ */
+const KEY_RE = /^[a-z0-9][a-z0-9-]{0,63}(?::[a-z0-9][a-z0-9-]{0,63})?$/
 /** 单键上限：启动台图标是 dataURL，留足空间但不接受无限大输入 */
 const MAX_VALUE = 8 * 1024 * 1024
 

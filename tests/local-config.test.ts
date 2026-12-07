@@ -69,4 +69,23 @@ describe('local-config 落盘', () => {
     m.configSet('dd-huge', 'x'.repeat(8 * 1024 * 1024 + 1))
     expect(m.configAll()).toEqual({})
   })
+
+  it('允许「前缀:实例 id」的键（天气缓存按部件存一份）', async () => {
+    const m = await loadModule()
+    m.configSet('dd-weather-data:widget-ab12cd34', '{"temp":3}')
+    m.configSet('dd-mon-prefs-widget-ab12cd34', '{"cpu":false}')
+    expect(m.configAll()).toEqual({
+      'dd-weather-data:widget-ab12cd34': '{"temp":3}',
+      'dd-mon-prefs-widget-ab12cd34': '{"cpu":false}'
+    })
+  })
+
+  it('冒号只能出现在中间且只能有一个', async () => {
+    const m = await loadModule()
+    m.configSet(':leading', 'x')
+    m.configSet('trailing:', 'x')
+    m.configSet('a::b', 'x')
+    m.configSet('a:b:c', 'x')
+    expect(m.configAll()).toEqual({})
+  })
 })
