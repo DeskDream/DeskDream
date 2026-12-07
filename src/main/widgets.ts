@@ -2,6 +2,8 @@ import { IPC } from '../shared/ipc'
 
 /** 搜索框是一条单行控件：卡片高度固定 78（渲染、命中判定、落盘三处共用） */
 const SEARCH_BAR_H = 78
+/** 搜索条默认宽度：与设置面板的「宽 480」档位对齐 */
+const SEARCH_DEFAULT_W = 480
 /**
  * 小部件系统：内置日历 / 备忘录 + 用户导入的 HTML 小部件。
  *
@@ -45,7 +47,8 @@ import {
   registerOccupiedProvider
 } from './placement'
 import { loadRenderer, lockThirdPartyWindow } from './load'
-import { loadJson, saveJson } from './json-store'
+import { loadJson, saveJson, backupJson } from './json-store'
+import { decideSave } from './widgets-guard'
 import {
   findSwapTarget,
   GRID_GAP,
@@ -99,6 +102,11 @@ export const BUILTIN_WIDGETS: WidgetDef[] = WIDGETS.map((w) => ({
 const windows = new Map<string, BrowserWindow>()
 let configs: WidgetConfig[] = []
 let loaded = false
+/**
+ * 磁盘上 widgets.json 里现有的条目数：写入前的比对基准。
+ * 只在启动读盘与写入成功后更新，避免每次 save 都多读一次盘。
+ */
+let persistedCount = 0
 /** 开机「仅显示启动台」模式：本次启动不创建小部件窗口（可从商店/托盘恢复） */
 let startupSuppressed = false
 
@@ -144,6 +152,8 @@ async function load(): Promise<void> {
   if (loaded) return
   const r = await loadJson<WidgetConfig[]>(configPath())
   if (Array.isArray(r.value)) configs = r.value
+  persistedCount = configs.length
+  void reportEmptyConfig()
   // 已下架的内置类型（音频频谱）：配置里残留的直接丢弃并回写，避免渲染端拿到未知类型
   const before = configs.length
   configs = configs.filter((c) => c.type === 'custom-html' || widgetMeta(c.type) !== undefined)
@@ -152,19 +162,29 @@ async function load(): Promise<void> {
   // 并重排为整齐的行式布局；写 layoutV 防止覆盖用户之后的手动摆放。
   let dirty = false
   for (const c of configs) {
+    if (c.type === 'search') continue
     if (c.layoutV !== LAYOUT_V) dirty = true
   }
   if (dirty) {
+    // 只有尺寸真的反推不回来（layout 不是合法预设）才动位置：
+    // 否则「补个版本号」不该把用户摆好的卡片重排一遍
+    let resized = false
     for (const c of configs) {
+      // 搜索条的宽度由自己的档位管理、高度固定成一条，不参与尺寸归一
+      if (c.type === 'search') continue
       if (isWidgetLayout(c.layout)) continue
       const layout = nearestLayout(c.width ?? 280, c.height ?? 360)
       const dims = layoutDims(layout)
       c.layout = layout
       c.width = dims.width
       c.height = dims.height
+      resized = true
     }
-    packLayout(configs)
-    for (const c of configs) c.layoutV = LAYOUT_V
+    if (resized) packLayout(configs)
+    for (const c of configs) {
+      if (c.type === 'search') continue
+      c.layoutV = LAYOUT_V
+    }
     void save()
   }
   // 智能搜索改版：旧的 2×2 大卡一次性收成 2×1 搜索条（只调整它自己，不重排其它部件）
@@ -176,11 +196,10 @@ async function load(): Promise<void> {
     if ((c.uiV ?? 0) >= 2 && c.height === SEARCH_BAR_H) continue
     searchChanged = true
     c.uiV = 2
-    if (c.layout !== '2x1') {
-      const dims = layoutDims('2x1')
-      c.layout = '2x1'
-      c.width = dims.width
-    }
+    c.layout = '2x1'
+    // 宽度是用户在设置面板选的档位（300 / 380 / 480 / 600），这里只把历史遗留的越界值夹回默认，
+    // 绝不能写成 2x1 预设的 308 —— 那会把用户选的「宽」档静默改窄
+    if (c.width === undefined || c.width < 300 || c.width > 600) c.width = SEARCH_DEFAULT_W
     c.height = SEARCH_BAR_H
   }
   if (searchChanged) void save()
@@ -242,11 +261,65 @@ function packLayout(list: WidgetConfig[]): void {
   }
 }
 
-async function save(): Promise<void> {
+/** 留档文件名用的时间戳：本地时间、可读、按字典序即时间序，且不含冒号（Windows 文件名禁用） */
+function stamp(): string {
+  const d = new Date()
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`
+}
+
+/**
+ * 启动时配置为空、旁边却有留档：说明之前某一轮把配置写空过。
+ * 只把线索打进日志（文件路径 + 部件数），不自动恢复 —— 用户真的删空过也是一种可能，
+ * 自动复活卡片比少一张卡更让人困惑。
+ */
+async function reportEmptyConfig(): Promise<void> {
+  if (persistedCount > 0) return
   try {
-    await saveJson(configPath(), configs)
+    const bak = await loadJson<WidgetConfig[]>(`${configPath()}.bak`)
+    if (Array.isArray(bak.value) && bak.value.length > 0) {
+      console.warn(
+        '[widgets] 当前配置为空，但备份里有 %d 个部件，可从 %s.bak 恢复',
+        bak.value.length,
+        configPath()
+      )
+    }
   } catch {
-    /* 写入失败不影响运行 */
+    /* 只是日志，失败不影响启动 */
+  }
+}
+
+/**
+ * 落盘配置。与普通 JSON 写入的区别：写之前先比一次条目数。
+ * - 清空：只有调用方声明了 allowEmpty（用户删掉最后一张卡）才写，否则拒绝并留档；
+ * - 一次少两张以上：写前把上一版复制成 widgets.json.bak（滚动一份）。
+ * 普通操作用户感觉不到这两条，事故时能救回坐标。
+ */
+async function save(opts: { allowEmpty?: boolean } = {}): Promise<void> {
+  const file = configPath()
+  const next = configs.length
+  const decision = decideSave({
+    prevCount: persistedCount,
+    nextCount: next,
+    allowEmpty: opts.allowEmpty
+  })
+  try {
+    if (decision === 'refuse-empty') {
+      const kept = await backupJson(file, `rejected-${stamp()}`, { unique: true })
+      console.error(
+        '[widgets] 拒绝把 %d 个部件的配置写成空列表，原文件已留档: %s',
+        persistedCount,
+        kept
+      )
+      return
+    }
+    if (decision === 'snapshot-write') {
+      await backupJson(file, 'bak')
+    }
+    await saveJson(file, configs)
+    persistedCount = next
+  } catch (err) {
+    console.error('[widgets] 配置写入失败:', err)
   }
 }
 
@@ -851,17 +924,23 @@ export async function addWidget(
   const dims = layoutDims(l)
   // 搜索框只占一条：新建时也用 SEARCH_BAR_H，别让配置比渲染高出一截
   const boxH = type === 'search' ? SEARCH_BAR_H : dims.height
-  const spot = findFreeSpot(dims.width, boxH)
+  // 2x1 预设的宽度是 308，对「徽标 + 输入框 + 引擎按钮」太挤，新建直接用「宽」档 480
+  const boxW = type === 'search' ? SEARCH_DEFAULT_W : dims.width
+  const spot = findFreeSpot(boxW, boxH)
   const cfg: WidgetConfig = {
     id: newId(),
     type,
     name: WIDGET_LABEL[type] ? t(WIDGET_LABEL[type]) : meta.name,
     layout: l,
-    width: dims.width,
+    width: boxW,
     height: boxH,
     visible: true,
     x: spot.x,
-    y: spot.y
+    y: spot.y,
+    // 新建就带上迁移版本：否则下次启动会被当成「旧配置」再归一/重排一遍，
+    // 坐标被挪走、搜索条的宽度也被改回预设宽
+    layoutV: LAYOUT_V,
+    ...(type === 'search' ? { uiV: 2 } : {})
   }
   configs.push(cfg)
   await save()
@@ -904,7 +983,7 @@ export async function removeWidget(id: string, opts?: { confirm?: boolean }): Pr
   }
   configs = configs.filter((x) => x.id !== id)
   boardHotzones.delete(id)
-  await save()
+  await save({ allowEmpty: true })
   const win = windows.get(id)
   if (win && !win.isDestroyed()) win.destroy()
   // 内置部件从板上摘除；最后一块移除后板窗口整块销毁

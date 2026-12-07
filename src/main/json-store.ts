@@ -3,7 +3,7 @@
  * 之前直接 writeFile 到目标文件，断电/崩溃恰好写一半就会留下半截 JSON，
  * 而读取端 catch 后当「首次运行」处理，下一次 save 会把原配置彻底覆盖。
  */
-import { mkdir, readFile, rename, writeFile } from 'fs/promises'
+import { access, copyFile, mkdir, readFile, rename, writeFile } from 'fs/promises'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { dirname } from 'path'
 import { randomBytes } from 'crypto'
@@ -91,4 +91,38 @@ export function saveJsonSync(file: string, value: unknown): void {
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
   writeFileSync(tmp, JSON.stringify(value, null, 2))
   renameSync(tmp, file)
+}
+
+/**
+ * 把现有文件复制一份留档（不解析、不改内容），返回留档路径。
+ *
+ * 用 copy 而不是 rename：留档过程本身不能制造「目标文件短暂不存在」的窗口，
+ * 否则恰好这时崩溃就等于没配置。固定名（如 `bak`）会覆盖上一份，用一份滚动副本；
+ * unique=true 时按时间戳系列留多份，用于记录事故现场。
+ * 源文件不存在返回 null。
+ */
+export async function backupJson(
+  file: string,
+  suffix: string,
+  opts?: { unique?: boolean }
+): Promise<string | null> {
+  try {
+    await access(file)
+  } catch {
+    return null
+  }
+  const base = `${file}.${suffix}`
+  let dest = base
+  if (opts?.unique) {
+    for (let i = 2; i < 100; i++) {
+      try {
+        await access(dest)
+        dest = `${base}-${i}`
+      } catch {
+        break
+      }
+    }
+  }
+  await copyFile(file, dest)
+  return dest
 }

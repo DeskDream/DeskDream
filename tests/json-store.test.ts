@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
 import { tmpdir } from 'os'
-import { loadJson, loadJsonSync, saveJson, saveJsonSync } from '../src/main/json-store'
+import { loadJson, loadJsonSync, backupJson, saveJson, saveJsonSync } from '../src/main/json-store'
 
 async function tempDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'dd-json-'))
@@ -54,6 +54,39 @@ describe('json-store 原子读写', () => {
     await writeFile(file, 'not-json')
     const bad = loadJsonSync(file)
     expect(bad.corrupt).toBe(true)
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('留档是复制而非改名：原件仍在，内容一致', async () => {
+    const dir = await tempDir()
+    const file = join(dir, 'widgets.json')
+    await saveJson(file, [{ id: 'a' }])
+    const bak = await backupJson(file, 'bak')
+    expect(bak).toBe(`${file}.bak`)
+    expect(await readFile(file, 'utf-8')).toBe(await readFile(bak as string, 'utf-8'))
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('固定名留档覆盖上一份，unique 留档另起序号不覆盖', async () => {
+    const dir = await tempDir()
+    const file = join(dir, 'widgets.json')
+    await saveJson(file, [1])
+    await backupJson(file, 'bak')
+    await saveJson(file, [2])
+    await backupJson(file, 'bak')
+    expect(JSON.parse(await readFile(`${file}.bak`, 'utf-8'))).toEqual([2])
+
+    const first = await backupJson(file, 'rejected-2026-12-07T09-40-12', { unique: true })
+    const second = await backupJson(file, 'rejected-2026-12-07T09-40-12', { unique: true })
+    expect(first).toBe(`${file}.rejected-2026-12-07T09-40-12`)
+    expect(second).toBe(`${file}.rejected-2026-12-07T09-40-12-2`)
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it('源文件不存在时不产生空留档', async () => {
+    const dir = await tempDir()
+    expect(await backupJson(join(dir, 'none.json'), 'bak')).toBeNull()
+    expect(await readdir(dir)).toEqual([])
     await rm(dir, { recursive: true, force: true })
   })
 })
