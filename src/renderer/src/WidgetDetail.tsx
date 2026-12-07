@@ -57,7 +57,7 @@ function Body({ cfg }: { cfg: WidgetConfig }): React.JSX.Element {
     case 'memo':
       return <MemoDetail id={cfg.id} />
     case 'monitor':
-      return <MonitorDetail />
+      return <MonitorDetail id={cfg.id} />
     case 'clipboard':
       return <ClipboardDetail />
     case 'notifications':

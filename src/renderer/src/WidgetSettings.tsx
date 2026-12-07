@@ -48,6 +48,13 @@ import {
   type Engine,
   type SearchFlags
 } from './widgets/searchConfig'
+import {
+  flipPref,
+  loadPrefs,
+  savePrefs,
+  type MonKey,
+  type MonitorPrefs
+} from './widgets/monitorPrefs'
 import './assets/widget-settings.css'
 
 type IconFn = (p: { size?: number }) => React.JSX.Element
@@ -930,8 +937,44 @@ function SearchEditor({ id, width }: { id: string; width: number }): React.JSX.E
 }
 
 const INFO_KEY: Record<string, MsgKey> = {
-  monitor: 'wset.info.monitor',
   'custom-html': 'wset.info.customHtml'
+}
+
+/** 监控指标开关：卡片与详情面板读同一份（四项全关会让卡片空白，面板里拦掉） */
+const MON_ROWS: { k: MonKey; name: MsgKey; desc: MsgKey }[] = [
+  { k: 'cpu', name: 'widget.mon.cpu', desc: 'wset.mon.cpuDesc' },
+  { k: 'mem', name: 'widget.mon.mem', desc: 'wset.mon.memDesc' },
+  { k: 'disk', name: 'wdt.disk', desc: 'wset.mon.diskDesc' },
+  { k: 'net', name: 'wdt.net', desc: 'wset.mon.netDesc' }
+]
+
+function MonitorEditor({ id }: { id: string }): React.JSX.Element {
+  const t = useT()
+  const [prefs, setPrefs] = useState<MonitorPrefs>(() => loadPrefs(id))
+
+  const flip = (k: MonKey): void => {
+    const next = flipPref(prefs, k)
+    if (!next) return
+    setPrefs(next)
+    savePrefs(id, next)
+  }
+
+  return (
+    <div>
+      {MON_ROWS.map(({ k, name, desc }) => (
+        <button className="wset-row" key={k} onClick={() => flip(k)}>
+          <span className="wset-row-info">
+            <span className="wset-row-name">{t(name)}</span>
+            <span className="wset-row-desc">{t(desc)}</span>
+          </span>
+          <span className={`wset-switch${prefs[k] ? ' on' : ''}`}>
+            <i />
+          </span>
+        </button>
+      ))}
+      <div className="wset-hint">{t('wset.mon.keepOne')}</div>
+    </div>
+  )
 }
 
 // ===== 主面板 =====
@@ -1059,6 +1102,9 @@ export default function WidgetSettings(): React.JSX.Element {
       break
     case 'search':
       content = <SearchEditor id={cfg.id} width={cfg.width ?? 0} />
+      break
+    case 'monitor':
+      content = <MonitorEditor id={cfg.id} />
       break
     case 'clipboard':
       content = <ClipboardPanel />

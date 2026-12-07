@@ -29,8 +29,8 @@ const CONFIG_KEYS = [
 ] as const
 
 const managed = new Set<string>(CONFIG_KEYS)
-/** 带实例 id 的动态键（每个天气小部件独立缓存，重启后仍可秒出旧数据） */
-const MANAGED_PREFIXES = ['dd-weather-data:']
+/** 带实例 id 的动态键（每个天气 / 监控小部件独立存偏好，重启后仍按原样显示） */
+const MANAGED_PREFIXES = ['dd-weather-data:', 'dd-mon-prefs-']
 const isManaged = (key: string): boolean =>
   managed.has(key) || MANAGED_PREFIXES.some((p) => key.startsWith(p))
 let hydrated = false
