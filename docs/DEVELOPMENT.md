@@ -323,7 +323,46 @@ resources/wallpapers|pet-models/
 协程式的**旧 pong 不复活**：`frameHealthSeen` 对 `dead` 直接返回原状态，避免一条迟到的回包把
 已经换掉的卡片又点亮。
 
-**还没做**：装包时的签名校验、插件窗口的显式内存上限。
+**还没做**：插件窗口的显式内存上限。（签名校验已在 P4 落地，见 6.7。）
+
+### 6.7 插件包签名与版本检查（P4）
+
+**签名**：Ed25519（Node crypto 原生，无第三方依赖）。`scripts/sign-plugin.mjs` 三个子命令：
+
+```bash
+node scripts/sign-plugin.mjs genkeys        # 首次：生成密钥对，公钥 hex 打印出来嵌进 src/main/plugin-sign.ts
+node scripts/sign-plugin.mjs sign <dir>...  # 给包签名（写包根 signature.json）
+node scripts/sign-plugin.mjs verify <dir>...
+```
+
+- 私钥 `scripts/plugin-signing.private.pem` **已 gitignore，只在发布机存在**，绝不提交、绝不打进安装包。
+- 签的是**语义内容**：manifest 原始 JSON（键序无关，canonicalJson 递归排序）+ 白名单文件
+  （`.json .js .mjs .cjs .html .htm .css .svg .wasm .ttf .otf .woff .woff2`）的 sha256。
+  id/version/kind 提升进载荷顶层 —— 把 A 包的 signature.json 复制给 B 包验不过。
+- **媒体大文件不参与签名**（图片/视频/音频/模型二进制）：资源型没有执行面，它们是体积大头，
+  全量哈希会让导入肉眼可见地变慢。代价是交换媒体文件不触发 invalid —— 可接受。
+- 验签状态四档（`PluginEntry.sig`）：`official`（内置包）/ `verified` / `unsigned` / `invalid`。
+  扫描时对带 signature.json 的包**重验**（白名单都是小文件，成本可忽略）—— 落盘后的本地
+  改动会被当场发现。invalid 不是禁用：商店红徽标 + 代码型安装弹窗强警告（type: warning）。
+- 导入确认弹窗整合三类信息：权限清单（代码型必弹）、签名警告（unsigned 提示 / invalid 强警告）、
+  **降级提示**（`cmpVersion` 判出导入版本 < 已装版本时任何 kind 都弹）。纯资源型 + 正常签名 +
+  非降级 = 不弹窗，维持「资源导入不打扰」的原则。
+
+**安装包（NSIS）代码签名**：`build.forceCodeSigning: false` 显式声明开发机无证书也允许出包。
+真实发布时买一份 OV/EV 代码签名证书，出包前设：
+
+```bash
+# Windows（signtool 由 electron-builder 自动调用）
+set CSC_LINK=E:\certs\deskdream.codesign.pfx
+set CSC_KEY_PASSWORD=***
+npm run dist
+```
+
+EV 证书（硬件 token）需要 `signtoolOptions.additionalCertificateFile` 或厂商自己的签名工具走
+afterSign 钩子。没有证书时 SmartScreen 会报「未知发布者」—— 这与插件签名无关，是安装包层面的事。
+
+**测试**：`tests/plugin-sign.test.ts`（23 条）—— roundtrip、篡改 manifest/文件/删文件、
+跨包复制签名、键序重排仍通过、三态判定、cmpVersion 语义、发布密钥配对（条件执行）。
 
 ## 7. 主题与样式
 

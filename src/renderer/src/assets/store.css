@@ -353,6 +353,36 @@ html.store-page #root {
   transform: translateY(-1px);
 }
 
+/* 签名徽章（P4）：与官方徽章同形不同色 —— 已验证绿、未验证灰、签名无效红。
+   颜色是语义：用户扫一眼列表就知道哪些包的内容来源可信 */
+.store-badge-sig {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 7px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  transform: translateY(-1px);
+}
+.store-badge-sig.verified {
+  color: #e7f8ee;
+  background: linear-gradient(135deg, #22c55e, #16a34a);
+  box-shadow: 0 1px 4px rgba(22, 163, 74, 0.35);
+}
+.store-badge-sig.unsigned {
+  color: #9ca3af;
+  background: rgba(148, 163, 184, 0.16);
+}
+.store-badge-sig.invalid {
+  color: #fff1f1;
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  box-shadow: 0 1px 4px rgba(220, 38, 38, 0.4);
+}
+
 .art-calendar { background: linear-gradient(150deg, rgba(14, 116, 144, 0.55), rgba(15, 23, 42, 0.96)); }
 .art-memo { background: linear-gradient(150deg, rgba(180, 130, 60, 0.4), rgba(15, 23, 42, 0.96)); }
 .art-weather { background: linear-gradient(150deg, rgba(56, 132, 255, 0.5), rgba(15, 23, 42, 0.96)); }

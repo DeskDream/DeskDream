@@ -38,6 +38,8 @@ import { starterDoc } from '../shared/plugin-ui'
 import { isCodePlugin } from '../shared/plugin-bridge'
 import { PLUGIN_SDK_PATH, PLUGIN_SDK_SOURCE } from '../shared/plugin-sdk'
 import { pluginUrl } from '../shared/plugins'
+import { verifyPluginSignature, type PluginSigStatus } from './plugin-sign'
+import { cmpVersion } from '../shared/plugin-sign'
 import type { WidgetLayout } from '../shared/widgets'
 import {
   defaultSkin,
@@ -61,6 +63,8 @@ export interface PluginEntry {
   dir: string
   builtin: boolean
   legacy: boolean
+  /** 签名状态：内置包信任随包发布（official），其余看验签结果 */
+  sig: 'official' | PluginSigStatus
   /** 壁纸包的媒介类型（kind=wallpaper 时有值） */
   media?: PluginMedia
   /** 桌宠模型信息（kind=pet 时有值） */
@@ -323,6 +327,8 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
         if (!manifest) continue
         const entry = manifest.entry
         if (entry && !existsSync(join(dir, entry))) continue
+        // 签名验证：用原始清单对象重建载荷（归一化会裁字段，签的是作者写的内容）
+        const sig = spec.builtin && !existsSync(join(dir, 'signature.json')) ? 'official' : await verifyPluginSignature(dir, raw)
         // 新格式桌宠包：按入口扩展名反推模型类型，否则渲染端拿不到 kind/entry
         let pet: PluginPetInfo | undefined
         if (manifest.kind === 'pet' && entry) {
@@ -343,6 +349,7 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
           dir,
           builtin: spec.builtin,
           legacy: false,
+          sig,
           ...(manifest.kind === 'wallpaper' ? { media: manifest.media ?? 'static' } : {}),
           ...(pet ? { pet } : {})
         })
@@ -359,6 +366,7 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
           dir,
           builtin: spec.builtin,
           legacy: true,
+          sig: spec.builtin ? 'official' : 'unsigned',
           media: manifest.media ?? 'static'
         })
         continue
@@ -384,6 +392,7 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
           dir,
           builtin: spec.builtin,
           legacy: true,
+          sig: spec.builtin ? 'official' : 'unsigned',
           pet: pet.pet
         })
       }
@@ -695,7 +704,7 @@ function slugId(name: string): string {
 async function readPackManifest(
   root: string,
   fallbackId: string
-): Promise<{ manifest: PluginManifest; legacy: boolean } | null> {
+): Promise<{ manifest: PluginManifest; legacy: boolean; raw?: unknown } | null> {
   const manifestPath = join(root, 'manifest.json')
   if (existsSync(manifestPath)) {
     try {
@@ -709,7 +718,7 @@ async function readPackManifest(
       for (const rel of [manifest.ui, manifest.skin]) {
         if (rel && !existsSync(join(root, rel))) return null
       }
-      return { manifest, legacy: false }
+      return { manifest, legacy: false, raw }
     } catch {
       return null
     }
@@ -746,32 +755,58 @@ async function readPackManifest(
 /**
  * 安装确认：代码型插件会执行别人的脚本，装之前必须把「它能要什么」摆在用户眼前。
  * 资源型（壁纸 / 桌宠）只是一堆文件，不弹窗 —— 每次都问只会训练用户盲点「确定」。
+ * 但资源型也有两条必须弹的：签名无效（内容可能被篡改）与降级覆盖（把新版换成旧版）。
  *
  * 用系统模态框而不是页内弹窗：这条链路的权威在主进程，确认与落盘之间不该有渲染端
  * 缓存或事件顺序介入的空间。
  */
-async function confirmCodePlugin(
+async function confirmInstall(
   win: BrowserWindow | null,
-  manifest: PluginManifest
+  manifest: PluginManifest,
+  opts: { sig?: PluginSigStatus; downgradeFrom?: string }
 ): Promise<boolean> {
-  if (!isCodePlugin(manifest.kind, manifest.entry)) return true
-  const perms = manifest.permissions ?? []
-  const listed = perms.map((p) => `• ${t(PLUGIN_PERMISSION_LABEL[p] ?? 'perm.net')}`).join('\n')
-  const opts: Electron.MessageBoxOptions = {
-    type: 'question',
+  const code = isCodePlugin(manifest.kind, manifest.entry)
+  const sigInvalid = opts.sig === 'invalid'
+  // 纯资源型 + 有效签名 + 非降级：没有需要用户拍板的事，不弹
+  if (!code && !sigInvalid && !opts.downgradeFrom) return true
+
+  const lines: string[] = []
+  if (code) {
+    const perms = manifest.permissions ?? []
+    const listed = perms
+      .map((p) => `• ${t(PLUGIN_PERMISSION_LABEL[p] ?? 'perm.net')}`)
+      .join('\n')
+    lines.push(perms.length ? `${t('plugin.installPermBody')}\n${listed}` : t('plugin.installNoPerm'))
+    if (opts.sig === 'unsigned') lines.push(t('plugin.sigWarnUnverified'))
+  }
+  if (sigInvalid) lines.push(t('plugin.sigWarnInvalid'))
+  if (opts.downgradeFrom) {
+    lines.push(t('plugin.downgradeLine', { old: opts.downgradeFrom, ver: manifest.version }))
+  }
+  const warn = sigInvalid
+  const opts2: Electron.MessageBoxOptions = {
+    type: warn ? 'warning' : 'question',
     buttons: [t('plugin.installAllow'), t('plugin.installCancel')],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
     title: t('plugin.installTitle', { name: manifest.name }),
     message: t('plugin.installTitle', { name: manifest.name }),
-    detail: perms.length ? `${t('plugin.installPermBody')}\n\n${listed}` : t('plugin.installNoPerm')
+    detail: lines.join('\n\n')
   }
   const r = win
-    ? await dialog.showMessageBox(win, opts)
-    : await dialog.showMessageBox(opts)
+    ? await dialog.showMessageBox(win, opts2)
+    : await dialog.showMessageBox(opts2)
   // 留一条记录：安装时刻用户对哪些权限说了「可以」，事后有据可查
-  console.log('[plugin] install confirm', manifest.id, perms.join(',') || '(none)', '->', r.response === 0)
+  console.log(
+    '[plugin] install confirm',
+    manifest.id,
+    (manifest.permissions ?? []).join(',') || '(none)',
+    opts.sig ?? '',
+    opts.downgradeFrom ? `downgrade(${opts.downgradeFrom})` : '',
+    '->',
+    r.response === 0
+  )
   return r.response === 0
 }
 
@@ -804,10 +839,23 @@ export async function importPluginArchive(): Promise<PluginImportResult> {
     const detected = await readPackManifest(root, slugId(base))
     if (!detected) return { ok: false, error: t('err.pluginBadManifest') }
 
+    // 签名验证（导入时刻做一次，落盘后由扫描按现状重验）
+    const sig = detected.raw ? await verifyPluginSignature(root, detected.raw) : 'unsigned'
+
     // 目标 id 已存在（同一插件重装）：覆盖安装，保留启用状态与配置
     const id = detected.manifest.id
     // 覆盖安装也要再确认一次：新版本可能多要了一项权限，用户授权的是「这一版」
-    if (!(await confirmCodePlugin(BrowserWindow.getFocusedWindow(), detected.manifest))) {
+    const existing = await getPlugin(id)
+    const downgradeFrom =
+      existing && cmpVersion(existing.manifest.version, detected.manifest.version) > 0
+        ? existing.manifest.version
+        : undefined
+    if (
+      !(await confirmInstall(BrowserWindow.getFocusedWindow(), detected.manifest, {
+        sig,
+        ...(downgradeFrom ? { downgradeFrom } : {})
+      }))
+    ) {
       return { ok: false, canceled: true }
     }
     await loadState()
@@ -965,6 +1013,8 @@ export interface PluginPublicInfo {
   builtin: boolean
   legacy: boolean
   enabled: boolean
+  /** 签名状态徽标：官方（内置）/ 已验证 / 未验证 / 签名无效 */
+  sig: 'official' | PluginSigStatus
   permissions?: PluginPermission[]
   preview: string | null
   /** 部件允许的布局（编辑器据此选预览尺寸） */
@@ -988,6 +1038,7 @@ export async function publicPluginList(): Promise<PluginPublicInfo[]> {
       builtin: p.builtin,
       legacy: p.legacy,
       enabled: isEnabled(p.manifest.id),
+      sig: p.sig,
       ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
       preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
       ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {}),

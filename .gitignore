@@ -9,3 +9,4 @@ Thumbs.db
 tmp-store/
 .build-cache-trash/
 .tmp-*.mjs
+scripts/plugin-signing.private.pem

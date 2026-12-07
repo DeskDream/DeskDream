@@ -39,6 +39,8 @@ type PluginEntry = {
   builtin: boolean
   legacy: boolean
   enabled: boolean
+  /** 签名状态：官方（内置）/ 已验证 / 未验证 / 签名无效（与主进程 PluginPublicInfo.sig 对齐） */
+  sig?: 'official' | 'verified' | 'unsigned' | 'invalid'
   permissions?: string[]
   preview: string | null
   /** 代码型插件：入口是 HTML，桌面里跑在 iframe 沙箱中 */
@@ -1140,6 +1142,16 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         <i className="store-plugin-ver">v{p.version}</i>
                         {p.builtin && (
                           <i className="store-badge-official">{t('plugin.builtin')}</i>
+                        )}
+                        {/* 来源徽标：内置已标「官方」，非内置按验签结果分三档 */}
+                        {p.sig === 'invalid' && (
+                          <i className="store-badge-sig invalid">{t('plugin.sig.invalid')}</i>
+                        )}
+                        {!p.builtin && p.sig === 'verified' && (
+                          <i className="store-badge-sig verified">{t('plugin.sig.verified')}</i>
+                        )}
+                        {!p.builtin && p.sig === 'unsigned' && (
+                          <i className="store-badge-sig unsigned">{t('plugin.sig.unsigned')}</i>
                         )}
                         {p.code && (
                           <i className="store-plugin-tag code" title={permTitle(p, t)}>

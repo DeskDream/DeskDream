@@ -95,6 +95,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true
-    }
+    },
+    "forceCodeSigning": false
   }
 }
