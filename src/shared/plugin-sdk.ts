@@ -50,7 +50,13 @@ export const PLUGIN_SDK_SOURCE = `(function () {
 
   function onReply(ev) {
     var m = ev.data
-    if (!m || typeof m.id !== 'number') return
+    if (!m || typeof m !== 'object') return
+    // 心跳：宿主用它判断这个帧是否还活着（死循环插件不再回包 = 判死）
+    if (m.type === 'ping') {
+      try { port.postMessage({ type: 'pong', t: m.t }) } catch (e) {}
+      return
+    }
+    if (typeof m.id !== 'number') return
     var slot = pending[m.id]
     if (!slot) return
     delete pending[m.id]
@@ -100,6 +106,10 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       write: function (text) { return call('clipboard.write', { text: text }) }
     },
     fetchText: function (url, init) { return call('net.fetch', { url: url, init: init }) },
+    exec: {
+      /** 交给系统默认程序打开（只接受 http/https/mailto），不是执行任意命令 */
+      open: function (url) { return call('exec.open', { target: url }) }
+    },
     log: function () {
       return call('log', { args: Array.prototype.slice.call(arguments) }).catch(function () {})
     }

@@ -45,6 +45,19 @@ export const PLUGIN_PERMISSIONS: PluginPermission[] = [
   'exec'
 ]
 
+/**
+ * 权限 → 展示名。主进程的安装确认弹窗与渲染端的商店列表用同一份映射：
+ * 「它能要什么」这件事只能有一种说法，否则用户看到的两处描述会对不上。
+ */
+export const PLUGIN_PERMISSION_LABEL: Record<PluginPermission, MsgKey> = {
+  storage: 'perm.storage',
+  notify: 'perm.notify',
+  theme: 'perm.theme',
+  clipboard: 'perm.clipboard',
+  net: 'perm.net',
+  exec: 'perm.exec'
+}
+
 /** 壁纸包的三种媒介类型，与旧 wallpaper.json 的 kind 字段一一对应 */
 export type PluginMedia = 'static' | 'video' | 'web'
 
@@ -179,9 +192,17 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
  * 声明式文件的默认名：部件与岛面板读 ui.json，分区/Dock 皮肤读 skin.json。
  * 壁纸与桌宠没有声明式界面，返回 null。
  */
-/** 插件包内资源的统一 URL：dd-plugin://<id>/<相对路径>（逐段编码，防穿越由协议侧兜底） */
-export function pluginUrl(id: string, rel: string): string {
-  return `dd-plugin://${encodeURIComponent(id)}/${rel
+/**
+ * 插件包内资源的统一 URL：dd-plugin://<id>/<相对路径>（逐段编码，防穿越由协议侧兜底）。
+ *
+ * `alias` 是给崩溃重试用的一次性别名：`dd-plugin://<id>~3/...`。
+ * Chromium 的 site 键是 scheme+host，换 host 就等于换一个 site —— 崩溃过的 site 会留着
+ * 那个已死的 RenderProcessHost，同站的新帧可能把导航挂在那里（实测：重建 iframe 后
+ * 一直停在 about:blank，连整页 reload 都救不回来）。换别名后必须新建进程，才能真的重来。
+ */
+export function pluginUrl(id: string, rel: string, alias = 0): string {
+  const host = alias > 0 ? `${encodeURIComponent(id)}~${Math.floor(alias)}` : encodeURIComponent(id)
+  return `dd-plugin://${host}/${rel
     .split(/[\\/]/)
     .map((p) => encodeURIComponent(p))
     .join('/')}`

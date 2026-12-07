@@ -13,7 +13,7 @@ import {
 } from './Icons'
 import { useLocale, useT, type MsgKey } from './i18n'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
-import { PLUGIN_KIND_LABEL } from '../../shared/plugins'
+import { PLUGIN_KIND_LABEL, PLUGIN_PERMISSION_LABEL } from '../../shared/plugins'
 import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-slots'
 import { pluginWidgetType } from '../../shared/plugin-id'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
@@ -46,15 +46,8 @@ type PluginEntry = {
   entry?: string
 }
 
-/** 权限 → 展示名。商店只给一句「它能要什么」，细节留给将来的安装确认弹窗 */
-const PERM_LABEL: Record<string, MsgKey> = {
-  storage: 'perm.storage',
-  notify: 'perm.notify',
-  theme: 'perm.theme',
-  clipboard: 'perm.clipboard',
-  net: 'perm.net',
-  exec: 'perm.exec'
-}
+/** 权限 → 展示名。与主进程的安装确认弹窗共用同一份映射（shared/plugins.ts） */
+const PERM_LABEL = PLUGIN_PERMISSION_LABEL
 
 function permTitle(p: PluginEntry, t: (k: MsgKey, v?: Record<string, string>) => string): string {
   const list = (p.permissions ?? []).map((k) => (PERM_LABEL[k] ? t(PERM_LABEL[k]) : k))

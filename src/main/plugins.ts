@@ -24,6 +24,7 @@ import { extractArchive } from './archive'
 import { t } from './i18n'
 import {
   PLUGIN_KIND_ORDER,
+  PLUGIN_PERMISSION_LABEL,
   normalizeManifest,
   safeRelPath,
   PLUGIN_ID_RE,
@@ -539,8 +540,11 @@ export function handlePluginProtocol(): void {
       // 允许 dd-plugin://<id>/<rel> 与 dd-plugin:///<id>/<rel> 两种写法
       const raw = decodeURIComponent(`${url.host}${url.pathname}`).replace(/^\/+/, '')
       const cut = raw.indexOf('/')
-      const id = cut < 0 ? raw : raw.slice(0, cut)
+      const host = cut < 0 ? raw : raw.slice(0, cut)
       const rel = cut < 0 ? '' : raw.slice(cut + 1)
+      // 崩溃重试会带一个一次性别名（<id>~3）：剥掉它再查包，资源仍属于同一个插件
+      const tilde = host.indexOf('~')
+      const id = tilde < 0 ? host : host.slice(0, tilde)
       if (!id || !rel) return new Response('not found', { status: 404 })
       // SDK 由宿主提供：包里放同名文件也顶替不了（否则「引用 SDK」=「引用任意脚本」）
       if (rel === PLUGIN_SDK_PATH) {
@@ -698,10 +702,13 @@ async function readPackManifest(
       const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
       const manifest = normalizeManifest(raw, fallbackId)
       if (!manifest) return null
-      // P1 只接资源型：代码型要等沙箱（P3），装进来也跑不了，宁可提前拒绝
-      if (manifest.kind !== 'wallpaper' && manifest.kind !== 'pet') return null
+      // 早期只接资源型（那时还没有沙箱，装进来也跑不了）；现在代码型能跑了，
+      // 于是校验从「按类型拒绝」改成「按包内文件是否齐全」：入口 / 声明文件在，就装。
       const entry = manifest.entry
       if (entry && !existsSync(join(root, entry))) return null
+      for (const rel of [manifest.ui, manifest.skin]) {
+        if (rel && !existsSync(join(root, rel))) return null
+      }
       return { manifest, legacy: false }
     } catch {
       return null
@@ -737,6 +744,38 @@ async function readPackManifest(
 }
 
 /**
+ * 安装确认：代码型插件会执行别人的脚本，装之前必须把「它能要什么」摆在用户眼前。
+ * 资源型（壁纸 / 桌宠）只是一堆文件，不弹窗 —— 每次都问只会训练用户盲点「确定」。
+ *
+ * 用系统模态框而不是页内弹窗：这条链路的权威在主进程，确认与落盘之间不该有渲染端
+ * 缓存或事件顺序介入的空间。
+ */
+async function confirmCodePlugin(
+  win: BrowserWindow | null,
+  manifest: PluginManifest
+): Promise<boolean> {
+  if (!isCodePlugin(manifest.kind, manifest.entry)) return true
+  const perms = manifest.permissions ?? []
+  const listed = perms.map((p) => `• ${t(PLUGIN_PERMISSION_LABEL[p] ?? 'perm.net')}`).join('\n')
+  const opts: Electron.MessageBoxOptions = {
+    type: 'question',
+    buttons: [t('plugin.installAllow'), t('plugin.installCancel')],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    title: t('plugin.installTitle', { name: manifest.name }),
+    message: t('plugin.installTitle', { name: manifest.name }),
+    detail: perms.length ? `${t('plugin.installPermBody')}\n\n${listed}` : t('plugin.installNoPerm')
+  }
+  const r = win
+    ? await dialog.showMessageBox(win, opts)
+    : await dialog.showMessageBox(opts)
+  // 留一条记录：安装时刻用户对哪些权限说了「可以」，事后有据可查
+  console.log('[plugin] install confirm', manifest.id, perms.join(',') || '(none)', '->', r.response === 0)
+  return r.response === 0
+}
+
+/**
  * 导入插件包：选 zip / rar → 解压到临时目录 → 找包根 → 校验 → 落到 userData/plugins/<id>。
  * 旧格式（壁纸包 / 桌宠模型目录）自动合成清单，用户不用懂 manifest。
  */
@@ -767,6 +806,10 @@ export async function importPluginArchive(): Promise<PluginImportResult> {
 
     // 目标 id 已存在（同一插件重装）：覆盖安装，保留启用状态与配置
     const id = detected.manifest.id
+    // 覆盖安装也要再确认一次：新版本可能多要了一项权限，用户授权的是「这一版」
+    if (!(await confirmCodePlugin(BrowserWindow.getFocusedWindow(), detected.manifest))) {
+      return { ok: false, canceled: true }
+    }
     await loadState()
     const dest = join(app.getPath('userData'), 'plugins', id)
     await rm(dest, { recursive: true, force: true })

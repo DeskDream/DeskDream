@@ -8,11 +8,12 @@
  * 存储另有容量与键数上限，网络只放 https 且有响应上限 —— 插件不该因为「装了个皮肤」
  * 就有办法把磁盘写满或把桌面变成别人的中转站。
  */
-import { app, clipboard, ipcMain, net, Notification } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, net, Notification, shell } from 'electron'
 import { rm } from 'fs/promises'
 import { join } from 'path'
 import { IPC } from '../shared/ipc'
 import {
+  EXEC_MIN_INTERVAL_MS,
   NET_MAX_BYTES,
   NET_TIMEOUT_MS,
   STORAGE_MAX_BYTES,
@@ -21,6 +22,7 @@ import {
   bridgeDenied,
   isBridgeMethod,
   isCodePlugin,
+  normalizeExecTarget,
   normalizeNetUrl,
   normalizeNotify,
   normalizeStorageKey,
@@ -171,6 +173,32 @@ async function netCall(params: unknown): Promise<BridgeResult> {
   }
 }
 
+// ===== exec：打开外部程序 =====
+
+/**
+ * 「运行外部程序」被收敛成「把 URL 交给系统默认处理器」——
+ * 具体为什么不是 exec 一条命令，见 shared/plugin-bridge.ts 里 normalizeExecTarget 的注释。
+ * 这里再叠一层时间窗：插件可以循环调用，而每次都会弹出浏览器/邮件客户端，
+ * 那是最容易被用来骚扰用户的手法。
+ */
+const lastExec = new Map<string, number>()
+
+async function execCall(id: string, params: unknown): Promise<BridgeResult> {
+  const t = normalizeExecTarget(params)
+  if (!t.ok) return fail(t.error)
+  const now = Date.now()
+  const prev = lastExec.get(id) ?? 0
+  if (now - prev < EXEC_MIN_INTERVAL_MS) return fail('too soon: wait a moment')
+  lastExec.set(id, now)
+  try {
+    await shell.openExternal(t.url)
+    return { ok: true }
+  } catch (err) {
+    lastExec.delete(id)
+    return fail(`open failed: ${String(err).slice(0, 80)}`)
+  }
+}
+
 function logCall(id: string, params: unknown): BridgeResult {
   const args = (params as Record<string, unknown> | undefined)?.args
   const text = Array.isArray(args)
@@ -232,6 +260,8 @@ export async function pluginBridgeCall(
       return clipboardCall(params)
     case 'net.fetch':
       return netCall(params)
+    case 'exec.open':
+      return execCall(rawId, params)
     case 'log':
       return logCall(rawId, params)
     default:
@@ -247,6 +277,46 @@ export function initPluginHostIpc(): void {
   // 卸载插件 = 它的数据一起走。留着既占地方，也让「重新装一遍」看到旧状态
   onPluginRemoved((id) => {
     stores.delete(id)
+    lastExec.delete(id)
     void rm(storageFile(id), { force: true }).catch(() => {})
+  })
+}
+
+/**
+ * 渲染进程崩溃的观测点。
+ *
+ * 代码型插件的 iframe 是独立渲染进程：它崩了之后母窗口完全正常，用户看到的只是
+ * 一块灰掉/空白的卡片 —— 实测确认过。所以这里能做两件事：
+ *   1. 记一条日志（排查「插件为什么白了」时这是唯一线索）；
+ *   2. 让所有窗口里的插件帧立刻自检一次：存活的帧能秒回心跳，崩掉的那只不能。
+ * 不试图把崩溃归因到具体某个插件 —— Electron 只给到 webContents 级别，
+ * OOPIF 的对位靠心跳的回答，而不是靠这个事件。
+ */
+export function initFrameWatch(): void {
+  const notify = (): void => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w.isDestroyed() || w.webContents.isDestroyed()) continue
+      try {
+        w.webContents.send(IPC.pluginFrameGone)
+      } catch {
+        /* 窗口正在销毁：跳过 */
+      }
+    }
+  }
+  app.on('render-process-gone', (_e, wc, details) => {
+    let url = ''
+    try {
+      url = wc && !wc.isDestroyed() ? wc.getURL() : ''
+    } catch {
+      /* 已销毁，取不到 URL 不影响结论 */
+    }
+    console.warn('[plugin] render-process-gone', details.reason, details.exitCode, url)
+    notify()
+  })
+  // GPU / utility 进程不在这里处理，但那类崩溃同样会带走画面，记一笔即可
+  app.on('child-process-gone', (_e, details) => {
+    if (details.type === 'Utility' || details.type === 'GPU') {
+      console.warn('[plugin] child-process-gone', details.type, details.reason)
+    }
   })
 }

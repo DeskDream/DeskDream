@@ -194,6 +194,7 @@ declare global {
       pluginRemove: (id: string) => Promise<boolean>
       pluginSetEnabled: (id: string, on: boolean) => Promise<boolean>
       onPluginsChanged: (cb: () => void) => () => void
+      onPluginFrameGone: (cb: () => void) => () => void
       pluginUi: (id: string) => Promise<DeclarativeUi>
       pluginSkin: (id: string) => Promise<DeclarativeSkin>
       pluginSlots: () => Promise<{ assign: Record<string, string> }>

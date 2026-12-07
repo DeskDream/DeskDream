@@ -190,6 +190,11 @@ resources/wallpapers|pet-models/
 `safeRelPath` 防穿越）。渲染端 CSP 已放行 `dd-plugin:`（img/media/connect），新增协议时
 记得同步 `src/renderer/index.html` 的 CSP，否则图片会静默加载失败。
 
+**导入 / 安装**：`plugins:import` → 选 zip/rar → 解压到临时目录 → 找包根 → 测体积与文件数
+（200MB / 5000 个）→ 校验清单与包内文件 → 落 `userData/plugins/<id>`。**代码型插件在落盘前
+用系统模态框列出它声明的权限**（`confirmCodePlugin`）；取消则什么都不写。资源型（壁纸 / 桌宠）
+不弹窗 —— 每次都问只会训练用户盲点「确定」。覆盖安装也重问一次：用户授权的是「这一版」。
+
 **声明式层（P2）**：插件不写代码，只交两份 JSON，宿主渲染。
 
 | 文件 | 用在哪 | 内容 |
@@ -271,6 +276,7 @@ resources/wallpapers|pet-models/
 | `notify` | `notify` | 走系统通知，标题 80 / 正文 400 字上限 |
 | `clipboard.write` | `clipboard` | 10 万字符上限 |
 | `net.fetch` | `net` | 只放 https、只读文本、8s 超时、512KB 上限；跳到 http 直接判失败 |
+| `exec.open` | `exec` | **不是执行命令**：把 URL 交给系统默认处理器。只收 `http/https/mailto`，`file:` 与 `ms-*`/自定义协议一律拒绝（那些能顺着注册表拉起本机任意程序，等于把沙箱拆掉）；两次调用至少间隔 3s，防刷屏式弹窗 |
 | `theme.get` | 无 | 由渲染端直接答（主题只在窗口里存在），返回 `accent/fg/muted/glass/surface/font/radius` |
 | `log` | 无 | 打到宿主控制台，前缀 `[plugin:<id>]` |
 
@@ -298,8 +304,26 @@ resources/wallpapers|pet-models/
 
 **示例**：`resources/plugins/sample-live/`（时钟 + 存储计数 + 权限按钮），装的包也能直接当模板。
 
-**还没做**：崩溃隔离（frame 进程挂掉后不自动重启）、`exec` 权限（清单能声明，桥里没有对应方法）、
-安装时的权限确认弹窗（现在只有商店里的徽章 tooltip）。
+#### 崩溃隔离与自愈
+
+实测（`Page.crash` 打在 `type=iframe` 那个目标上）结论：iframe 是 OOPIF，**崩了之后母窗口照常
+响应、iframe 元素还在 DOM 里、`contentWindow.document` 仍抛 `SecurityError`**，画面是 Chromium
+画的一块灰板 —— 用户只看到「坏了」，没有原因也没有重试入口。所以：
+
+| 信号 | 判定 | 结果 |
+| --- | --- | --- |
+| 挂载后 12s 没握手（`FRAME_BOOT_TIMEOUT_MS`） | 入口脚本错 / 文件不全 | `plugin.frame.boot` |
+| 心跳 12s 没有 pong（`FRAME_PONG_TIMEOUT_MS`） | 插件把自己卡在死循环里 | `plugin.frame.hang` |
+| 主进程 `render-process-gone` → 广播 `plugin:frame-gone` → 各帧当场探一次，800ms 内无 pong | 进程崩了 | `plugin.frame.crash` |
+
+判死之后 iframe 被 `opacity: 0` 藏起来、降级层接管卡片（标题 + 一句说明 + 「重新加载」按钮），
+重试换 `key` 重建 iframe 并重开一条端口。心跳由 SDK 应答（`{type:'ping'}` → `{type:'pong'}`），
+**不占桥的调用额度，也不进权限表**——它是宿主与 SDK 之间的带外约定。
+
+协程式的**旧 pong 不复活**：`frameHealthSeen` 对 `dead` 直接返回原状态，避免一条迟到的回包把
+已经换掉的卡片又点亮。
+
+**还没做**：装包时的签名校验、插件窗口的显式内存上限。
 
 ## 7. 主题与样式
 

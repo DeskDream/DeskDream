@@ -186,6 +186,8 @@ export const IPC = {
   pluginEditOpen: 'plugin:edit-open',
   /** 代码型插件（iframe 沙箱）的桥调用：权限判定在主进程，别处不算数 */
   pluginBridge: 'plugin:bridge',
+  /** 有渲染进程崩了：各插件帧据此立刻自检（心跳之外的加速路径） */
+  pluginFrameGone: 'plugin:frame-gone',
   // sys
   sysStats: 'sys:stats',
   // uiwin

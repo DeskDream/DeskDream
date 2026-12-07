@@ -12,20 +12,36 @@
  * 握手的顺序：iframe 里的 SDK 起来先 hello → 父窗口把 port2 transfer 过去 →
  * 之后所有调用都走这条端口，不再经过 window.postMessage（不会被页面里其他脚本插话）。
  * 端口只建一次：StrictMode 会把 effect 跑两遍，重建会把插件手里的端口换成死的。
+ *
+ * 存活：iframe 是**独立渲染进程**（实测：crash 掉之后母窗口照常响应、iframe 元素还在
+ * DOM 里、contentWindow.document 仍然抛 SecurityError，但画面是一块灰板）。所以崩了
+ * 不会带走桌面，代价是它坏得无声无息 —— 这里用心跳把「无声」变成「可读 + 可重试」。
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BRIDGE_METHODS,
   BRIDGE_TAG,
   BRIDGE_VERSION,
+  FRAME_PING_MS,
+  FRAME_PROBE_MS,
   bridgeAllowed,
   bridgeDenied,
+  frameHealthDead,
+  frameHealthExpired,
+  frameHealthNew,
+  frameHealthSeen,
   isBridgeMethod,
+  isBridgePong,
   isBridgeRequest,
   type BridgeMethod,
-  type BridgeReply
+  type BridgeReply,
+  type FrameHealth,
+  type FramePhase,
+  type FrameReason
 } from '../../shared/plugin-bridge'
 import { pluginUrl } from '../../shared/plugins'
+import { useT } from './i18n'
+import type { MsgKey } from '../../shared/locales'
 
 /** 宿主主题里插件真正用得上的部分（已是可直接使用的 CSS 值） */
 export interface DdTheme {
@@ -63,6 +79,14 @@ export function readTheme(): DdTheme {
   }
 }
 
+/** 每种死法的说法：标题 + 一句能指导下一步的说明 */
+const REASON_TEXT: Record<FrameReason, { title: MsgKey; hint: MsgKey }> = {
+  boot: { title: 'plugin.frame.boot', hint: 'plugin.frame.bootHint' },
+  hang: { title: 'plugin.frame.hang', hint: 'plugin.frame.hangHint' },
+  error: { title: 'plugin.frame.error', hint: 'plugin.frame.errorHint' },
+  crash: { title: 'plugin.frame.crash', hint: 'plugin.frame.crashHint' }
+}
+
 interface Props {
   pluginId: string
   /** 入口 HTML 在包内的相对路径 */
@@ -71,10 +95,21 @@ interface Props {
 }
 
 export default function PluginFrame({ pluginId, entry, permissions }: Props): React.JSX.Element {
+  const t = useT()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const chanRef = useRef<{ el: HTMLIFrameElement; port: MessagePort } | null>(null)
-  const [fail, setFail] = useState('')
+  /** 权威状态放在 ref：心跳每秒都要读它，不该为了这个触发重渲染 */
+  const health = useRef<FrameHealth>(frameHealthNew())
+  /** 挂载时刻：所有超时都相对它算，避免系统时间跳变带来的误判 */
+  const born = useRef(Date.now())
+  /** 上一次发心跳的时刻（0 = 这个周期内没发过） */
+  const pingAt = useRef(0)
+  const [phase, setPhase] = useState<FramePhase>('boot')
+  const [reason, setReason] = useState<FrameReason | ''>('')
   const [loaded, setLoaded] = useState(false)
+  const [fail, setFail] = useState('')
+  /** 重试时自增：换 key 逼 React 丢掉旧 iframe，整套通道重建 */
+  const [attempt, setAttempt] = useState(0)
 
   const allowed = useMemo<BridgeMethod[]>(
     () =>
@@ -87,12 +122,43 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
   const allowedRef = useRef(allowed)
   allowedRef.current = allowed
 
+  const clock = useCallback((): number => Date.now() - born.current, [])
+
+  const markDead = useCallback((why: FrameReason): void => {
+    if (health.current.phase === 'dead') return
+    health.current = frameHealthDead(health.current, why)
+    setPhase('dead')
+    setReason(why)
+    console.warn('[plugin:frame]', why)
+  }, [])
+
+  const markAlive = useCallback((): void => {
+    const was = health.current.phase
+    health.current = frameHealthSeen(health.current, clock())
+    if (was !== 'live') {
+      setPhase('live')
+      setReason('')
+    }
+  }, [clock])
+
+  /** 探一次：不等到下一个心跳周期，立刻问「你还活着吗」 */
+  const ping = useCallback((): void => {
+    const port = chanRef.current?.port
+    if (!port) return
+    try {
+      port.postMessage({ type: 'ping', t: clock() })
+    } catch {
+      /* 端口已关：交给心跳超时兜底 */
+    }
+  }, [clock])
+
   useEffect(() => {
     const el = iframeRef.current
     if (!el) return
     // 同一个 iframe 只建一条通道（StrictMode 双跑 effect 时不能把插件手里的端口换掉）
     if (chanRef.current && chanRef.current.el === el) return
 
+    chanRef.current?.port.close()
     const ch = new MessageChannel()
     chanRef.current = { el, port: ch.port1 }
 
@@ -106,6 +172,11 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
 
     ch.port1.onmessage = (ev: MessageEvent) => {
       const req = ev.data
+      // 心跳回包：说明这个进程还在转
+      if (isBridgePong(req)) {
+        markAlive()
+        return
+      }
       if (!isBridgeRequest(req)) return
       if (!isBridgeMethod(req.method)) {
         send({ id: req.id, ok: false, error: 'unknown method' })
@@ -138,6 +209,7 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
       if (ev.source !== el.contentWindow) return
       const d = ev.data as { tag?: unknown; type?: unknown }
       if (!d || d.tag !== BRIDGE_TAG || d.type !== 'hello') return
+      markAlive()
       el.contentWindow?.postMessage(
         { tag: BRIDGE_TAG, type: 'init', version: BRIDGE_VERSION, methods: allowedRef.current },
         '*',
@@ -159,26 +231,102 @@ export default function PluginFrame({ pluginId, entry, permissions }: Props): Re
         if (chanRef.current?.port === ch.port1) chanRef.current = null
       }
     }
-  }, [pluginId])
+  }, [pluginId, attempt, markAlive])
+
+  /**
+   * 看门狗：每秒结算一次。
+   *   boot 阶段迟迟不握手 → 入口脚本挂了 / 文件不在；
+   *   live 阶段心跳断供 → 插件把自己卡住了（死循环，最常见的那类）。
+   * 只在前一个心跳周期过后才 ping，正常运行时每秒只是读两个数字。
+   */
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = clock()
+      const expired = frameHealthExpired(health.current, now)
+      if (expired) {
+        markDead(expired)
+        return
+      }
+      if (health.current.phase === 'live' && now - health.current.lastSeen >= FRAME_PING_MS && now - (pingAt.current || 0) >= FRAME_PING_MS) {
+        pingAt.current = now
+        ping()
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [clock, markDead, ping, attempt])
+
+  /**
+   * 主进程报「有渲染进程崩了」。它不指名道姓（Electron 只给到 webContents 级），
+   * 所以这里当场自检：探一次，短窗口内没有 pong 的那个帧就是崩掉的那个。
+   * 存活的帧会在几毫秒内回包，不会误伤。
+   */
+  useEffect(() => {
+    let timer = 0
+    const off = window.api.onPluginFrameGone(() => {
+      if (health.current.phase !== 'live') return
+      const seenAt = health.current.lastSeen
+      pingAt.current = clock()
+      ping()
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (health.current.lastSeen === seenAt) markDead('crash')
+      }, FRAME_PROBE_MS)
+    })
+    return () => {
+      off()
+      window.clearTimeout(timer)
+    }
+  }, [clock, markDead, ping])
+
+  const retry = useCallback((): void => {
+    chanRef.current?.port.close()
+    chanRef.current = null
+    health.current = frameHealthNew()
+    born.current = Date.now()
+    pingAt.current = 0
+    setPhase('boot')
+    setReason('')
+    setLoaded(false)
+    setFail('')
+    setAttempt((n) => n + 1)
+  }, [])
 
   if (!entry) {
     return <div className="plugin-frame-msg">{'no entry'}</div>
   }
 
+  const dead = phase === 'dead'
+  const msg = dead && reason ? REASON_TEXT[reason] : null
+
   return (
     <div className="plugin-frame-wrap">
       <iframe
+        key={`${pluginId}:${attempt}`}
         ref={iframeRef}
         className="plugin-frame"
         title={pluginId}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
-        src={pluginUrl(pluginId, entry)}
+        src={pluginUrl(pluginId, entry, attempt)}
+        // 崩掉的帧会留下一块 Chromium 画的灰板：藏起来，让降级层接管这块地方
+        style={dead ? { opacity: 0, pointerEvents: 'none' } : undefined}
         onLoad={() => setLoaded(true)}
-        onError={() => setFail('load failed')}
+        onError={() => {
+          setFail('load failed')
+          markDead('error')
+        }}
       />
-      {!loaded && !fail && <div className="plugin-frame-msg" />}
-      {fail && <div className="plugin-frame-msg">{fail}</div>}
+      {!loaded && !fail && !dead && <div className="plugin-frame-msg" />}
+      {fail && !dead && <div className="plugin-frame-msg">{fail}</div>}
+      {msg && (
+        <div className="plugin-frame-dead">
+          <div className="plugin-frame-dead-title">{t(msg.title)}</div>
+          <div className="plugin-frame-dead-hint">{t(msg.hint)}</div>
+          <button type="button" className="plugin-frame-dead-btn" onClick={retry}>
+            {t('plugin.frame.retry')}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

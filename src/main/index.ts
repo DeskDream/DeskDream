@@ -41,7 +41,7 @@ import { pluginScheme, handlePluginProtocol, initPluginIpc, createPlugin } from 
 import { pluginIdOfType } from '../shared/plugin-id'
 import { PLUGIN_ID_RE } from '../shared/plugins'
 import { initPluginUiIpc } from './plugin-ui'
-import { initPluginHostIpc } from './plugin-host'
+import { initFrameWatch, initPluginHostIpc } from './plugin-host'
 import {
   wallpaperScheme,
   handleWallpaperProtocol,
@@ -1001,6 +1001,7 @@ app.whenReady().then(async () => {
   initPluginIpc()
   initPluginUiIpc()
   initPluginHostIpc()
+  initFrameWatch()
   initWeatherIpc()
   initSearchIpc()
   // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）

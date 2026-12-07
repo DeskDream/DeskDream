@@ -3,7 +3,7 @@
  *   - 没有 localStorage：要持久化就 dd.storage（需要 storage 权限）
  *   - 不能直接 fetch 外网：CSP 的 connect-src 是 none，要用 dd.fetchText（需要 net 权限）
  *   - 拿不到父窗口：想改桌面只能求宿主，宿主按权限表决定答不答应
- * 这个示例只要了 storage + notify，所以「试联网」按钮是禁用的 —— 
+ * 这个示例只要了 storage + notify + exec，所以「试联网」按钮是禁用的 —— 
  * 这正是「没权限就提前告诉作者」该有的样子。
  */
 const $ = (id) => document.getElementById(id)
@@ -55,6 +55,18 @@ async function boot() {
     fetch('https://example.com')
       .then((r) => window.dd.log('direct fetch ok', r.status))
       .catch((e) => window.dd.log('direct fetch blocked', String(e)))
+  }
+
+  // exec 权限不是「执行命令」，而是「把链接交给系统默认程序」。
+  // 想拉起本机程序（file: / 自定义协议）会被宿主拒绝，这条也能顺手验证。
+  const canExec = window.dd.can('exec.open')
+  $('open').disabled = !canExec
+  $('open').textContent = canExec ? '打开链接' : '打开链接（无权限）'
+  $('open').onclick = () => {
+    window.dd.exec
+      .open('https://example.com')
+      .then(() => window.dd.log('exec.open ok'))
+      .catch((e) => window.dd.log('exec.open failed', String(e.message || e)))
   }
 }
 

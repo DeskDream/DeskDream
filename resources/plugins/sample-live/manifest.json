@@ -1,11 +1,11 @@
 {
   "id": "sample-live",
   "name": "沙箱示例 · 活时钟",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "widget",
   "apiVersion": 1,
-  "desc": "代码型插件示例：主题、存储与通知都走宿主桥",
+  "desc": "代码型插件示例：主题、存储、通知与外部打开都走宿主桥",
   "entry": "index.html",
   "layouts": ["2x1"],
-  "permissions": ["storage", "notify"]
+  "permissions": ["storage", "notify", "exec"]
 }

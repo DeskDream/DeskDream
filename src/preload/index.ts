@@ -407,6 +407,15 @@ const api = {
     ipcRenderer.on(IPC.pluginChanged, listener)
     return () => ipcRenderer.removeListener(IPC.pluginChanged, listener)
   },
+  /**
+   * 有渲染进程崩了（插件 iframe 是独立进程，崩了桌面不受影响）。
+   * 不带 id：Electron 只上报 webContents 级别，这里能做的只是「让所有帧立刻自检一遍」。
+   */
+  onPluginFrameGone: (cb: () => void): (() => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.pluginFrameGone, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginFrameGone, listener)
+  },
   /** 壁纸变化推送（商店/控制面板刷新选中态） */
   onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, state: { id: string | null; paused: boolean }): void =>

@@ -27,6 +27,7 @@ export type BridgeMethod =
   | 'notify'
   | 'clipboard.write'
   | 'net.fetch'
+  | 'exec.open'
   | 'log'
 
 export const BRIDGE_METHODS: BridgeMethod[] = [
@@ -38,6 +39,7 @@ export const BRIDGE_METHODS: BridgeMethod[] = [
   'notify',
   'clipboard.write',
   'net.fetch',
+  'exec.open',
   'log'
 ]
 
@@ -54,6 +56,7 @@ export const BRIDGE_PERMISSION: Record<BridgeMethod, PluginPermission | null> = 
   notify: 'notify',
   'clipboard.write': 'clipboard',
   'net.fetch': 'net',
+  'exec.open': 'exec',
   log: null
 }
 
@@ -147,6 +150,103 @@ export function normalizeNetUrl(raw: unknown): string | null {
   return u.toString()
 }
 
+// ===== exec：打开外部程序 =====
+
+/**
+ * 「运行外部程序」这个权限如果照字面实现，等于把沙箱拆掉 —— 插件可以 exec 任意命令，
+ * 前面所有限制就都白做了。所以这里收敛成唯一一件真正需要的事：**把 URL 交给系统默认
+ * 处理器**（浏览器 / 邮件客户端）。
+ *
+ * 只放 https / http / mailto：
+ *   - file: 与 ms-* / 自定义协议能顺着注册表拉起本机任意程序，等于 exec 后门，一律不认；
+ *   - javascript: / data: 没有意义（沙箱里本来就有脚本权限）。
+ * 另外允许 http 是因为很多站点仍是 http，跳转前不再核一次，代价可控（浏览器里打开而已）。
+ */
+const EXEC_OK_SCHEMES = new Set(['https:', 'http:', 'mailto:'])
+export const EXEC_MAX_URL = 2048
+/** 两次调用之间的最小间隔：真正要「打开」的动作人眼都跟得上，防的是刷屏式弹窗 */
+export const EXEC_MIN_INTERVAL_MS = 3000
+
+export function normalizeExecTarget(
+  raw: unknown
+): { ok: true; url: string } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, error: 'target required' }
+  const t = (raw as Record<string, unknown>).target
+  if (typeof t !== 'string' || !t.trim()) return { ok: false, error: 'target required' }
+  const s = t.trim()
+  if (s.length > EXEC_MAX_URL) return { ok: false, error: 'target too long' }
+  let u: URL
+  try {
+    u = new URL(s)
+  } catch {
+    return { ok: false, error: 'invalid target' }
+  }
+  if (!EXEC_OK_SCHEMES.has(u.protocol)) return { ok: false, error: `scheme not allowed: ${u.protocol}` }
+  if ((u.protocol === 'https:' || u.protocol === 'http:') && (u.username || u.password)) {
+    return { ok: false, error: 'credentials in URL not allowed' }
+  }
+  return { ok: true, url: u.toString() }
+}
+
+// ===== frame 存活 =====
+
+/**
+ * 代码型插件的 iframe 是独立渲染进程（OOPIF）：它崩了桌面不会跟着崩，但卡片会变成一块
+ * 灰板 —— 用户只看到「坏了」，看不到原因，也没有重试的入口。这里的常量与状态机负责把
+ * 那块灰板换成可读的降级态。
+ *
+ * 判定靠心跳而不是崩溃事件：Electron 的 render-process-gone 只上报 webContents 级别
+ * （顶级 frame），OOPIF 崩掉不一定有事件可听。心跳是唯一不依赖实现的信号。
+ */
+/** 挂载后多久没握手就认为没起来：够 SDK 打完 40 次招呼（10s）+ 一点余量 */
+export const FRAME_BOOT_TIMEOUT_MS = 12_000
+/**
+ * 心跳间隔：SDK 只回一个 pong，代价低于一次 IPC。
+ * 定在 3s 是因为它同时是崩溃后「灰板还在屏幕上」的最长容忍时间的分母 ——
+ * OOPIF 崩掉时 Electron **不会**给 render-process-gone（实测：主进程一行日志都没有），
+ * 心跳断供是唯一能拿到的信号。
+ */
+export const FRAME_PING_MS = 2000
+/** 连续这么久没有 pong 就当挂死（丢三次心跳）：死循环插件最典型的表现就是不再回包 */
+export const FRAME_PONG_TIMEOUT_MS = 6000
+/** 主进程报告有渲染进程崩溃时，给存活帧留的应答窗口 */
+export const FRAME_PROBE_MS = 800
+
+export type FramePhase = 'boot' | 'live' | 'dead'
+/** dead 的原因：boot=没起来，hang=不回心跳，error=脚本报错，crash=进程崩了 */
+export type FrameReason = 'boot' | 'hang' | 'error' | 'crash'
+
+export interface FrameHealth {
+  phase: FramePhase
+  reason: FrameReason | ''
+  /** 最后一次收到 hello / pong 的时刻（ms），boot 阶段为 0 */
+  lastSeen: number
+}
+
+export function frameHealthNew(): FrameHealth {
+  return { phase: 'boot', reason: '', lastSeen: 0 }
+}
+
+/** 收到 hello / pong：活着，且从此刻重新计时 */
+export function frameHealthSeen(h: FrameHealth, now: number): FrameHealth {
+  // 已判死的帧不该被一条迟到的 pong 复活：那一刻卡片已经换成了降级层
+  if (h.phase === 'dead') return h
+  return { phase: 'live', reason: '', lastSeen: now }
+}
+
+/** 判死：状态机只会从 boot/live 走到 dead，dead 上再判死保持首次原因（更接近事实） */
+export function frameHealthDead(h: FrameHealth, reason: FrameReason): FrameHealth {
+  if (h.phase === 'dead') return h
+  return { phase: 'dead', reason, lastSeen: h.lastSeen }
+}
+
+/** 判死条件：boot 看握手超时，live 看心跳超时 */
+export function frameHealthExpired(h: FrameHealth, now: number): FrameReason | null {
+  if (h.phase === 'boot' && now >= FRAME_BOOT_TIMEOUT_MS) return 'boot'
+  if (h.phase === 'live' && h.lastSeen > 0 && now - h.lastSeen > FRAME_PONG_TIMEOUT_MS) return 'hang'
+  return null
+}
+
 // ===== 消息信封 =====
 
 /** iframe → 父窗口：我起来了，给我一个端口 */
@@ -175,6 +275,26 @@ export interface BridgeReply {
   ok: boolean
   result?: unknown
   error?: string
+}
+
+/**
+ * 心跳：宿主 → 插件。不带 id，插件的 SDK 收到就回 pong —— 它不是一次「调用」，
+ * 不占桥的调用额度，也不该出现在权限表里。
+ */
+export interface BridgePing {
+  type: 'ping'
+  t: number
+}
+
+export interface BridgePong {
+  type: 'pong'
+  t: number
+}
+
+export function isBridgePong(v: unknown): v is BridgePong {
+  if (!v || typeof v !== 'object') return false
+  const r = v as Record<string, unknown>
+  return r.type === 'pong' && typeof r.t === 'number'
 }
 
 export function isBridgeRequest(v: unknown): v is BridgeRequest {

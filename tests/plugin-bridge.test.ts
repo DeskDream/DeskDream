@@ -2,14 +2,22 @@ import { describe, expect, it } from 'vitest'
 import {
   BRIDGE_METHODS,
   BRIDGE_PERMISSION,
+  FRAME_BOOT_TIMEOUT_MS,
+  FRAME_PONG_TIMEOUT_MS,
   NET_MAX_BYTES,
   STORAGE_MAX_BYTES,
   STORAGE_MAX_KEYS,
   bridgeAllowed,
   bridgeDenied,
+  frameHealthDead,
+  frameHealthExpired,
+  frameHealthNew,
+  frameHealthSeen,
   isBridgeMethod,
+  isBridgePong,
   isBridgeRequest,
   isCodePlugin,
+  normalizeExecTarget,
   normalizeNetUrl,
   normalizeNotify,
   normalizeStorageKey,
@@ -152,8 +160,92 @@ describe('代码型插件判定', () => {
   })
 })
 
-describe('SDK 源码', () => {
-  it('包含握手与 API 表面，且没有依赖宿主全局', () => {
+describe('exec：只交给系统默认处理器', () => {
+  const ok = (v: unknown): string => {
+    const r = normalizeExecTarget({ target: v })
+    return r.ok ? r.url : `!${r.error}`
+  }
+
+  it('放行 http / https / mailto', () => {
+    expect(ok('https://example.com/a?b=1')).toBe('https://example.com/a?b=1')
+    expect(ok('http://example.com')).toBe('http://example.com/')
+    expect(ok('mailto:a@b.c')).toBe('mailto:a@b.c')
+    expect(ok('  https://example.com  ')).toBe('https://example.com/')
+  })
+
+  it('挡住能拉起本机程序的协议', () => {
+    // 这三个才是「exec 权限」真正危险的部分：顺着注册表能起任意程序
+    expect(ok('file:///C:/Windows/System32/cmd.exe')).toMatch(/scheme not allowed/)
+    expect(ok('ms-settings:')).toMatch(/scheme not allowed/)
+    expect(ok('steam://run/440')).toMatch(/scheme not allowed/)
+    expect(ok('javascript:alert(1)')).toMatch(/scheme not allowed/)
+  })
+
+  it('挡住带凭据的地址与畸形输入', () => {
+    expect(ok('https://user:pw@example.com')).toMatch(/credentials/)
+    expect(ok('')).toMatch(/required/)
+    expect(ok(undefined)).toMatch(/required/)
+    expect(ok('https://example.com/' + 'a'.repeat(3000))).toMatch(/too long/)
+    expect(normalizeExecTarget(null).ok).toBe(false)
+    expect(normalizeExecTarget({}).ok).toBe(false)
+  })
+
+  it('权限表把它挂在 exec 上，没有 exec 就调不了', () => {
+    expect(BRIDGE_PERMISSION['exec.open']).toBe('exec')
+    expect(bridgeAllowed(['exec'], 'exec.open')).toBe(true)
+    expect(bridgeAllowed(['net'], 'exec.open')).toBe(false)
+    expect(bridgeAllowed(['exec'], 'net.fetch')).toBe(false)
+  })
+})
+
+describe('frame 存活状态机', () => {
+  it('从 boot 开始，握手后进 live 并记录时刻', () => {
+    const h = frameHealthNew()
+    expect(h.phase).toBe('boot')
+    expect(frameHealthExpired(h, FRAME_BOOT_TIMEOUT_MS - 1)).toBe(null)
+    expect(frameHealthSeen(h, 120).phase).toBe('live')
+  })
+
+  it('boot 不握手按超时判死，原因指向入口脚本', () => {
+    const h = frameHealthNew()
+    expect(frameHealthExpired(h, FRAME_BOOT_TIMEOUT_MS)).toBe('boot')
+  })
+
+  it('live 阶段心跳断供才算挂死，一个周期内不算', () => {
+    const live = frameHealthSeen(frameHealthNew(), 100)
+    expect(frameHealthExpired(live, 100 + FRAME_PONG_TIMEOUT_MS)).toBe(null)
+    expect(frameHealthExpired(live, 100 + FRAME_PONG_TIMEOUT_MS + 1)).toBe('hang')
+    // 心跳回来就重新计时
+    const again = frameHealthSeen(live, 9000)
+    expect(frameHealthExpired(again, 9000 + FRAME_PONG_TIMEOUT_MS)).toBe(null)
+  })
+
+  it('判死只认第一次原因，迟到的 pong 不复活', () => {
+    const live = frameHealthSeen(frameHealthNew(), 100)
+    const dead = frameHealthDead(live, 'crash')
+    expect(dead.phase).toBe('dead')
+    expect(dead.reason).toBe('crash')
+    // 再判一次不覆盖原因：先到的信息更接近事实
+    expect(frameHealthDead(dead, 'hang').reason).toBe('crash')
+    // 崩掉的进程不该被一条回包点亮
+    expect(frameHealthSeen(dead, 5000)).toBe(dead)
+    // dead 上不再产生超时判定
+    expect(frameHealthExpired(dead, 99_999)).toBe(null)
+  })
+})
+
+describe('心跳信封', () => {
+  it('只认 type=pong 且带数字 t 的回包', () => {
+    expect(isBridgePong({ type: 'pong', t: 1 })).toBe(true)
+    expect(isBridgePong({ type: 'pong' })).toBe(false)
+    expect(isBridgePong({ type: 'ping', t: 1 })).toBe(false)
+    // 普通回包不能被当成心跳
+    expect(isBridgePong({ id: 1, ok: true })).toBe(false)
+    expect(isBridgePong(null)).toBe(false)
+  })
+})
+
+describe('SDK 源码', () => {  it('包含握手与 API 表面，且没有依赖宿主全局', () => {
     expect(PLUGIN_SDK_SOURCE).toContain('dd-bridge')
     expect(PLUGIN_SDK_SOURCE).toContain('window.dd')
     expect(PLUGIN_SDK_SOURCE).toContain('storage')
