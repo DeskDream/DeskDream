@@ -851,6 +851,8 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'plugin.frame.errorHint': 'The entry file could not be read. Check the package.',
   'plugin.frame.crash': 'Plugin process crashed',
   'plugin.frame.crashHint': 'Your desktop is unaffected. Reload to recover.',
+  'plugin.frame.mem': 'Plugin using too much memory',
+  'plugin.frame.memHint': 'The plugin was reloaded automatically to free memory. If this keeps happening, uninstall it or contact the author.',
   'plugin.frame.retry': 'Reload',
   'plugin.installTitle': 'Install "{name}"?',
   'plugin.installPermBody': 'This is a code plugin: it runs its own scripts inside a sandbox. It requests:',

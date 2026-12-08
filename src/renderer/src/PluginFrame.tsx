@@ -33,11 +33,13 @@ import {
   isBridgeMethod,
   isBridgePong,
   isBridgeRequest,
+  memReloadDecision,
   type BridgeMethod,
   type BridgeReply,
   type FrameHealth,
   type FramePhase,
-  type FrameReason
+  type FrameReason,
+  type MemReloadState
 } from '../../shared/plugin-bridge'
 import { pluginUrl } from '../../shared/plugins'
 import { useT } from './i18n'
@@ -84,7 +86,8 @@ const REASON_TEXT: Record<FrameReason, { title: MsgKey; hint: MsgKey }> = {
   boot: { title: 'plugin.frame.boot', hint: 'plugin.frame.bootHint' },
   hang: { title: 'plugin.frame.hang', hint: 'plugin.frame.hangHint' },
   error: { title: 'plugin.frame.error', hint: 'plugin.frame.errorHint' },
-  crash: { title: 'plugin.frame.crash', hint: 'plugin.frame.crashHint' }
+  crash: { title: 'plugin.frame.crash', hint: 'plugin.frame.crashHint' },
+  memory: { title: 'plugin.frame.mem', hint: 'plugin.frame.memHint' }
 }
 
 interface Props {
@@ -389,6 +392,28 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId }: Pr
     setFail('')
     setAttempt((n) => n + 1)
   }, [])
+
+  // ===== 内存超限 =====
+  // 主进程按进程粒度监控（15s 周期），超限按插件 id 点名。这里节流：
+  // 时间窗内最多自动重载 FRAME_MEM_RELOAD_MAX 次（换 site 别名 = 换新进程），
+  // 之后停手显示降级层 —— 加载即泄漏的插件靠自动重载救不回来，别让它反复生灭。
+  const memStrikes = useRef<MemReloadState>({ count: 0, firstAt: 0 })
+
+  useEffect(() => {
+    const off = window.api.onPluginFrameMemKill((id) => {
+      if (id !== pluginId) return
+      const d = memReloadDecision(memStrikes.current, Date.now())
+      memStrikes.current = d.next
+      if (d.reload) {
+        console.warn('[plugin:frame] memory limit exceeded, reloading with new site alias')
+        retry()
+      } else {
+        console.warn('[plugin:frame] memory limit exceeded repeatedly, giving up auto reload')
+        markDead('memory')
+      }
+    })
+    return off
+  }, [pluginId, retry, markDead])
 
   if (!entry) {
     return <div className="plugin-frame-msg">{'no entry'}</div>

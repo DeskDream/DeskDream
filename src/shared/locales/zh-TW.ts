@@ -875,6 +875,8 @@ export const zhTW = {
   'plugin.frame.errorHint': '讀不到入口檔案，檢查外掛封裝是否完整。',
   'plugin.frame.crash': '外掛行程已崩潰',
   'plugin.frame.crashHint': '桌面本身沒有受到影響，重新載入即可。',
+  'plugin.frame.mem': '外掛記憶體占用過高',
+  'plugin.frame.memHint': '已自動重新載入該外掛以釋放記憶體。若反覆出現，建議解除安裝該外掛或聯絡作者。',
   'plugin.frame.retry': '重新載入',
   'plugin.installTitle': '安裝「{name}」？',
   'plugin.installPermBody': '這是程式型外掛，會在沙箱裡執行它自己的腳本。它宣告了以下能力：',

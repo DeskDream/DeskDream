@@ -851,6 +851,8 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'plugin.frame.errorHint': '진입 파일을 읽을 수 없습니다. 패키지를 확인하세요.',
   'plugin.frame.crash': '플러그인 프로세스가 중단되었습니다',
   'plugin.frame.crashHint': '데스크톱은 영향받지 않았습니다. 다시 불러오세요.',
+  'plugin.frame.mem': '플러그인 메모리 사용량이 너무 높습니다',
+  'plugin.frame.memHint': '메모리를 확보하기 위해 자동으로 다시 불러왔습니다. 반복되면 이 플러그인을 제거하거나 제작자에게 문의하세요.',
   'plugin.frame.retry': '다시 불러오기',
   'plugin.installTitle': '"{name}"을(를) 설치할까요?',
   'plugin.installPermBody': '코드형 플러그인이며 샌드박스에서 자체 스크립트를 실행합니다. 요청 권한:',

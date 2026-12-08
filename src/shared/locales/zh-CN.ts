@@ -874,6 +874,8 @@ export const zhCN = {
   'plugin.frame.errorHint': '读不到入口文件，检查插件包是否完整。',
   'plugin.frame.crash': '插件进程已崩溃',
   'plugin.frame.crashHint': '桌面本身没有受影响，重新加载即可。',
+  'plugin.frame.mem': '插件内存占用过高',
+  'plugin.frame.memHint': '已自动重载该插件以释放内存。若反复出现，建议卸载该插件或联系作者。',
   'plugin.frame.retry': '重新加载',
   'plugin.installTitle': '安装「{name}」？',
   'plugin.installPermBody': '这是代码型插件，会在沙箱里运行它自己的脚本。它声明了下面这些能力：',

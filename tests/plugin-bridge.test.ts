@@ -17,6 +17,7 @@ import {
   isBridgePong,
   isBridgeRequest,
   isCodePlugin,
+  memReloadDecision,
   normalizeExecTarget,
   normalizeNetUrl,
   normalizeNotify,
@@ -252,5 +253,34 @@ describe('SDK 源码', () => {  it('包含握手与 API 表面，且没有依赖
     expect(PLUGIN_SDK_SOURCE).toContain('net.fetch')
     // 沙箱里没有 localStorage：SDK 自己也不该去碰
     expect(PLUGIN_SDK_SOURCE).not.toContain('localStorage')
+  })
+})
+
+describe('内存超限重载节流', () => {
+  const empty = { count: 0, firstAt: 0 }
+
+  it('首次超限：自动重载并开始计数', () => {
+    const d = memReloadDecision(empty, 1000)
+    expect(d.reload).toBe(true)
+    expect(d.next).toEqual({ count: 1, firstAt: 1000 })
+  })
+
+  it('窗口内未达上限：继续自动重载，计数累加', () => {
+    const d = memReloadDecision({ count: 1, firstAt: 1000 }, 2000)
+    expect(d.reload).toBe(true)
+    expect(d.next).toEqual({ count: 2, firstAt: 1000 })
+  })
+
+  it('窗口内达到上限：停手，状态不变', () => {
+    const d = memReloadDecision({ count: 2, firstAt: 1000 }, 3000)
+    expect(d.reload).toBe(false)
+    expect(d.next).toEqual({ count: 2, firstAt: 1000 })
+  })
+
+  it('窗口过期：重新计数，firstAt 重置为当前时刻', () => {
+    const d = memReloadDecision({ count: 2, firstAt: 1000 }, 1000 + 10 * 60_000 + 1)
+    expect(d.reload).toBe(true)
+    expect(d.next.count).toBe(1)
+    expect(d.next.firstAt).toBe(1000 + 10 * 60_000 + 1)
   })
 })

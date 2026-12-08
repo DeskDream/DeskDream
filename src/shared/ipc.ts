@@ -188,6 +188,8 @@ export const IPC = {
   pluginBridge: 'plugin:bridge',
   /** 有渲染进程崩了：各插件帧据此立刻自检（心跳之外的加速路径） */
   pluginFrameGone: 'plugin:frame-gone',
+  /** 某插件帧内存超限：带插件 id，对应帧自动重载（site 别名轮换换新进程） */
+  pluginFrameMemKill: 'plugin:frame-mem-kill',
   // sys
   sysStats: 'sys:stats',
   // uiwin

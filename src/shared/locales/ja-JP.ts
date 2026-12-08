@@ -851,6 +851,8 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   'plugin.frame.errorHint': 'エントリーファイルが読めません。パッケージを確認してください。',
   'plugin.frame.crash': 'プラグインのプロセスがクラッシュしました',
   'plugin.frame.crashHint': 'デスクトップは影響を受けていません。再読み込みしてください。',
+  'plugin.frame.mem': 'プラグインのメモリ使用量が過大です',
+  'plugin.frame.memHint': 'メモリを解放するため自動的に再読み込みしました。繰り返し発生する場合は、このプラグインをアンインストールするか作者に連絡してください。',
   'plugin.frame.retry': '再読み込み',
   'plugin.installTitle': '「{name}」をインストールしますか？',
   'plugin.installPermBody': 'コード型プラグインです。サンドボックス内で独自のスクリプトを実行します。要求する権限：',

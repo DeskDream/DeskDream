@@ -8,12 +8,14 @@
  * 存储另有容量与键数上限，网络只放 https 且有响应上限 —— 插件不该因为「装了个皮肤」
  * 就有办法把磁盘写满或把桌面变成别人的中转站。
  */
-import { app, BrowserWindow, clipboard, ipcMain, net, Notification, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, net, Notification, shell, webContents } from 'electron'
 import { rm } from 'fs/promises'
 import { join } from 'path'
 import { IPC } from '../shared/ipc'
 import {
   EXEC_MIN_INTERVAL_MS,
+  FRAME_MEM_CHECK_MS,
+  FRAME_MEM_LIMIT_MB,
   NET_MAX_BYTES,
   NET_TIMEOUT_MS,
   STORAGE_MAX_BYTES,
@@ -319,4 +321,93 @@ export function initFrameWatch(): void {
       console.warn('[plugin] child-process-gone', details.type, details.reason)
     }
   })
+}
+
+// ===== 插件帧内存监控 =====
+
+/**
+ * 泄漏不会崩：插件 iframe 是独立进程，可以无限涨内存直到拖累整机。
+ * Chromium 没有给单个 OOPIF 设硬上限的开关，所以做的是监控 + 超限踢除：
+ *
+ *   - 归属：插件帧是 dd-plugin:// 的 OOPIF，不在 getAllWebContents() 的注册表里，
+ *     要从各窗口 frame 树（mainFrame.framesInSubtree）挖出来。
+ *   - 计量：试过 frame.processId 对位 app.getAppMetrics() —— 行不通，前者是
+ *     Chromium 内部进程号、后者是 OS pid，两套编号对不上。改为**帧内自测**：
+ *     executeJavaScript('performance.memory.usedJSHeapSize') 直接读 JS 堆，
+ *     归属天然精确。代价是只计 JS 堆（原生内存不计），但插件泄漏绝大多数
+ *     是 JS 侧（保留的 DOM / 闭包 / 缓存数组），够用。
+ *   - 超限不直接杀进程（OOPIF 进程杀掉帧就成了灰板，体验和崩溃没差），
+ *     而是通知渲染端把那个 iframe 重载：site 别名跟着 attempt 轮换，
+ *     新别名 = 新站点 = 新渲染进程，泄漏随旧进程一起被回收。
+ *   - 节流（连开两次自动重载就停手）在渲染端做；主进程这边用「已踢帧」
+ *     集合防止检查周期里对同一个垂死帧反复开火。
+ */
+const memKilledFrames = new Set<string>()
+let memWatchdog: ReturnType<typeof setInterval> | null = null
+let memSweeping = false
+
+/** 读一帧的 JS 堆用量（MB）。performance.memory 是 Chromium 私有 API，沙箱里也在 */
+async function frameHeapMB(fr: Electron.WebFrameMain): Promise<number | null> {
+  try {
+    const r = (await fr.executeJavaScript(
+      '(window.performance && performance.memory ? performance.memory.usedJSHeapSize : -1)',
+      false
+    )) as unknown
+    return typeof r === 'number' && r >= 0 ? r / 1048576 : null
+  } catch {
+    return null // 帧正在销毁 / 崩溃中：下一轮再看
+  }
+}
+
+async function sweepFrameMemory(): Promise<void> {
+  for (const top of webContents.getAllWebContents()) {
+    // OOPIF guest 帧不在 getAllWebContents() 里（Electron 只登记顶层窗口），
+    // framesInSubtree 递归返回 frame 树里的所有子帧（含 OOPIF）。
+    let frames: Electron.WebFrameMain[]
+    try {
+      frames = top.mainFrame.framesInSubtree
+    } catch {
+      continue // 窗口正在销毁
+    }
+    for (const fr of frames) {
+      let url = ''
+      try {
+        url = fr.url
+      } catch {
+        continue // 正在销毁的 frame 取值会抛：下一轮再看
+      }
+      if (!url.startsWith('dd-plugin://')) continue
+      const key = `${fr.processId}:${fr.frameToken}`
+      if (memKilledFrames.has(key)) continue
+      const mb = await frameHeapMB(fr)
+      if (mb == null || mb <= FRAME_MEM_LIMIT_MB) continue
+      // dd-plugin://<id>[~n]/<entry>：host 别名带 ~n 时剥掉，拿到真实插件 id
+      const host = /^dd-plugin:\/\/([^/?#]+)/.exec(url)?.[1] ?? ''
+      const id = host.split('~')[0]
+      console.warn(`[plugin] frame memory exceeded: ${id} ${mb.toFixed(0)}MB > ${FRAME_MEM_LIMIT_MB}MB`)
+      memKilledFrames.add(key)
+      for (const w of BrowserWindow.getAllWindows()) {
+        if (w.isDestroyed() || w.webContents.isDestroyed()) continue
+        try {
+          w.webContents.send(IPC.pluginFrameMemKill, id)
+        } catch {
+          /* 窗口正在销毁：跳过 */
+        }
+      }
+    }
+  }
+  // 旧进程最终会被 Chromium 回收，集合里的死键定期清掉防无界增长
+  if (memKilledFrames.size > 16) memKilledFrames.clear()
+}
+
+export function initFrameMemoryWatch(): void {
+  if (memWatchdog) return
+  memWatchdog = setInterval(() => {
+    // 上一轮还没扫完（帧多/executeJavaScript 慢）就跳过本轮，别叠起来
+    if (memSweeping) return
+    memSweeping = true
+    void sweepFrameMemory().catch(() => {}).finally(() => {
+      memSweeping = false
+    })
+  }, FRAME_MEM_CHECK_MS)
 }

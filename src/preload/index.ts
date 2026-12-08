@@ -416,6 +416,15 @@ const api = {
     ipcRenderer.on(IPC.pluginFrameGone, listener)
     return () => ipcRenderer.removeListener(IPC.pluginFrameGone, listener)
   },
+  /**
+   * 某插件帧内存超限（主进程按进程粒度监控，能指名道姓到插件 id）。
+   * 对应帧收到后自动重载（换 site 别名 = 换新渲染进程），节流逻辑在渲染端。
+   */
+  onPluginFrameMemKill: (cb: (pluginId: string) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, id: string): void => cb(id)
+    ipcRenderer.on(IPC.pluginFrameMemKill, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginFrameMemKill, listener)
+  },
   /** 壁纸变化推送（商店/控制面板刷新选中态） */
   onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, state: { id: string | null; paused: boolean }): void =>

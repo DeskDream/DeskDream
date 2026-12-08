@@ -213,8 +213,8 @@ export const FRAME_PONG_TIMEOUT_MS = 6000
 export const FRAME_PROBE_MS = 800
 
 export type FramePhase = 'boot' | 'live' | 'dead'
-/** dead 的原因：boot=没起来，hang=不回心跳，error=脚本报错，crash=进程崩了 */
-export type FrameReason = 'boot' | 'hang' | 'error' | 'crash'
+/** dead 的原因：boot=没起来，hang=不回心跳，error=脚本报错，crash=进程崩了，memory=内存超限 */
+export type FrameReason = 'boot' | 'hang' | 'error' | 'crash' | 'memory'
 
 export interface FrameHealth {
   phase: FramePhase
@@ -245,6 +245,46 @@ export function frameHealthExpired(h: FrameHealth, now: number): FrameReason | n
   if (h.phase === 'boot' && now >= FRAME_BOOT_TIMEOUT_MS) return 'boot'
   if (h.phase === 'live' && h.lastSeen > 0 && now - h.lastSeen > FRAME_PONG_TIMEOUT_MS) return 'hang'
   return null
+}
+
+// ===== 插件帧内存上限 =====
+
+/**
+ * 插件 iframe 是独立渲染进程，崩了不带走桌面，但**泄漏不会崩**——进程可以一直
+ * 涨内存直到拖累整机。Chromium 没有给单个 OOPIF 设硬上限的开关，所以做法是
+ * 监控 + 超限重载：主进程定期从 frame 树挖出插件帧，executeJavaScript 读
+ * performance.memory.usedJSHeapSize 直接量 JS 堆（归属天然精确），超限就把
+ * 对应插件踢掉重载（site 别名轮换强制换新进程）。计量只含 JS 堆——插件泄漏
+ * 绝大多数是 JS 侧的（保留的 DOM / 闭包 / 缓存），原生内存不在其内。
+ */
+export const FRAME_MEM_LIMIT_MB = 256
+/** 内存检查周期：泄漏涨到 512MB 需要时间，15 秒粒度足够，也不给主进程添负担 */
+export const FRAME_MEM_CHECK_MS = 15_000
+
+/**
+ * 内存超限自动重载的节流：同一插件帧在时间窗内最多自动重载 max 次，
+ * 之后停手改成显示降级层（用户手动点重试才再来）。
+ * 不节流的话，一个加载即泄漏的插件会陷入「重载→泄漏→重载」的死循环，
+ * 比单纯泄漏更糟（进程反复生灭 + 白屏闪烁）。
+ */
+export const FRAME_MEM_RELOAD_WINDOW_MS = 10 * 60_000
+export const FRAME_MEM_RELOAD_MAX = 2
+
+export interface MemReloadState {
+  count: number
+  firstAt: number
+}
+
+export function memReloadDecision(
+  prev: MemReloadState,
+  now: number
+): { reload: boolean; next: MemReloadState } {
+  // 窗口已过：重新计数
+  if (now - prev.firstAt > FRAME_MEM_RELOAD_WINDOW_MS || prev.firstAt === 0) {
+    return { reload: true, next: { count: 1, firstAt: now } }
+  }
+  if (prev.count >= FRAME_MEM_RELOAD_MAX) return { reload: false, next: prev }
+  return { reload: true, next: { count: prev.count + 1, firstAt: prev.firstAt } }
 }
 
 // ===== 消息信封 =====
