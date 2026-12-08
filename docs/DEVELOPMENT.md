@@ -324,10 +324,13 @@ resources/wallpapers|pet-models/
 已经换掉的卡片又点亮。
 
 **内存上限**：Chromium 没有给单个 OOPIF 设硬上限的开关，做的是「监控 + 超限重载」——
-主进程 15 秒一轮，`app.getAppMetrics()` 按进程报内存，与插件帧的 `getProcessId()`
-对位；超过 512MB 就按插件 id 点名，渲染端自动重载该帧（site 别名轮换 = 换新渲染
-进程，泄漏随旧进程一起回收）。同一插件 10 分钟内最多自动重载 2 次，之后停手显示
-降级层，防止「加载即泄漏」的插件陷入重载死循环。签名校验见 6.7。
+主进程 15 秒一轮，从各窗口 frame 树（`mainFrame.framesInSubtree`）挖出插件帧
+（OOPIF 不在 `getAllWebContents()` 注册表里），帧内 `executeJavaScript` 读
+`performance.memory.usedJSHeapSize` 直接量 JS 堆（`frame.processId` 是 Chromium
+内部进程号，与 `getAppMetrics()` 的 OS pid 对不上，帧内自测归属才精确）。超过
+256MB 就按插件 id 点名，渲染端自动重载该帧（site 别名轮换 = 换新渲染进程，泄漏
+随旧进程一起回收）。同一插件 10 分钟内最多自动重载 2 次，之后停手显示降级层，
+防止「加载即泄漏」的插件陷入重载死循环。签名校验见 6.7。
 
 ### 6.7 插件包签名与版本检查（P4）
 
