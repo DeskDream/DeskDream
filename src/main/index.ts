@@ -7,7 +7,7 @@ import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
-import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardState, locateWidget, setWidgetHotzone } from './widgets'
+import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardStateFor, locateWidget, setWidgetHotzone } from './widgets'
 import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } from './widget-settings'
 import { initWidgetDetailIpc, getWidgetDetailWindow } from './widget-detail'
 import type { WidgetData } from './widgets'
@@ -1616,7 +1616,7 @@ app.whenReady().then(async () => {
   // ===== 小部件 / 应用商店 =====
   ipcMain.handle(IPC.widgetList, () => listWidgets())
   // 组件板：整板快照（可交互范围由主进程按光标位置自行判定，见 widgets.ts）
-  ipcMain.handle(IPC.widgetBoardInit, () => getBoardState())
+  ipcMain.handle(IPC.widgetBoardInit, (e) => getBoardStateFor(e.sender))
   ipcMain.on(IPC.widgetLocate, (_e, id: string) => {
     if (typeof id === 'string') locateWidget(id)
   })

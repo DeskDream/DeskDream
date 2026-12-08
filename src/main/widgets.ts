@@ -40,7 +40,7 @@ import {
 } from './notification-history'
 import {
   clampPosition,
-  clampToBoard,
+  clampToDisplayAtPoint,
   EDGE_MARGIN,
   findFreeSpot,
   nudgeGroupInside,
@@ -70,6 +70,15 @@ import { pluginIdOfType } from '../shared/plugin-id'
 import { getPlugin } from './plugins'
 import { WIDGET_LABEL } from '../shared/labels'
 import { t } from './i18n'
+import {
+  currentDisplays,
+  loadMonitorStore,
+  monitorStore,
+  primaryDisplayInfo,
+  refreshDisplays,
+  saveMonitorStore
+} from './monitor-layout'
+import { orphansOf, planRestoreFor, recordIntoStore } from '../shared/monitor-layout'
 
 export type { WidgetData } from '../shared/types'
 
@@ -110,7 +119,7 @@ let startupSuppressed = false
 export function setWidgetsSuppressed(s: boolean): void {
   startupSuppressed = s
   if (s) {
-    destroyBoard()
+    destroyBoards()
     for (const [, win] of windows) {
       if (!win.isDestroyed() && win.isVisible()) win.hide()
     }
@@ -210,28 +219,11 @@ async function load(): Promise<void> {
   if (searchChanged) void save()
   // 旧配置里贴着屏幕边缘的窗口整体内缩，四周留出 EDGE_MARGIN（不重排相对位置）
   if (nudgeGroupInside(configs)) void save()
-  // 板只铺主屏：历史/拔屏后落在副屏或屏外的部件收回主屏，避免「卡片消失」
-  if (recoverOffBoard(configs)) void save()
+  // 多显示器布局恢复：先按 display-layouts.json 把卡片/分区放回各自所属的屏
+  //（插回副屏 → 回到原位），随后把无主卡片（屏已拔/屏外）收进主屏空位。
+  // 顺序颠倒会把副屏卡片提前收走、插回时没得恢复。
+  await initMultiMonitor()
   loaded = true
-}
-
-/** 把完全落在主屏之外的板内项整体收回主屏工作区 */
-function recoverOffBoard(list: WidgetConfig[]): boolean {
-  const wa = screen.getPrimaryDisplay().workArea
-  let moved = false
-  for (const c of list) {
-    const w = c.width ?? 280
-    const h = c.height ?? 360
-    const x = c.x ?? 0
-    const y = c.y ?? 0
-    const outside = x + w <= wa.x || x >= wa.x + wa.width || y + h <= wa.y || y >= wa.y + wa.height
-    if (!outside) continue
-    const p = clampToBoard(x, y, w, h)
-    c.x = p.x
-    c.y = p.y
-    moved = true
-  }
-  return moved
 }
 
 /** 重排后的目标布局版本 */
@@ -323,6 +315,8 @@ async function save(opts: { allowEmpty?: boolean } = {}): Promise<void> {
     }
     await saveJson(file, configs)
     persistedCount = next
+    // 布局快照随主配置一起刷新（内存操作；落盘单独 debounce）
+    await recordLayouts()
   } catch (err) {
     console.error('[widgets] 配置写入失败:', err)
   }
@@ -354,7 +348,13 @@ function mountWidget(win: BrowserWindow): void {
 // 合并成一块板后只留一份渲染进程；卡片仍按 widgets.json 坐标绝对定位，
 // 空洞处点击穿透（setIgnoreMouseEvents forward），桌面图标/壁纸照常可用。
 
-let boardWin: BrowserWindow | null = null
+/**
+ * 组件板：每台有内容的显示器一块（各自铺各自 bounds，规避跨屏窗口的 DPI 缩放坑）。
+ * key = 显示器稳定指纹（shared/monitor-layout.ts 的几何指纹 + 同几何去重）。
+ * 单屏用户的 boards 恒为一项，行为与旧单板实现完全一致。
+ */
+const boards = new Map<string, BrowserWindow>()
+
 let boardSaveTimer: ReturnType<typeof setTimeout> | null = null
 /** 应用退出中：不再补建组件板 */
 let appQuitting = false
@@ -384,50 +384,122 @@ export function setFenceProvider(fn: () => FenceConfig[]): void {
   fenceProvider = fn
 }
 
-/** 板上内容总数（部件 + 分区），为 0 时销毁板 */
+/** 板上内容总数（部件 + 分区），全局为 0 时销毁全部板 */
 function boardTotal(): number {
   return boardItems().length + boardFences().length
 }
 
-function boardOrigin(): { x: number; y: number } {
-  const b = screen.getPrimaryDisplay().bounds
+function aliveBoard(key: string): BrowserWindow | null {
+  const b = boards.get(key)
+  if (!b) return null
+  if (b.isDestroyed()) {
+    boards.delete(key)
+    return null
+  }
+  return b
+}
+
+/** 全部存活的板 */
+function aliveBoards(): { key: string; win: BrowserWindow }[] {
+  const out: { key: string; win: BrowserWindow }[] = []
+  for (const [key, win] of boards) {
+    if (win.isDestroyed()) {
+      boards.delete(key)
+      continue
+    }
+    out.push({ key, win })
+  }
+  return out
+}
+
+/** 点落在哪台屏（用于把光标位置/落点解算到具体板） */
+function boardKeyForPoint(x: number, y: number): string | null {
+  const displays = currentDisplays()
+  for (const d of displays) {
+    const b = d.bounds
+    if (x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) return d.key
+  }
+  return null
+}
+
+/** 卡片中心点当前所属屏的 key（归属判定；搜索条高度与板渲染一致） */
+function cardCenterKey(c: { x?: number; y?: number; width?: number; height?: number; type?: string }): string | null {
+  const w = c.width ?? 280
+  const h = c.type === 'search' ? SEARCH_BAR_H : (c.height ?? 360)
+  return boardKeyForPoint((c.x ?? 0) + w / 2, (c.y ?? 0) + h / 2)
+}
+
+/** 某台屏上的板内容：可见部件 + 可见分区（都按中心点归属） */
+function boardContentFor(displayKey: string): {
+  items: WidgetConfig[]
+  fences: FenceConfig[]
+} {
+  const items = boardItems().filter((c) => {
+    const w = c.width ?? 280
+    const h = c.type === 'search' ? SEARCH_BAR_H : (c.height ?? 360)
+    return boardKeyForPoint((c.x ?? 0) + w / 2, (c.y ?? 0) + h / 2) === displayKey
+  })
+  const fences = boardFences().filter((f) => {
+    const w = f.width ?? 560
+    const h = f.height ?? 380
+    return boardKeyForPoint((f.x ?? 0) + w / 2, (f.y ?? 0) + h / 2) === displayKey
+  })
+  return { items, fences }
+}
+
+function boardOriginFor(displayKey: string): { x: number; y: number } {
+  const d = currentDisplays().find((x) => x.key === displayKey)
+  const b = d?.bounds ?? screen.getPrimaryDisplay().bounds
   return { x: b.x, y: b.y }
 }
 
-/** 板数据快照（渲染端按 origin 把屏幕坐标换算成板内坐标） */
+/** 板数据快照（渲染端按 origin 把屏幕坐标换算成板内坐标）——按屏分发各自的内容 */
 export function getBoardState(): WidgetBoardState {
   return {
-    origin: boardOrigin(),
+    origin: boardOriginFor(primaryDisplayInfo().key),
     items: boardItems().map((c) => ({ ...c })),
     fences: boardFences().map((c) => ({ ...c }))
   }
 }
 
-/** 向板内某个部件/分区推事件（通道：widget:board-move、fence:board-move 等） */
-export function sendBoardEvent(channel: string, payload?: unknown): void {
-  if (!boardWin || boardWin.isDestroyed()) return
-  try {
-    boardWin.webContents.send(channel, payload)
-  } catch {
-    /* 渲染进程重启中，忽略 */
+/** 板渲染端初始拉取：按发起窗口所属屏返回对应内容（event.sender 反查板） */
+export function getBoardStateFor(sender: Electron.WebContents): WidgetBoardState {
+  for (const { key, win } of aliveBoards()) {
+    if (win.webContents === sender) {
+      const { items, fences } = boardContentFor(key)
+      return { origin: boardOriginFor(key), items: items.map((c) => ({ ...c })), fences: fences.map((c) => ({ ...c })) }
+    }
+  }
+  return getBoardState()
+}
+
+/** 向所有板广播事件（widget:board-move、fence:board-move 等；各板按 payload 认领） */
+export function sendBoardEvent(channel: string, ...args: unknown[]): void {
+  for (const { win } of aliveBoards()) {
+    try {
+      win.webContents.send(channel, ...args)
+    } catch {
+      /* 渲染进程重启中，忽略 */
+    }
   }
 }
 
 /** 输入框聚焦/失焦：临时允许板窗口拿键盘焦点，结束后恢复不抢焦点 */
 export function setBoardInputMode(on: boolean): void {
-  const board = boardWin
-  if (!board || board.isDestroyed()) return
-  try {
-    setNoActivate(hwndOf(board), on)
-    if (on) board.focus()
-  } catch {
-    /* 忽略 */
+  for (const { win } of aliveBoards()) {
+    try {
+      setNoActivate(hwndOf(win), on)
+      if (on) win.focus()
+    } catch {
+      /* 忽略 */
+    }
   }
 }
 
-/** 板窗口句柄（其它模块按需取用） */
+/** 主屏板窗口（其它模块按需取用；兼容旧语义） */
 export function getBoardWindow(): BrowserWindow | null {
-  return boardWin
+  const primary = primaryDisplayInfo()
+  return aliveBoard(primary.key) ?? aliveBoards()[0]?.win ?? null
 }
 
 // ===== 组件板可交互判定（主进程按光标位置算，不依赖渲染端鼠标转发） =====
@@ -444,8 +516,6 @@ export function getBoardWindow(): BrowserWindow | null {
 //  - 拖动期间强制不穿透（否则指针滑出卡片边缘就断链）。
 // 30ms 轮询只做一次 GetCursorPos + 几个矩形比较，开销可忽略。
 
-/** OS 侧当前是否为穿透态 */
-let boardIgnored = true
 /** 板上正在拖动（dragStart → dragEnd 之间保持可交互） */
 let boardDragging = false
 /** 拖动兜底：渲染端丢了 pointerup 也不至于永久可交互 */
@@ -506,8 +576,11 @@ export function setWidgetHotzone(
 }
 
 function syncBoardInteractive(): void {
-  const win = boardWin
-  if (!win || win.isDestroyed()) return
+  // 光标在哪块板的屏上就仲裁哪块板；其它板保持穿透（互不影响）
+  const boardsList = aliveBoards()
+  if (boardsList.length === 0) return
+  let target: { key: string; win: BrowserWindow } | null = null
+  let cursor: { x: number; y: number } | null = null
   if (boardDragging && boardDragStartedAt) {
     const lasted = Date.now() - boardDragStartedAt
     // 左键已经松开（哪怕渲染端没发 pointerup）→ 立刻恢复穿透，别让整块桌面陪着卡 30 秒
@@ -519,17 +592,38 @@ function syncBoardInteractive(): void {
   if (!inside) {
     try {
       const p = screen.getCursorScreenPoint()
-      inside = boardContains(p.x, p.y)
+      cursor = p
+      const key = boardKeyForPoint(p.x, p.y)
+      if (key) target = boardsList.find((b) => b.key === key) ?? null
+      if (target) inside = boardContains(p.x, p.y)
     } catch (err) {
       inside = false
       // 命中查询异常不应静默（会导致板永久穿透）
       console.error('[widgets] boardContains failed:', err)
     }
+  } else {
+    // 拖动期间所有板保持可交互（指针可能滑到另一块板的屏上）
+    target = null
   }
-  if (!win.isVisible()) inside = false
-  const ignore = !inside
-  if (ignore === boardIgnored) return
-  boardIgnored = ignore
+  for (const b of boardsList) {
+    const isTarget = target ? target.key === b.key : false
+    const winInside = inside && (boardDragging || isTarget)
+    if (!b.win.isVisible()) {
+      applyBoardIgnore(b.win, true)
+      continue
+    }
+    applyBoardIgnore(b.win, !winInside)
+  }
+  void cursor
+}
+
+/** 板级穿透状态缓存（key → 当前 ignore） */
+const boardIgnoreState = new Map<string, boolean>()
+
+function applyBoardIgnore(win: BrowserWindow, ignore: boolean): void {
+  const key = [...boards].find(([, w]) => w === win)?.[0]
+  if (key && boardIgnoreState.get(key) === ignore) return
+  if (key) boardIgnoreState.set(key, ignore)
   try {
     win.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined)
   } catch (err) {
@@ -540,11 +634,8 @@ function syncBoardInteractive(): void {
 
 /** 板创建/显示后调用：先按当前光标落一次状态，再挂 30ms 轮询 */
 function startBoardInteractiveWatch(): void {
-  boardIgnored = true
-  try {
-    boardWin?.setIgnoreMouseEvents(true, { forward: true })
-  } catch {
-    /* 忽略 */
+  for (const { win } of aliveBoards()) {
+    applyBoardIgnore(win, true)
   }
   if (boardWatchdog) return
   boardWatchdog = setInterval(syncBoardInteractive, 16)
@@ -558,11 +649,18 @@ export function setBoardDragging(on: boolean): void {
 }
 
 function pushBoard(): void {
-  if (!boardWin || boardWin.isDestroyed()) return
-  try {
-    boardWin.webContents.send(IPC.widgetBoardUpdate, getBoardState())
-  } catch {
-    /* 渲染进程重启中，忽略 */
+  // 每块板只收自己屏上的内容（渲染端按各自 origin 换算板内坐标）
+  for (const { key, win } of aliveBoards()) {
+    try {
+      const { items, fences } = boardContentFor(key)
+      win.webContents.send(IPC.widgetBoardUpdate, {
+        origin: boardOriginFor(key),
+        items: items.map((c) => ({ ...c })),
+        fences: fences.map((c) => ({ ...c }))
+      })
+    } catch {
+      /* 渲染进程重启中，忽略 */
+    }
   }
 }
 
@@ -574,8 +672,131 @@ function scheduleBoardSave(): void {
   }, 400)
 }
 
-function createBoardWindow(): BrowserWindow {
-  const d = screen.getPrimaryDisplay().bounds
+// ===== 多显示器布局记忆（display-layouts.json） =====
+// 卡片归属 = 中心点落在哪台屏；归属与坐标随每次保存写进快照。
+// 拔屏 → 无主卡片收进主屏空位；插回 → 快照原位恢复。
+// 分区配置在 fences 模块手里（避免循环依赖），移动经注册回调走。
+
+let fenceMover: ((id: string, x: number, y: number) => boolean) | null = null
+
+/** fences 模块注册分区搬移能力（拓扑恢复/收纳用） */
+export function setFenceMover(fn: (id: string, x: number, y: number) => boolean): void {
+  fenceMover = fn
+}
+
+let storeSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function scheduleStoreSave(): void {
+  if (storeSaveTimer) clearTimeout(storeSaveTimer)
+  storeSaveTimer = setTimeout(() => {
+    storeSaveTimer = null
+    void saveMonitorStore()
+  }, 800)
+}
+
+/** 把当前布局按归属写进快照（内存），落盘 debounce */
+async function recordLayouts(): Promise<void> {
+  await loadMonitorStore()
+  refreshDisplays()
+  recordIntoStore(boardItems(), boardFences(), currentDisplays(), monitorStore())
+  scheduleStoreSave()
+}
+
+/** 恢复各屏快照里的卡片（插屏 / 启动时该屏回来了） */
+async function restoreDisplays(): Promise<boolean> {
+  await loadMonitorStore()
+  refreshDisplays()
+  const displays = currentDisplays()
+  const widgets = boardItems()
+  const fences = boardFences()
+  let changed = false
+  for (const d of displays) {
+    const plan = planRestoreFor(d, monitorStore(), widgets, fences, displays)
+    for (const mv of plan.widgets) {
+      const c = configs.find((x) => x.id === mv.id)
+      if (!c || (c.x === mv.x && c.y === mv.y)) continue
+      c.x = mv.x
+      c.y = mv.y
+      changed = true
+    }
+    for (const mv of plan.fences) {
+      if (fenceMover?.(mv.id, mv.x, mv.y)) changed = true
+    }
+  }
+  return changed
+}
+
+/** 拔屏后无主卡片（中心不在任何屏）收进主屏空位 */
+async function evacuateOrphans(): Promise<boolean> {
+  refreshDisplays()
+  const orphans = orphansOf(boardItems(), boardFences(), currentDisplays())
+  let changed = false
+  for (const id of orphans.widgets) {
+    const c = configs.find((x) => x.id === id)
+    if (!c) continue
+    const w = c.width ?? 280
+    const h = c.type === 'search' ? SEARCH_BAR_H : (c.height ?? 360)
+    const spot = findFreeSpot(w, h)
+    c.x = spot.x
+    c.y = spot.y
+    changed = true
+  }
+  for (const id of orphans.fences) {
+    const spot = findFreeSpot(560, 380)
+    if (fenceMover?.(id, spot.x, spot.y)) changed = true
+  }
+  return changed
+}
+
+/** 启动时序：读快照 → 恢复（副屏在则回原位）→ 无主卡片收主屏 → 记录当前归属 */
+export async function initMultiMonitor(): Promise<void> {
+  const restored = await restoreDisplays()
+  const evacuated = await evacuateOrphans()
+  if (restored || evacuated) void save()
+  await recordLayouts()
+  await saveMonitorStore()
+}
+
+/** 拓扑变化（插屏/拔屏）后的统一处理 */
+async function onDisplaysChanged(): Promise<void> {
+  if (startupSuppressed) return
+  const restored = await restoreDisplays()
+  const evacuated = await evacuateOrphans()
+  if (restored || evacuated) {
+    void save()
+    await recordLayouts()
+    await saveMonitorStore()
+  }
+  if (ensureBoards()) pushBoard()
+  pushBoard()
+}
+
+/** 分辨率/缩放变化：板按新 bounds 重铺，屏内卡片按比例重映射 */
+async function onMetricsChanged(): Promise<void> {
+  if (startupSuppressed) return
+  refreshDisplays()
+  // 板 bounds 过期的直接修正（该屏分辨率变了）
+  for (const d of currentDisplays()) {
+    const b = aliveBoard(d.key)
+    if (!b) continue
+    const gb = b.getBounds()
+    if (gb.x !== d.bounds.x || gb.y !== d.bounds.y || gb.width !== d.bounds.width || gb.height !== d.bounds.height) {
+      b.setBounds({ x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height })
+      repairTransparentSurface(b)
+    }
+  }
+  pushBoard()
+  await recordLayouts()
+  await saveMonitorStore()
+}
+
+function createBoardWindow(displayKey: string): BrowserWindow {
+  const b = boardOriginFor(displayKey)
+  const d = currentDisplays().find((x) => x.key === displayKey)?.bounds ?? {
+    ...b,
+    width: screen.getPrimaryDisplay().bounds.width,
+    height: screen.getPrimaryDisplay().bounds.height
+  }
   const win = new BrowserWindow({
     x: d.x,
     y: d.y,
@@ -601,7 +822,8 @@ function createBoardWindow(): BrowserWindow {
       backgroundThrottling: false
     }
   })
-  boardWin = win
+  boards.set(displayKey, win)
+  boardIgnoreState.set(displayKey, true)
   win.webContents.setBackgroundThrottling(false)
   // 初始穿透；真正的可交互范围由 startBoardInteractiveWatch 按光标位置切换
   win.setIgnoreMouseEvents(true, { forward: true })
@@ -616,16 +838,16 @@ function createBoardWindow(): BrowserWindow {
     boardDragStartedAt = 0
   })
   win.webContents.on('render-process-gone', (_e, details) => {
-    console.error('[widgets] board renderer gone:', details.reason)
+    console.error('[widgets] board renderer gone:', details.reason, displayKey)
     boardDragging = false
     boardDragStartedAt = 0
-    if (boardWin !== win) return
-    boardWin = null
+    if (boards.get(displayKey) !== win) return
+    boards.delete(displayKey)
     if (!win.isDestroyed()) win.destroy()
     // 崩溃后自动重建（部件/分区数据都在 configs 里，渲染端会重新拉取）
     setTimeout(() => {
-      if (!boardWin && boardTotal() && !startupSuppressed) {
-        ensureBoard()
+      if (boardTotal() && !startupSuppressed) {
+        ensureBoards()
         pushBoard()
       }
     }, 1000)
@@ -644,13 +866,12 @@ function createBoardWindow(): BrowserWindow {
   win.on('closed', () => {
     detachClipboardWindow(win)
     detachNotificationWindow(win)
-    if (boardWin !== win) return
-    boardWin = null
-    // 主动销毁（syncBoard/destroyBoard）会先清空 boardWin，走不到这里；
+    boards.delete(displayKey)
+    // 主动销毁（syncBoard/destroyBoards）会先清空 map，走不到这里；
     // 走到这里说明窗口被意外关闭（如页面脚本 close），自动补建
     if (boardTotal() && !startupSuppressed && !appQuitting) {
       setTimeout(() => {
-        if (!boardWin && boardTotal() && !startupSuppressed) syncBoard()
+        if (boardTotal() && !startupSuppressed) syncBoard()
       }, 800)
     }
   })
@@ -675,24 +896,51 @@ function createBoardWindow(): BrowserWindow {
   return win
 }
 
-function ensureBoard(): BrowserWindow | null {
-  if (startupSuppressed || !boardTotal()) return null
-  const win = boardWin
-  if (win && !win.isDestroyed()) {
-    if (!win.isVisible()) {
-      mountWidget(win)
-      win.showInactive()
-      startBoardInteractiveWatch()
-    }
-    return win
+/** 为「屏上有内容」的每台显示器确保板存在；返回是否有变化 */
+function ensureBoards(): boolean {
+  if (startupSuppressed || !boardTotal()) return false
+  refreshDisplays()
+  let changed = false
+  const needed = new Set<string>()
+  for (const d of currentDisplays()) {
+    const { items, fences } = boardContentFor(d.key)
+    if (items.length + fences.length > 0) needed.add(d.key)
   }
-  return createBoardWindow()
+  // 无内容的屏：主屏始终保底一块板（新建卡片/分区要有落点）
+  needed.add(primaryDisplayInfo().key)
+  for (const key of needed) {
+    const existing = aliveBoard(key)
+    if (existing) {
+      if (!existing.isVisible()) {
+        mountWidget(existing)
+        existing.showInactive()
+        startBoardInteractiveWatch()
+      }
+      continue
+    }
+    createBoardWindow(key)
+    changed = true
+  }
+  // 屏没了或内容搬空了：销毁多余板（不白占渲染进程）
+  for (const [key, win] of [...boards]) {
+    if (!needed.has(key)) {
+      if (!win.isDestroyed()) {
+        try {
+          win.hide()
+        } catch {
+          /* 忽略 */
+        }
+        win.destroy()
+      }
+      boards.delete(key)
+      changed = true
+    }
+  }
+  return changed
 }
 
-function destroyBoard(): void {
-  const win = boardWin
-  boardWin = null
-  if (win && !win.isDestroyed()) {
+function destroyBoards(): void {
+  for (const { win } of aliveBoards()) {
     try {
       win.hide()
     } catch {
@@ -700,6 +948,7 @@ function destroyBoard(): void {
     }
     win.destroy()
   }
+  boards.clear()
 }
 
 /** 增删/显隐后同步：板上没有部件也没有分区就销毁板（不白占一份渲染进程） */
@@ -707,11 +956,11 @@ export function syncBoard(): void {
   // 抑制期间不建板也不推数据（恢复时 showAll* 统一重建，避免把刚藏起来的桌面又顶出来）
   if (startupSuppressed) return
   if (!boardTotal()) {
-    destroyBoard()
+    destroyBoards()
     return
   }
-  const win = ensureBoard()
-  if (win) pushBoard()
+  ensureBoards()
+  pushBoard()
 }
 
 /** 板是否存在且包含该内置部件 */
@@ -825,16 +1074,16 @@ export async function initWidgets(): Promise<void> {
     for (const c of configs) {
       if (c.visible !== false && c.type === 'custom-html') createWindow(c)
     }
-    ensureBoard()
+    void initMultiMonitor()
+    ensureBoards()
   }
   initReminderChecker()
-  // 分辨率/缩放变化：板窗口重新铺满主屏，卡片按新原点重算
+  // 显示器拓扑：插屏 → 恢复该屏快照；拔屏 → 无主卡片收进主屏；
+  // 分辨率/缩放变化 → 对应板重铺 + 该屏卡片按比例重映射
+  screen.on('display-added', () => void onDisplaysChanged())
+  screen.on('display-removed', () => void onDisplaysChanged())
   screen.on('display-metrics-changed', () => {
-    if (!boardWin || boardWin.isDestroyed()) return
-    const d = screen.getPrimaryDisplay().bounds
-    boardWin.setBounds({ x: d.x, y: d.y, width: d.width, height: d.height })
-    repairTransparentSurface(boardWin)
-    pushBoard()
+    void onMetricsChanged()
   })
   // 正常态不做任何 SetWindowPos：每轮重设 z 序会让透明窗口被 DWM 反复重绘（周期性闪烁 + GPU 占用）。
   // 只有窗口异常（Win+D 等）或 Explorer 重启换了 Progman 句柄时才整体重挂。
@@ -853,9 +1102,10 @@ export async function initWidgets(): Promise<void> {
       cacheCleared = true
     }
     // 组件板：一整块窗，异常时重挂即可；输入中的板（有焦点）不打扰
-    if (boardWin && !boardWin.isDestroyed() && !boardWin.isFocused()) {
+    for (const { win: bwin } of aliveBoards()) {
+      if (bwin.isFocused()) continue
       try {
-        const hwnd = hwndOf(boardWin)
+        const hwnd = hwndOf(bwin)
         const st = hwndState(hwnd)
         // 「窗口可见但整层看不到」= 掉到桌面图标层后面了（Win+D / Explorer 重排 z 序）。
         // 这种状态 visible/cloaked 都是正常的，只能按 z 序相对位置判断，否则就必须重启才恢复。
@@ -863,10 +1113,10 @@ export async function initWidgets(): Promise<void> {
         const abnormal = st.iconic || !st.visible || st.cloaked > 0 || sunk
         if (abnormal || shellChanged) {
           clearCache()
-          if (st.iconic) boardWin.restore()
-          if (!st.visible || st.cloaked > 0) boardWin.showInactive()
+          if (st.iconic) bwin.restore()
+          if (!st.visible || st.cloaked > 0) bwin.showInactive()
           ensureMounted(hwnd)
-          boardWin.webContents.invalidate()
+          bwin.webContents.invalidate()
         }
       } catch (err) {
         console.error('[widgets] board watchdog error:', err)
@@ -1065,9 +1315,11 @@ export function locateWidget(id: string): void {
     focusWidget(id)
     return
   }
-  const board = boardWin
-  if (!board || board.isDestroyed()) return
   if (startupSuppressed) return
+  const c = configs.find((x) => x.id === id)
+  const key = c ? cardCenterKey(c) : null
+  const board = key ? aliveBoard(key) : null
+  if (!board) return
   if (!board.isVisible()) {
     mountWidget(board)
     board.showInactive()
@@ -1104,7 +1356,7 @@ export async function setWidgetLayout(
   c.layout = layout
   c.width = dims.width
   c.height = dims.height
-  const place = isBoardWidget(id) ? clampToBoard : clampPosition
+  const place = isBoardWidget(id) ? clampToDisplayAtPoint : clampPosition
   const { x, y } = place(c.x ?? 0, c.y ?? 0, dims.width, dims.height)
   c.x = x
   c.y = y
@@ -1141,7 +1393,7 @@ export async function renameWidget(id: string, name: string): Promise<WidgetConf
 const dragOrigins = new Map<string, Rectangle>()
 
 export function dragStart(id: string): { x: number; y: number } | null {
-  if (isBoardWidget(id) && boardWin && !boardWin.isDestroyed()) {
+  if (isBoardWidget(id)) {
     const c = configs.find((x) => x.id === id)
     if (c) {
       dragOrigins.set(id, { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 })
@@ -1187,6 +1439,20 @@ function boardSiblingRects(selfId: string): Rectangle[] {
   return out
 }
 
+/** 指定屏上的其余部件/分区矩形：多显示器下落点解算只与本屏卡片互斥 */
+function boardSiblingRectsOn(screenKey: string | null, selfId: string): Rectangle[] {
+  if (!screenKey) return []
+  const out: Rectangle[] = boardItems()
+    .filter((c) => c.id !== selfId && cardCenterKey(c) === screenKey)
+    .map((c) => ({ x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }))
+  for (const f of boardFences()) {
+    if (f.id === selfId) continue
+    const r = { x: f.x ?? 0, y: f.y ?? 0, width: f.width ?? 560, height: f.height ?? 380 }
+    if (cardCenterKey({ ...r, height: f.height ?? 380 }) === screenKey) out.push(r)
+  }
+  return out
+}
+
 /** 板上其余卡片（带 id，换位用） */
 function boardSiblingsWithIds(selfId: string): { widgets: SiblingRect[]; fences: SiblingRect[] } {
   const widgets = boardItems()
@@ -1198,27 +1464,48 @@ function boardSiblingsWithIds(selfId: string): { widgets: SiblingRect[]; fences:
   return { widgets, fences }
 }
 
+/** 指定屏上的其余卡片（跨屏拖动换位只在同屏进行） */
+function boardSiblingsWithIdsOn(screenKey: string | null, selfId: string): {
+  widgets: SiblingRect[]
+  fences: SiblingRect[]
+} {
+  const all = boardSiblingsWithIds(selfId)
+  if (!screenKey) return { widgets: [], fences: [] }
+  const onScreen = (r: { x: number; y: number; width: number; height: number }): boolean =>
+    cardCenterKey(r) === screenKey
+  return {
+    widgets: all.widgets.filter(onScreen),
+    fences: all.fences.filter(onScreen)
+  }
+}
+
 /** 分区松手/缩放结束解算：分区与部件、其它分区同样不允许重叠 */
 export function resolveFenceDrop(id: string, from: Rectangle): { x: number; y: number } {
-  return resolveDropPosition(from, boardSiblingRects(id), (x, y) =>
-    clampToBoard(x, y, from.width, from.height)
+  const key = boardKeyForPoint(from.x + from.width / 2, from.y + from.height / 2)
+  return resolveDropPosition(from, boardSiblingRectsOn(key, id), (x, y) =>
+    clampToDisplayAtPoint(x, y, from.width, from.height)
   )
 }
 
 export function dragMove(id: string, x: number, y: number): void {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return
-  const board = isBoardWidget(id) ? boardWin : null
-  if (board && !board.isDestroyed()) {
+  if (isBoardWidget(id)) {
     const c = configs.find((it) => it.id === id)
     if (!c) return
     const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }
     const target = { x: Math.round(x), y: Math.round(y) }
-    const snapped = snapPosition(target.x, target.y, from.width, from.height, boardSiblingRects(id))
-    const { x: cx, y: cy } = clampToBoard(snapped.x, snapped.y, from.width, from.height)
+    // 吸附障碍只看目标点所在屏的卡片：跨屏拖动不被另一台屏的卡片挡住
+    const targetKey = boardKeyForPoint(target.x + from.width / 2, target.y + from.height / 2)
+    const siblings =
+      targetKey === cardCenterKey(c) ? boardSiblingRects(id) : boardSiblingRectsOn(targetKey, id)
+    const snapped = snapPosition(target.x, target.y, from.width, from.height, siblings)
+    // 拖动中钳到「当前位置所在屏」：中心滑进副屏就切到副屏工作区，一路可拖
+    const { x: cx, y: cy } = clampToDisplayAtPoint(snapped.x, snapped.y, from.width, from.height)
     if (c.x === cx && c.y === cy) return
     c.x = cx
     c.y = cy
-    board.webContents.send(IPC.widgetBoardMove, { id, x: cx, y: cy, width: from.width, height: from.height })
+    // 广播：卡片可能已从一块板拖进另一块板的屏，接收方按 id 认领
+    sendBoardEvent(IPC.widgetBoardMove, { id, x: cx, y: cy, width: from.width, height: from.height })
     scheduleBoardSave()
     return
   }
@@ -1234,8 +1521,7 @@ export function dragMove(id: string, x: number, y: number): void {
 
 /** 松手：把拖动中允许重叠的落点解算到不重叠处（拖动不再逐帧阻挡，避免被邻居围死） */
 export function dragEnd(id: string): void {
-  const board = isBoardWidget(id) ? boardWin : null
-  if (board && !board.isDestroyed()) {
+  if (isBoardWidget(id)) {
     // 松手即交还可交互判定权（落点解算不需要可交互，指针本身还在卡片附近）
     setBoardDragging(false)
     const c = configs.find((it) => it.id === id)
@@ -1243,36 +1529,43 @@ export function dragEnd(id: string): void {
     const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }
     const origin = dragOrigins.get(id)
     dragOrigins.delete(id)
-    // 压住同尺寸邻居 → 换位（被压的邻居挪回拖动起点的槽位）
-    const { widgets, fences } = boardSiblingsWithIds(id)
-    const swap = origin ? findSwapTarget(from, origin, widgets, fences) : null
-    if (swap && origin) {
+    const dropKey = boardKeyForPoint(from.x + from.width / 2, from.y + from.height / 2)
+    // 跨屏松手：换位只在同屏做（不同屏的卡片物理上不可能被同时压住）
+    const sameScreen = origin ? boardKeyForPoint(origin.x + origin.width / 2, origin.y + origin.height / 2) === dropKey : false
+    const { widgets, fences } = boardSiblingsWithIdsOn(dropKey, id)
+    const swap = sameScreen && origin ? findSwapTarget(from, origin, widgets, fences) : null
+    if (swap && origin && sameScreen) {
       const other = configs.find((it) => it.id === swap.id)
       if (other) {
         other.x = origin.x
         other.y = origin.y
         c.x = swap.x
         c.y = swap.y
-        board.webContents.send(IPC.widgetBoardMove, {
+        sendBoardEvent(IPC.widgetBoardMove, {
           id: other.id,
           x: other.x,
           y: other.y,
           width: other.width ?? 0,
           height: other.height ?? 0
         })
-        board.webContents.send(IPC.widgetBoardMove, { id, x: c.x, y: c.y, width: from.width, height: from.height })
+        sendBoardEvent(IPC.widgetBoardMove, { id, x: c.x, y: c.y, width: from.width, height: from.height })
         scheduleBoardSave()
+        // 卡片可能换屏（比如把副屏卡换回主屏）：板集合跟着内容走
+        if (ensureBoards()) pushBoard()
         return
       }
     }
-    const resolved = resolveDropPosition(from, boardSiblingRects(id), (x, y) =>
-      clampToBoard(x, y, from.width, from.height)
+    const resolved = resolveDropPosition(from, boardSiblingRectsOn(dropKey, id), (x, y) =>
+      clampToDisplayAtPoint(x, y, from.width, from.height)
     )
-    if (c.x === resolved.x && c.y === resolved.y) return
+    const movedScreen = dropKey !== cardCenterKey(c)
     c.x = resolved.x
     c.y = resolved.y
-    board.webContents.send(IPC.widgetBoardMove, { id, x: resolved.x, y: resolved.y, width: from.width, height: from.height })
+    if (c.x === resolved.x && c.y === resolved.y && !movedScreen) return
+    sendBoardEvent(IPC.widgetBoardMove, { id, x: resolved.x, y: resolved.y, width: from.width, height: from.height })
     scheduleBoardSave()
+    // 跨屏落手：目标屏此前可能没有板（无内容不建板），现在必须建
+    if (ensureBoards()) pushBoard()
     return
   }
   const win = windows.get(id)
@@ -1289,21 +1582,20 @@ export function resizeWidget(id: string, width: number, height: number): void {
   if (!Number.isFinite(width) || !Number.isFinite(height)) return
   /** 搜索框只有一条：高度固定 SEARCH_BAR_H（组件板按它渲染），落盘也用同一个值，避免配置比实际高出一截 */
   const fixedH = (type: string | undefined): number | null => (type === 'search' ? SEARCH_BAR_H : null)
-  const board = isBoardWidget(id) ? boardWin : null
-  if (board && !board.isDestroyed()) {
+  if (isBoardWidget(id)) {
     const c = configs.find((it) => it.id === id)
     if (!c) return
     const w = Math.max(200, Math.round(width))
     const h = fixedH(c.type) ?? Math.max(120, Math.round(height))
-    // 缩放也不允许超出主屏右/下边界（板只铺主屏）
-    const { x, y } = clampToBoard(c.x ?? 0, c.y ?? 0, w, h)
+    // 缩放不允许超出卡片所属屏的边界（该屏板只铺该屏）
+    const { x, y } = clampToDisplayAtPoint(c.x ?? 0, c.y ?? 0, w, h)
     c.x = x
     c.y = y
     c.width = w
     c.height = h
     // 手动缩放后不再是规整预设，菜单勾选态按实际尺寸反推
     c.layout = undefined
-    board.webContents.send(IPC.widgetBoardMove, { id, x, y, width: w, height: h })
+    sendBoardEvent(IPC.widgetBoardMove, { id, x, y, width: w, height: h })
     scheduleBoardSave()
     return
   }
@@ -1328,7 +1620,7 @@ export function resizeWidget(id: string, width: number, height: number): void {
 function broadcastWidgetData(id: string, data: WidgetData): void {
   const win = windows.get(id)
   if (win && !win.isDestroyed()) win.webContents.send(IPC.widgetSynced, id, data)
-  if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.send(IPC.widgetSynced, id, data)
+  sendBoardEvent(IPC.widgetSynced, data)
 }
 
 export async function saveWidgetData(id: string, data: WidgetData): Promise<void> {
@@ -1391,7 +1683,7 @@ export async function importMemo(id: string): Promise<boolean> {
   if (res.canceled || res.filePaths.length === 0) return false
   const text = await readFile(res.filePaths[0], 'utf-8')
   await saveMemoText(id, text)
-  if (boardWin && !boardWin.isDestroyed()) boardWin.webContents.send(IPC.widgetDataChanged, text)
+  sendBoardEvent(IPC.widgetDataChanged, text)
   if (win && !win.isDestroyed()) win.webContents.send(IPC.widgetDataChanged, text)
   return true
 }
@@ -1482,9 +1774,11 @@ export function initReminderChecker(): void {
           })
           n.on('click', () => {
             if (startupSuppressed) return
-            if (boardWin && !boardWin.isDestroyed()) {
-              ensureVisible(hwndOf(boardWin))
-              boardWin.showInactive()
+            const cKey = cardCenterKey(c)
+            const bwin = cKey ? aliveBoard(cKey) : null
+            if (bwin) {
+              ensureVisible(hwndOf(bwin))
+              bwin.showInactive()
               return
             }
             const win = windows.get(c.id)
@@ -1521,9 +1815,11 @@ export function initReminderChecker(): void {
           })
           n.on('click', () => {
             if (startupSuppressed) return
-            if (boardWin && !boardWin.isDestroyed()) {
-              ensureVisible(hwndOf(boardWin))
-              boardWin.showInactive()
+            const tKey = cardCenterKey(c)
+            const bwin = tKey ? aliveBoard(tKey) : null
+            if (bwin) {
+              ensureVisible(hwndOf(bwin))
+              bwin.showInactive()
             }
           })
           n.show()

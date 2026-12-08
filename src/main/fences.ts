@@ -4,15 +4,16 @@ import { IPC } from '../shared/ipc'
  * （不再每个分区各开一个窗口，省掉 N 份渲染进程）。
  * 拖拽/缩放/重命名聚焦都通过 IPC 交给组件板处理，位置持久化在 fences.json。
  */
-import { app, dialog, screen } from 'electron'
+import { app, dialog } from 'electron'
 import { join } from 'path'
 import { loadJson, saveJson } from './json-store'
 import { iconDataUrlFor, resolveEntryPath } from './apps'
-import { clampToBoard, findFreeSpot, nudgeGroupInside, registerOccupiedProvider } from './placement'
+import { clampToDisplayAtPoint, findFreeSpot, nudgeGroupInside, registerOccupiedProvider } from './placement'
 import {
   sendBoardEvent,
   setBoardDragging,
   setBoardInputMode,
+  setFenceMover,
   setFenceProvider,
   syncBoard,
   resolveFenceDrop
@@ -58,24 +59,10 @@ async function load(): Promise<void> {
   if (r.missing) {
     configs = [{ id: newId(), folder: app.getPath('desktop'), style: 'glass' }]
   }
-  // 旧配置里贴着屏幕边缘的分区整体内缩，和小部件保持同一套安全边距
-  let moved = nudgeGroupInside(configs)
-  // 板只铺主屏：历史落在副屏/屏外的分区收回主屏，避免分区消失
-  for (const c of configs) {
-    const r = fenceRect(c)
-    const wa = screen.getPrimaryDisplay().workArea
-    if (
-      r.x + r.width <= wa.x ||
-      r.x >= wa.x + wa.width ||
-      r.y + r.height <= wa.y ||
-      r.y >= wa.y + wa.height
-    ) {
-      const p = clampToBoard(r.x, r.y, r.width, r.height)
-      c.x = p.x
-      c.y = p.y
-      moved = true
-    }
-  }
+  // 旧配置里贴着屏幕边缘的分区整体内缩，和小部件保持同一套安全边距。
+  // 屏外/副屏分区不在这里收：多显示器恢复由 widgets.initMultiMonitor 统一处理
+  //（此时 fenceMover 已注册，副屏插回后分区能回到原位，而不是被提前收进主屏）
+  const moved = nudgeGroupInside(configs)
   if (moved) void save()
   loaded = true
 }
@@ -105,6 +92,8 @@ function fenceRect(c: FenceConfig): { x: number; y: number; width: number; heigh
 export async function initFences(): Promise<void> {
   await load()
   setFenceProvider(visibleFences)
+  // 多显示器拓扑的分区搬移经此回调进 widgets（避免 widgets → fences 反向 import）
+  setFenceMover(moveFenceTo)
   // 向位置安排模块提供所有可见分区的 bounds（新建分区/新建部件找空白位用）
   registerOccupiedProvider(() => configs.filter((c) => c.hidden !== true).map(fenceRect))
   if (!startupSuppressed) syncBoard()
@@ -238,14 +227,13 @@ export function dragStart(id: string): { x: number; y: number } | null {
   return { x: c.x ?? 0, y: c.y ?? 0 }
 }
 
-/** 手动拖拽：跟随移动（渲染端 rAF 节流调用）；钳制在工作区内，不允许拖出屏幕 */
+/** 手动拖拽：跟随移动（渲染端 rAF 节流调用）；钳制在指针所在屏工作区内，可跨屏拖动 */
 export function dragMove(id: string, x: number, y: number): void {
   const c = configs.find((x) => x.id === id)
   if (!c) return
   if (!Number.isFinite(x) || !Number.isFinite(y)) return
   const r = fenceRect(c)
-  // 分区渲染在只铺主屏的组件板上：坐标必须留在主屏，否则拖到副屏就「消失」
-  const { x: cx, y: cy } = clampToBoard(Math.round(x), Math.round(y), r.width, r.height)
+  const { x: cx, y: cy } = clampToDisplayAtPoint(Math.round(x), Math.round(y), r.width, r.height)
   c.x = cx
   c.y = cy
   sendBoardEvent(IPC.fenceBoardMove, { id, x: cx, y: cy })
@@ -263,7 +251,7 @@ export function resizeFence(id: string, width: number, height: number, x?: numbe
   const px = Number.isFinite(x) ? Math.round(x as number) : r.x
   const py = Number.isFinite(y) ? Math.round(y as number) : r.y
   // 缩放也不允许超出屏幕边界
-  const { x: cx, y: cy } = clampToBoard(px, py, w, h)
+  const { x: cx, y: cy } = clampToDisplayAtPoint(px, py, w, h)
   c.x = cx
   c.y = cy
   c.width = w
@@ -290,6 +278,21 @@ export function settleFence(id: string): void {
 export function focusForInput(id: string): void {
   if (!configs.some((c) => c.id === id)) return
   setBoardInputMode(true)
+}
+
+/**
+ * 多显示器拓扑处理用：把分区摆到指定位置（显示器恢复/收纳）。
+ * 不做钳制/解算 —— 调用方（widgets 拓扑逻辑）已保证位置合法。
+ */
+export function moveFenceTo(id: string, x: number, y: number): boolean {
+  const c = configs.find((it) => it.id === id)
+  if (!c) return false
+  if (c.x === x && c.y === y) return false
+  c.x = x
+  c.y = y
+  sendBoardEvent(IPC.fenceBoardMove, { id, x, y, width: c.width ?? 560, height: c.height ?? 380 })
+  scheduleSave()
+  return true
 }
 
 /** 编辑结束：恢复不抢焦点特性 */

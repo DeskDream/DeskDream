@@ -68,6 +68,21 @@ export function clampPosition(x: number, y: number, width: number, height: numbe
 }
 
 /**
+ * 板内元素钳制（多显示器版）：钳到「矩形中心点所在屏」的工作区。
+ * 拖动跨屏时中心点进入另一台屏，钳制域自动跟着切过去 —— 卡片可以一路
+ * 拖进副屏而不被主屏边界弹回。屏外（虚拟桌面空洞）退回主屏。
+ */
+export function clampToDisplayAtPoint(
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): { x: number; y: number } {
+  const display = screen.getDisplayNearestPoint({ x: x + width / 2, y: y + height / 2 })
+  return clampToWorkArea(display.workArea, x, y, width, height)
+}
+
+/**
  * 板内元素钳制：组件板只铺主屏，板内坐标必须留在主屏工作区，
  * 否则卡片会渲染到板窗外被裁掉（拖到副屏即「永久消失」）。
  */
