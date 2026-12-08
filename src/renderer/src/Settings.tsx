@@ -381,11 +381,11 @@ function Section(props: { title: string; children: React.ReactNode }): React.JSX
 /** 关于页的作者与对外链接：上线时只需改这一个对象 */
 const ABOUT = {
   author: 'Desk Dream Team',
-  site: 'https://desk-dream.app',
-  feedback: 'https://desk-dream.app/feedback',
-  privacy: 'https://desk-dream.app/privacy',
+  site: 'https://desk.zjp.cc/',
+  feedback: 'https://desk.zjp.cc/feedback',
+  privacy: 'https://desk.zjp.cc/privacy',
   /** 检查更新：返回 {"version":"x.y.z"} 的 JSON；不可达时如实提示网络不可用 */
-  releases: 'https://desk-dream.app/version.json'
+  releases: 'https://desk.zjp.cc/version.json'
 }
 
 /** 语义化版本比较：a 大于 b 返回正数 */
