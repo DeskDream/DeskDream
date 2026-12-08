@@ -1353,6 +1353,13 @@ html.store-page #root {
   color: rgb(var(--fg) / 0.42);
 }
 
+/* 标题右侧的操作区：「新建」「导入插件包」横向一排 */
+.store-plugins-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .store-plugins-empty {
   padding: 24px 0;
 }

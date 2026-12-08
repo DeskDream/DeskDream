@@ -979,7 +979,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   </button>
                 </div>
                 <button className="store-btn primary" disabled={busy} onClick={importWalls}>
-                  <IconImport size={13} />
+                  <IconImport size={14} />
                   {t('store.importWall')}
                 </button>
               </div>
