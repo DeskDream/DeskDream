@@ -917,6 +917,10 @@ if (process.env.DD_DEBUG_PORT) {
 if (process.env.DD_NO_GPU) {
   app.commandLine.appendSwitch('disable-gpu')
   app.commandLine.appendSwitch('disable-gpu-compositing')
+  // 顺带关掉 DawnGraphiteCache：受限会话下缓存文件可能被安全软件锁住，
+  // GPU 进程起不来时缺这个缓存就不再成为第二个死因
+  app.commandLine.appendSwitch('disable-gpu-cache')
+  app.commandLine.appendSwitch('no-sandbox')
 }
 
 // 动态壁纸挂在 WorkerW 之下、z 序全屏最底，Chromium 的原生遮挡检测会把它当成
