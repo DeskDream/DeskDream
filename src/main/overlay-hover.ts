@@ -75,6 +75,13 @@ export function initOverlayHoverIpc(): void {
   })
 }
 
+/** 某叠窗最近上报的交互矩形（窗口内坐标）；没有上报时返回 null。
+ * 供岛主进程做确定性兜底：光标落在上报矩形内即解除穿透，不再依赖渲染端事件链。 */
+export function overlayReportedRect(id: OverlayId): Rect | null {
+  const list = reported.get(id)
+  return list && list.length > 0 ? list[0] : null
+}
+
 function buildRegions(): HoverRegion[] {
   const out: HoverRegion[] = []
   if (!getSlots) return out

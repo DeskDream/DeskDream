@@ -176,9 +176,9 @@ export const zhTW = {
   'ov.island.off': '已隱藏',
   'ov.store': '應用商店',
   'ov.store.desc': '小工具 · 桌寵模型 · 桌布庫',
-  'ov.deskIcons': '桌面圖示',
-  'ov.deskIcons.on': '已顯示',
-  'ov.deskIcons.off': '已隱藏 · 結束後自動恢復',
+  'ov.deskIcons': '隱藏桌面圖示',
+  'ov.deskIcons.on': '開 · 桌面圖示已隱藏（重啟後保持）',
+  'ov.deskIcons.off': '關 · 桌面圖示顯示中',
 
   // ===== Dock 頁 =====
   'dock.show.name': '顯示 Dock',
@@ -751,6 +751,7 @@ export const zhTW = {
   'hk.inactive': '未生效',
 
   // ===== 關於頁 =====
+  'about.log.116': '本次更新：效能最佳化——桌面元件看門狗自適應降頻（靜止時幾乎零佔用）、靈動島游標推送去重、啟動台視窗懶建立（冷啟動更快）、快取清理並行化；修復部分環境下 Dock 列不顯示的問題（異常時 8 秒內自動糾正）；「隱藏桌面圖示」改為持久化，重啟後保持；關於頁新增 GitHub 開源倉庫入口；全新官網上線 www.deskdream.cv',
   'about.log.1125': '本次更新：修復靈動島整體點不動的問題——視窗隱藏再顯示後穿透狀態失同步，導致推送刪不掉、媒體按鈕無效，現在狀態即時同步；另酷狗音樂不支援外部遙控（點按鈕無效是酷狗限制），按鈕改為置灰並提示。',
   'about.log.1124': '本次更新：靈動島固定為「只在桌面顯示」——和桌面分區、小部件一樣，回到桌面出現，進入應用或全螢幕時整窗隱藏，不再提供開關（想常駐可用「固定顯示」或 Alt+I）。',
   'about.log.1123': '本次更新：繼續修復展開卡歌詞看不清——部分封面主色偏深（深藍、深紫等）時歌詞仍是深字貼深底，現在歌詞用色會自動提亮到可讀亮度，任何封面都能看清，描邊與進度條保持原色。',
@@ -782,6 +783,8 @@ export const zhTW = {
   'about.feedback.desc': '問題與建議都歡迎，幫助我們做得更好',
   'about.privacy': '隱私權政策',
   'about.privacy.desc': '本機執行，資料只保存在你的電腦上',
+  'about.github': 'GitHub 開源倉庫',
+  'about.github.desc': '查看原始碼、提交 Issue，歡迎 Star',
   'about.links.section': '關於與支援',
   'about.open': '開啟',
   'about.check': '檢查更新',

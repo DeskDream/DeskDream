@@ -382,9 +382,10 @@ function Section(props: { title: string; children: React.ReactNode }): React.JSX
 /** 关于页的作者与对外链接：上线时只需改这一个对象 */
 const ABOUT = {
   author: 'Desk Dream Team',
-  site: 'https://desk.zjp.cc/',
-  feedback: 'https://desk.zjp.cc/feedback',
-  privacy: 'https://desk.zjp.cc/privacy',
+  site: 'https://www.deskdream.cv/',
+  github: 'https://github.com/DeskDream/DeskDream',
+  feedback: 'https://www.deskdream.cv/feedback',
+  privacy: 'https://www.deskdream.cv/privacy',
   /** 检查更新：返回 {"version":"x.y.z"} 的 JSON；不可达时如实提示网络不可用 */
   releases: 'https://desk.zjp.cc/version.json'
 }
@@ -482,8 +483,8 @@ export default function Settings(): React.JSX.Element {
   const [launcherEnabled, setLauncherEnabled] = useState(true)
   /** 总览开关：分区 + 小部件是否被整体隐藏 */
   const [desktopSuppressed, setDesktopSuppressed] = useState(false)
-  /** 总览开关：系统桌面图标是否显示（会话级，退出 Desk Dream 自动恢复） */
-  const [desktopIconsShown, setDesktopIconsShown] = useState(true)
+  /** 总览开关：系统桌面图标是否被隐藏（开 = 隐藏，选择持久化，重启后仍生效） */
+  const [desktopIconsHidden, setDesktopIconsHidden] = useState(false)
   const [wallCat, setWallCat] = useState<'dynamic' | 'static'>('dynamic')
   const dynamicWalls = walls.filter((w) => w.kind !== 'static')
   const staticWalls = walls.filter((w) => w.kind === 'static')
@@ -577,7 +578,7 @@ export default function Settings(): React.JSX.Element {
     window.api
       .getDesktopIconsVisible()
       .then((v) => {
-        if (v !== null) setDesktopIconsShown(v)
+        if (v !== null) setDesktopIconsHidden(!v)
       })
       .catch(() => {})
     refreshFences()
@@ -766,16 +767,16 @@ export default function Settings(): React.JSX.Element {
     void window.api.setDesktopSuppressed(next).catch(() => {})
   }
 
-  /** 总览「桌面图标」开关：直接隐藏 / 显示系统桌面图标；失败（拿不到图标区）时回滚 */
+  /** 总览「隐藏桌面图标」开关：开 = 隐藏系统桌面图标（选择持久化）；失败（拿不到图标区）时回滚 */
   const toggleDeskIcons = (): void => {
-    const next = !desktopIconsShown
-    setDesktopIconsShown(next)
+    const nextHidden = !desktopIconsHidden
+    setDesktopIconsHidden(nextHidden)
     void window.api
-      .setDesktopIconsVisible(next)
+      .setDesktopIconsVisible(!nextHidden)
       .then((ok) => {
-        if (!ok) setDesktopIconsShown(!next)
+        if (!ok) setDesktopIconsHidden(!nextHidden)
       })
-      .catch(() => setDesktopIconsShown(!next))
+      .catch(() => setDesktopIconsHidden(!nextHidden))
   }
 
   /** 总览「壁纸」开关：关 = 露出系统壁纸（主进程保留记忆）；
@@ -902,8 +903,8 @@ export default function Settings(): React.JSX.Element {
     {
       id: 'deskIcons',
       name: t('ov.deskIcons'),
-      desc: desktopIconsShown ? t('ov.deskIcons.on') : t('ov.deskIcons.off'),
-      toggle: { on: desktopIconsShown, onChange: toggleDeskIcons }
+      desc: desktopIconsHidden ? t('ov.deskIcons.on') : t('ov.deskIcons.off'),
+      toggle: { on: desktopIconsHidden, onChange: toggleDeskIcons }
     },
     {
       id: 'wallpaper',
@@ -1643,6 +1644,14 @@ export default function Settings(): React.JSX.Element {
                     {t('about.open')}
                   </button>
                 </Row>
+                <Row name={t('about.github')} desc={ABOUT.github}>
+                  <button
+                    className="settings-btn"
+                    onClick={() => window.api.openExternal(ABOUT.github)}
+                  >
+                    {t('about.open')}
+                  </button>
+                </Row>
                 <Row name={t('about.feedback')} desc={t('about.feedback.desc')}>
                   <button
                     className="settings-btn"
@@ -1672,6 +1681,10 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.16</span>
+                    <span className="about-log-text">{t('about.log.116')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.15</span>
                     <span className="about-log-text">{t('about.log.1125')}</span>

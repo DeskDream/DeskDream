@@ -397,6 +397,13 @@ export default function Island(): React.JSX.Element {
     return () => window.clearInterval(t)
   }, [])
 
+  // 存活心跳：主进程 10s 收不到即重载页面（渲染进程假死/崩溃后画面冻结、点击无效的自愈）
+  useEffect(() => {
+    window.api.islandBeat()
+    const t = window.setInterval(() => window.api.islandBeat(), 2000)
+    return () => window.clearInterval(t)
+  }, [])
+
   // 系统监控（复用 sysstats IPC，含网速差分）
   useEffect(() => {
     let alive = true

@@ -719,6 +719,10 @@ const api = {
   },
   /** 渲染端重载后对账：主进程实际应用的穿透状态 */
   getIslandIgnore: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetIgnore),
+  /** 存活心跳：主进程超时未收到即重载页面自愈（渲染进程假死/崩溃后画面冻结） */
+  islandBeat: (): void => {
+    ipcRenderer.send(IPC.islandBeat)
+  },
   /** 主进程穿透状态变化广播（hide/show 循环后同步 ignoreRef） */
   onIslandIgnoreSync: (cb: (ignore: boolean) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, ignore: boolean): void => cb(!!ignore)

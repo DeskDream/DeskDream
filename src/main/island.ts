@@ -34,6 +34,7 @@ import {
 } from './clipboard-history'
 import { recordNotification, deleteNotificationById } from './notification-history'
 import { initSysNotifications, stopSysNotifications } from './win-notifications'
+import { overlayReportedRect } from './overlay-hover'
 import { readVolume } from './volume'
 
 // ===== 前台全屏检测（koffi） =====
@@ -242,6 +243,21 @@ function pollCursor(): void {
     }
     const b = islandWindow.getBounds()
     const rel = { x: p.x - b.x, y: p.y - b.y }
+    // 主进程确定性兜底：仅在渲染端心跳停摆（假死）时，光标落在上报交互矩形内
+    // 就直接解除穿透。渲染端活着时绝不插手——主进程的矩形判定与渲染端的
+    // elementFromPoint 可能不一致，两边抢穿透会来回震荡，震荡窗口期的点击全部落空。
+    if (islandIgnoreApplied && Date.now() - islandLastBeat > 4000) {
+      const hit = overlayReportedRect('island')
+      if (
+        hit &&
+        rel.x >= hit.x &&
+        rel.x <= hit.x + hit.width &&
+        rel.y >= hit.y &&
+        rel.y <= hit.y + hit.height
+      ) {
+        applyIslandIgnore(false)
+      }
+    }
     const moved = !lastSentCursor || lastSentCursor.x !== rel.x || lastSentCursor.y !== rel.y
     const now = Date.now()
     if (moved || now - lastCursorSentAt >= ISLAND_CURSOR_HEARTBEAT_MS) {
@@ -321,6 +337,18 @@ function createIslandWindow(): void {
       console.log('[island-renderer]', details.message)
     }
   })
+  // 渲染进程崩溃自愈：透明窗口崩溃后仍显示最后一帧（卡片看起来还在），
+  // 但 JS 已死——点击全部无效，正是「通知点不掉」的另一根因。延迟重载恢复。
+  islandWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[island] renderer gone:', details.reason)
+    setTimeout(() => {
+      if (islandWindow && !islandWindow.isDestroyed()) {
+        islandLastBeat = Date.now()
+        loadRenderer(islandWindow, { page: 'island' })
+        console.log('[island] renderer reloaded after crash')
+      }
+    }, 800)
+  })
   islandWindow.on('ready-to-show', () => {
     if (islandVisible) showIsland()
   })
@@ -349,6 +377,9 @@ function createIslandWindow(): void {
 // 渲染端通过 islandGetIgnore 在重载后取真实值，避免「以为已解除」的失同步卡死。
 
 let islandIgnoreApplied = true
+
+/** 渲染端最近一次存活心跳（Date.now()）；窗口可见期间超时视为假死 */
+let islandLastBeat = Date.now()
 
 export function getIslandWindow(): BrowserWindow | null {
   return islandWindow
@@ -1663,6 +1694,20 @@ export function initIsland(): void {
   ipcMain.on(IPC.islandPushDismiss, (_e, id: number) => {
     removePush(Number(id), true)
   })
+  // 渲染端存活心跳：超过 10s 收不到（窗口可见期间）即判定渲染进程假死，
+  // 自动重载页面——正常重载窗口期约 1~2s，不会误判
+  ipcMain.on(IPC.islandBeat, () => {
+    islandLastBeat = Date.now()
+  })
+  const beatWatch = setInterval(() => {
+    if (!islandVisible || !islandWindow || islandWindow.isDestroyed() || !islandWindow.isVisible()) return
+    if (Date.now() - islandLastBeat > 10000) {
+      islandLastBeat = Date.now()
+      console.warn('[island] renderer heartbeat timeout, reloading')
+      loadRenderer(islandWindow, { page: 'island' })
+    }
+  }, 2000)
+  beatWatch.unref?.()
   // 设置/托盘开关
   ipcMain.handle(IPC.islandGetVisible, () => getIslandVisible())
   // 桌面前台状态查询：重载后补一次当前值（事件只在变化时推送）

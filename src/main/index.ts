@@ -158,8 +158,10 @@ let launcherModal = false
 let suppressDesktopUI = false
 /** 控制中心总览「桌面」开关：分区 + 小部件整体隐藏（会话级，重启恢复） */
 let desktopSuppressed = false
-/** 桌面图标是否由我们隐藏（退出时负责恢复，不持久化） */
+/** 桌面图标是否由我们隐藏（退出时负责恢复，开机后按持久化记录重新隐藏） */
 let desktopIconsHiddenByUs = false
+/** 桌面图标隐藏偏好的持久化键：'1' = 用户要求隐藏，开机自动重新隐藏 */
+const DESK_ICONS_KEY = 'dd-desktop-icons-hidden'
 
 /** 从「仅显示启动台」恢复全部桌面内容（托盘菜单用） */
 function restoreDesktopUI(): void {
@@ -1103,6 +1105,10 @@ app.whenReady().then(async () => {
   initFrameMemoryWatch()
   initWeatherIpc()
   initSearchIpc()
+  // 恢复桌面图标的用户选择：上次隐藏过则开机再次隐藏（持久化，随记录生效）
+  if (configAll()[DESK_ICONS_KEY] === '1') {
+    if (setDesktopIconsVisible(false)) desktopIconsHiddenByUs = true
+  }
   // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）
   initIsland()
   markStartup('island ready')
@@ -1703,11 +1709,14 @@ app.whenReady().then(async () => {
     }
     return true
   })
-  // 控制中心总览「桌面图标」开关：隐藏 / 显示系统桌面图标（会话级，退出时恢复）
+  // 控制中心总览「隐藏桌面图标」开关：隐藏 / 显示系统桌面图标；选择持久化，开机按记录恢复
   ipcMain.handle(IPC.deskIconsGet, () => desktopIconsVisible())
   ipcMain.handle(IPC.deskIconsSet, (_e, visible: boolean) => {
     const ok = setDesktopIconsVisible(!!visible)
-    if (ok) desktopIconsHiddenByUs = !visible
+    if (ok) {
+      desktopIconsHiddenByUs = !visible
+      configSet(DESK_ICONS_KEY, visible ? '0' : '1')
+    }
     return ok
   })
   // 分区固定位置：锁定后标题栏不可拖动

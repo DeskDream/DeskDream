@@ -83,6 +83,8 @@ export const IPC = {
   islandGetPinned: 'island:get-pinned',
   /** 查询主进程当前实际应用的穿透状态（渲染端重载后对账用） */
   islandGetIgnore: 'island:get-ignore',
+  /** 渲染端存活心跳：主进程超过阈值收不到即认为渲染进程假死，自动重载自愈 */
+  islandBeat: 'island:beat',
   islandGetMedia: 'island:get-media',
   islandGetLyrics: 'island:get-lyrics',
   /** 渲染端打开歌词开关后请求主进程按当前歌曲重新取词 */

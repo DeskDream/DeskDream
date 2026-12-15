@@ -312,6 +312,7 @@ declare global {
       dropFilePaths: (files: File[]) => string[]
       setIslandIgnoreMouse: (ignore: boolean) => void
       getIslandIgnore: () => Promise<boolean>
+      islandBeat: () => void
       onIslandIgnoreSync: (cb: (ignore: boolean) => void) => () => void
       islandGetVisible: () => Promise<boolean>
       islandSetVisible: (show: boolean) => Promise<boolean>
