@@ -1,10 +1,41 @@
+<div align="center">
+
+<img src="docs/images/logo.png" width="120" alt="Desk Dream">
+
 # Desk Dream
 
-Windows 桌面套件：启动台、Dock、桌面分区、小部件、动态壁纸、桌宠与灵动岛，全部挂在桌面层，开机即用。
+**让桌面成为你的画布 · Turn Your Desktop into a Canvas**
+
+Windows 桌面美化套件：启动台、Dock、桌面分区、小部件、动态壁纸、桌宠与灵动岛，全部挂在桌面层，开机即用。
+
+[![Version](https://img.shields.io/badge/version-1.1.16-6366f1)](https://github.com/DeskDream/DeskDream/releases)
+[![Electron](https://img.shields.io/badge/Electron-45-47848f)](https://www.electronjs.org/)
+[![React](https://img.shields.io/badge/React-18-61dafb)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178c6)](https://www.typescriptlang.org/)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4)](https://github.com/DeskDream/DeskDream/releases)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+**[官网](https://www.deskdream.cv/) · [下载](https://github.com/DeskDream/DeskDream/releases/latest) · [文档](https://www.deskdream.cv/docs) · [插件开发](https://www.deskdream.cv/plugin) · [论坛](https://www.zjp.cc/)**
+
+<img src="docs/images/shot-hero.png" width="860" alt="Desk Dream 桌面全景">
+
+*灵动岛 + 农历日历/天气看板 + 玻璃 Dock + Live2D 桌宠，一屏全览*
+
+<br>
+
+| Dock 栏 | 灵动岛 | 桌面看板 |
+| --- | --- | --- |
+| <img src="docs/images/shot-dock.png" width="280"> | <img src="docs/images/shot-island.png" width="280"> | <img src="docs/images/shot-board.png" width="280"> |
+
+| 启动台（16 引擎搜索） | Live2D 桌宠「萌萌」 | 智能壁纸引擎 |
+| --- | --- | --- |
+| <img src="docs/images/shot-launcher.png" width="280"> | <img src="docs/images/shot-pet.png" width="280"> | <img src="docs/images/shot-wallpaper.png" width="280"> |
+
+</div>
 
 > 设计目标：**可拓展、易开发、功能全、轻量**。新增能力的推荐路径是「加一个页面 / 加一个包」，而不是改窗口编排。
 
-## 功能
+## ✨ 功能
 
 | 模块 | 说明 |
 | --- | --- |
@@ -17,11 +48,13 @@ Windows 桌面套件：启动台、Dock、桌面分区、小部件、动态壁�
 | 灵动岛 | 顶部胶囊：时钟、系统监控、媒体控制、通知推送、音量 OSD、全屏自动让位 |
 | 控制中心 | 总览开关、外观主题、快捷键录制、系统集成、应用商店（小部件 / 桌宠 / 壁纸） |
 
-## 技术栈
+多语言界面：**简体中文 · 繁體中文 · English · 日本語 · 한국어**
+
+## 🛠 技术栈
 
 Electron 45 · React 18 · TypeScript · Vite (electron-vite) · koffi（Win32 FFI）· electron-builder
 
-## 快速开始
+## 🚀 快速开始
 
 要求：Windows 10/11、Node.js 22+。
 
@@ -33,7 +66,7 @@ npm run dev
 > 如果宿主环境注入了 `ELECTRON_RUN_AS_NODE=1`，Electron 会以纯 Node 启动并报 `electron.app undefined`，请用：
 > `env -u ELECTRON_RUN_AS_NODE npm run dev`
 
-## 常用命令
+## 📦 常用命令
 
 | 命令 | 作用 |
 | --- | --- |
@@ -47,7 +80,7 @@ npm run dev
 | `npm run pack` | 免安装目录打包到 `release/win-unpacked/` |
 | `npm run dist` | 生成 NSIS 安装包 |
 
-## 目录结构
+## 🗂 目录结构
 
 ```
 src/
@@ -63,12 +96,17 @@ docs/         开发文档
 
 渲染端每个窗口只加载自己那一页：`src/renderer/src/main.tsx` 根据 `?page=` 动态 import，页面列表见该文件顶部的 `PAGES`。
 
-## 文档
+## 🧩 插件生态
+
+桌面小部件支持沙箱插件（JS 包 + 签名校验），插件打包与签名见 [docs/PLUGIN_PACKAGE.md](docs/PLUGIN_PACKAGE.md)，示例插件在 [examples/plugins/](examples/plugins/)。
+
+## 📖 文档
 
 - 开发指南：[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 - 界面主题预览：[design/launcher-themes.html](design/launcher-themes.html)
+- 在线文档：https://www.deskdream.cv/docs
 
-## 打包说明
+## 📋 打包说明
 
 - 只有 `koffi` 是运行时依赖（主进程通过 FFI 调用 Win32）；React / Pixi / three 等前端依赖均由 Vite 打进 `out/`，放在 `devDependencies`，避免 electron-builder 二次打包。
 - `electronLanguages` 只保留 `zh-CN` / `en-US`，安装目录不再携带 50 多个语言包。

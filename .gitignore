@@ -10,3 +10,7 @@ tmp-store/
 .build-cache-trash/
 .tmp-*.mjs
 scripts/plugin-signing.private.pem
+
+# 本地工作过程文件（不入库）
+docs/mascot-concepts/
+tmp-store/
