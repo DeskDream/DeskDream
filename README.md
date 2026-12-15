@@ -17,6 +17,8 @@ Windows 桌面美化套件：启动台、Dock、桌面分区、小部件、动�
 
 **[官网](https://www.deskdream.cv/) · [下载](https://github.com/DeskDream/DeskDream/releases/latest) · [文档](https://www.deskdream.cv/docs) · [插件开发](https://www.deskdream.cv/plugin) · [论坛](https://www.zjp.cc/)**
 
+**简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
+
 <img src="docs/images/shot-hero.png" width="860" alt="Desk Dream 桌面全景">
 
 *灵动岛 + 农历日历/天气看板 + 玻璃 Dock + Live2D 桌宠，一屏全览*
@@ -98,7 +100,12 @@ docs/         开发文档
 
 ## 🧩 插件生态
 
-桌面小部件支持沙箱插件（JS 包 + 签名校验），插件打包与签名见 [docs/PLUGIN_PACKAGE.md](docs/PLUGIN_PACKAGE.md)，示例插件在 [examples/plugins/](examples/plugins/)。
+插件分两类：**声明式插件包**（纯 JSON，宿主渲染、不执行代码，适合部件 / 灵动岛面板 / 分区皮肤 / Dock 皮肤）与**沙箱代码插件**（HTML / JS 跑在沙箱 webview，通过 `dd.*` 桥接 API 按权限申请能力）。
+
+- 插件包标准与校验规则：[docs/PLUGIN_PACKAGE.md](docs/PLUGIN_PACKAGE.md)
+- 官方沙箱示例（主题跟随 / 存储 / 通知 / 外部打开）：[examples/plugins/sample-live](examples/plugins/sample-live)
+- 在线插件开发指南：https://www.deskdream.cv/plugin
+- 包签名工具：`node scripts/sign-plugin.mjs`（genkeys / sign / verify）
 
 ## 📖 文档
 
