@@ -2,12 +2,13 @@ import { IPC } from '../shared/ipc'
 import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, powerMonitor, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
-import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor } from './apps'
+import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopApps } from './apps'
+import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
 import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
-import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardStateFor, locateWidget, setWidgetHotzone } from './widgets'
+import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, settleWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardStateFor, locateWidget, setWidgetHotzone } from './widgets'
 import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } from './widget-settings'
 import { initWidgetDetailIpc, getWidgetDetailWindow } from './widget-detail'
 import type { WidgetData } from './widgets'
@@ -55,7 +56,14 @@ import {
 import { ensurePetThumbs } from './pet-thumbs'
 import { initWeatherIpc } from './weather'
 import { initSearchIpc } from './search'
-import { refreshDesktopWallpaper, hwndState } from './desk-layer'
+import {
+  clearLayeredStyle,
+  refreshDesktopWallpaper,
+  hwndState,
+  placeAboveDesktopLayer,
+  registerDesktopWindow,
+  setNoActivate
+} from './desk-layer'
 import { dockSurfaceLooksWhite } from './surface-probe'
 import {
   registerOverlay,
@@ -74,6 +82,9 @@ import type { PetMode } from '../shared/types'
 // 自定义协议（桌宠模型 + 壁纸包 + 插件包）必须在 app ready 前注册，
 // 且 registerSchemesAsPrivileged 多次调用只有最后一次生效，必须合并为一次
 protocol.registerSchemesAsPrivileged([petModelScheme, wallpaperScheme, pluginScheme])
+
+// Windows 用 AppUserModelID 归类任务栏按钮与通知；与安装器快捷方式使用同一个 appId
+app.setAppUserModelId('com.deskdream.app')
 
 // 系统右键「添加到分区」需要单实例锁：第二个实例退出并把 --dd-add 参数转交首实例。
 // 注意：app.quit() 在 ready 前调用时 whenReady 仍会触发，必须用标志挡住初始化
@@ -147,6 +158,8 @@ let launcherModal = false
 let suppressDesktopUI = false
 /** 控制中心总览「桌面」开关：分区 + 小部件整体隐藏（会话级，重启恢复） */
 let desktopSuppressed = false
+/** 桌面图标是否由我们隐藏（退出时负责恢复，不持久化） */
+let desktopIconsHiddenByUs = false
 
 /** 从「仅显示启动台」恢复全部桌面内容（托盘菜单用） */
 function restoreDesktopUI(): void {
@@ -283,7 +296,9 @@ function isAppRenderer(wc: Electron.WebContents): boolean {
   return devUrl ? url.startsWith(devUrl) : /\/renderer\/index\.html/.test(url)
 }
 
-function createLauncherWindow(): void {
+/** demo=true：ready-to-show 时自动演示一次（首启/macOS 激活）；
+ *  懒创建入口（热键/托盘/命令行）传 false，由调用方决定显示时机 */
+function createLauncherWindow(demo = true): void {
   launcherWindow = new BrowserWindow({
     icon: APP_ICON,
     width: 1280,
@@ -305,9 +320,10 @@ function createLauncherWindow(): void {
   })
 
   launcherWindow.on('ready-to-show', () => {
-    // 首次启动演示一次；之后由全局热键唤起。功能被关掉（总览开关 off）时不弹。
-    // 「仅启动台」模式正是要弹它，不能因 suppressDesktopUI 一起被抑制
-    if (!ddConfig.launcherEnabled) return
+    // 演示入口（首启/macOS 激活）自动弹出一次；懒创建入口不弹，由调用方 show。
+    // 功能被关掉（总览开关 off）时不弹。「仅启动台」模式正是要弹它，
+    // 不能因 suppressDesktopUI 一起被抑制
+    if (!demo || !ddConfig.launcherEnabled) return
     launcherWindow?.show()
   })
 
@@ -335,6 +351,12 @@ function createLauncherWindow(): void {
   })
 
   loadRenderer(launcherWindow)
+}
+
+/** 启动台懒创建：窗口不存在（功能关闭过/尚未首次唤起）时先建再返回 */
+function ensureLauncherWindow(demo = false): BrowserWindow {
+  if (!launcherWindow || launcherWindow.isDestroyed()) createLauncherWindow(demo)
+  return launcherWindow as BrowserWindow
 }
 
 function dockBounds(): Electron.Rectangle {
@@ -384,6 +406,12 @@ function revealDock(attempt = 0): void {
     // showInactive：不抢焦点。Dock 在启动台之后创建，若用 show() 会把
     // 刚演示弹出的启动台抢到 blur，启动台「闪现即消失」
     win.showInactive()
+    // 桌面叠层身份：不参与激活，也不被其它桌面叠层当作 z 序锚点
+    try {
+      setNoActivate(Number(win.getNativeWindowHandle().readBigUInt64LE(0)), false)
+    } catch {
+      /* 句柄未就绪：忽略 */
+    }
     // 初始整窗穿透；渲染端根据光标位置动态切换（胶囊上/下）
     setOverlayIgnore('dock', true)
   }
@@ -399,7 +427,12 @@ function revealDock(attempt = 0): void {
     }
     if (!white || attempt >= 8) {
       try {
+        const hwnd = Number(w.getNativeWindowHandle().readBigUInt64LE(0))
         w.setOpacity(1)
+        // 关键：采样要求窗口处于 GDI 分层路径（setOpacity 懒挂 WS_EX_LAYERED），
+        // 但 Electron 透明窗口一旦挂上 LAYERED，DComp 内容全部失效 → 窗口永久
+        // 空白（实测 alpha=255 也不渲染）。采样结束必须清掉 LAYERED 恢复 DComp。
+        clearLayeredStyle(hwnd)
       } catch {
         /* 忽略 */
       }
@@ -448,6 +481,21 @@ function createDockWindow(): void {
     if (suppressDesktopUI) return // 仅启动台模式下不显示，托盘恢复时再 show
     revealDock()
   })
+  // 诊断：Dock 页面空白问题排查（渲染端错误 / 加载失败 / 进程崩溃）
+  dockWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+    if (level >= 2) console.log(`[dock-renderer:${level}] ${message} (${sourceId}:${line})`)
+  })
+  dockWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error('[dock-renderer] did-fail-load:', code, desc, url)
+  })
+  dockWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[dock-renderer] render-process-gone:', details.reason)
+  })
+  try {
+    registerDesktopWindow(Number(dockWindow.getNativeWindowHandle().readBigUInt64LE(0)))
+  } catch {
+    /* 句柄未就绪：忽略 */
+  }
   // 重新显示时再声明一次透明底：个别 Windows 合成路径下窗口恢复后会残留白底。
   // 隐藏期间攒下的尺寸也在这里补应用（隐藏态 setBounds 正是白底的触发路径）
   dockWindow.on('show', () => {
@@ -516,9 +564,8 @@ function createSettingsWindow(tab?: 'store'): void {
     frame: false,
     backgroundColor: '#14161d',
     autoHideMenuBar: true,
-    skipTaskbar: true,
     resizable: true,
-    minimizable: false,
+    minimizable: true,
     fullscreenable: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -619,6 +666,11 @@ async function createPetWindow(): Promise<void> {
     }
   })
   petWindow.setAlwaysOnTop(petMode === 'follow' ? true : ddConfig.petOnTop, 'screen-saver')
+  try {
+    registerDesktopWindow(Number(petWindow.getNativeWindowHandle().readBigUInt64LE(0)))
+  } catch {
+    /* 句柄未就绪：忽略 */
+  }
 
   // 灵动岛联动：推送上岛 / 复制内容时让桌宠做个反应（桌宠隐藏时不打扰）
   onIslandMood((mood) => {
@@ -686,24 +738,24 @@ function startCursorPolling(): void {
 function toggleLauncher(): void {
   // 功能关闭（总览「启动台」开关 off）时热键与各处入口都不响应
   if (!ddConfig.launcherEnabled) return
-  if (!launcherWindow) return
-  if (launcherWindow.isVisible()) {
-    launcherWindow.hide()
+  const win = ensureLauncherWindow(false)
+  if (win.isVisible()) {
+    win.hide()
   } else {
-    launcherWindow.setAlwaysOnTop(true, 'screen-saver') // 重申置顶，压过其他置顶窗口
-    launcherWindow.show()
-    launcherWindow.focus()
-    launcherWindow.webContents.send(IPC.launcherShown)
+    win.setAlwaysOnTop(true, 'screen-saver') // 重申置顶，压过其他置顶窗口
+    win.show()
+    win.focus()
+    win.webContents.send(IPC.launcherShown)
   }
 }
 
 function showLauncher(): void {
   if (!ddConfig.launcherEnabled) return
-  if (!launcherWindow) return
-  launcherWindow.setAlwaysOnTop(true, 'screen-saver') // 重申置顶，压过其他置顶窗口
-  launcherWindow.show()
-  launcherWindow.focus()
-  launcherWindow.webContents.send(IPC.launcherShown)
+  const win = ensureLauncherWindow(false)
+  win.setAlwaysOnTop(true, 'screen-saver') // 重申置顶，压过其他置顶窗口
+  win.show()
+  win.focus()
+  win.webContents.send(IPC.launcherShown)
 }
 
 /** 启动台启停变化 → Dock（按钮显隐）与控制中心（开关同步） */
@@ -814,7 +866,8 @@ function createTray(): void {
   tray.on('double-click', () => createSettingsWindow())
 }
 
-// ===== 系统右键菜单参数：--dd-add=分区 / --dd-launcher-add=启动台 / --dd-dock-add=固定到 Dock =====
+// ===== 系统右键菜单参数：--dd-add=分区 / --dd-launcher-add=启动台 / --dd-dock-add=固定到 Dock
+// / --dd-new-fence=新建分区 / --dd-widget-add=添加小部件 =====
 
 interface ExternalEntry {
   name: string
@@ -867,10 +920,9 @@ function sendWhenReady(win: BrowserWindow, channel: string, data: unknown): void
 /** 把条目推给启动台窗口（渲染端并入 localStorage 并刷新列表） */
 function pushToLauncher(entries: ExternalEntry[]): void {
   if (entries.length === 0) return
-  const win = launcherWindow
-  if (win && !win.isDestroyed()) {
-    sendWhenReady(win, IPC.launcherExternalAdd, entries)
-  }
+  // 懒创建模式下窗口可能尚不存在：确保建一个（不演示、保持隐藏），条目照常入列不丢
+  const win = ensureLauncherWindow(false)
+  sendWhenReady(win, IPC.launcherExternalAdd, entries)
 }
 
 /** 把条目推给 Dock 窗口（渲染端并入条目并固定） */
@@ -888,6 +940,8 @@ async function handleDdAddArg(argv: string[]): Promise<void> {
     await ensureFences() // 冷启动时等分区窗口就绪
     void addFence()
   }
+  // 桌面空白处右键「添加小部件」：打开控制中心的小部件页挑选
+  if (argv.includes('--dd-widget-add')) createSettingsWindow('store')
   // 分区添加（保留旧行为）
   const fencePaths = extractDdPaths(argv, '--dd-add')
   if (fencePaths.length > 0) {
@@ -900,6 +954,26 @@ async function handleDdAddArg(argv: string[]): Promise<void> {
   if (launcherPaths.length > 0) pushToLauncher(await pathsToEntries(launcherPaths))
   const dockPaths = extractDdPaths(argv, '--dd-dock-add')
   if (dockPaths.length > 0) pushToDock(await pathsToEntries(dockPaths))
+}
+
+/**
+ * 登录项命令行：打包版就是 Desk Dream.exe；开发态的 execPath 是 electron.exe，
+ * 必须补上项目路径，否则开机只会拉起一个空 Electron（不是软件本体）。
+ */
+function autostartOptions(): { path: string; args: string[] } {
+  return { path: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
+}
+
+/** 已开启自启就按当前形态重写一次：修复旧版本只写裸 exe、不带应用参数的登录项 */
+function repairAutostart(): void {
+  try {
+    const on =
+      app.getLoginItemSettings().openAtLogin ||
+      app.getLoginItemSettings(autostartOptions()).openAtLogin
+    if (on) app.setLoginItemSettings({ openAtLogin: true, ...autostartOptions() })
+  } catch (err) {
+    console.error('[autostart] repair failed:', err)
+  }
 }
 
 app.on('second-instance', (_e, argv) => {
@@ -933,13 +1007,23 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 // 桌宠本质是常驻媒体应用，直接放开自动播放限制。
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
+const startupT0 = performance.now()
+const markStartup = (label: string): void => {
+  console.log(`[startup] ${label} +${Math.round(performance.now() - startupT0)}ms`)
+}
+
 app.whenReady().then(async () => {
   if (shouldQuit) return
-  // 开发模式下清掉 HTTP 缓存，避免窗口加载到上一次构建的旧 renderer 代码
-  if (!app.isPackaged) {
-    const { session } = await import('electron')
-    await session.defaultSession.clearCache()
-  }
+  markStartup('app ready')
+  // 开发模式下清掉 HTTP 缓存，避免窗口加载到上一次构建的旧 renderer 代码。
+  // 先发起再与下面的同步初始化并行，只在建窗前收口等待——把 clearCache 的
+  // 耗时藏进 config/i18n/协议注册/配置读取的时间里（打包环境本就跳过）
+  const cacheCleared: Promise<void> | null = app.isPackaged
+    ? null
+    : (async () => {
+        const { session } = await import('electron')
+        await session.defaultSession.clearCache()
+      })()
   initConfig()
   // 语言在配置之后初始化：没存过时跟随系统显示语言，并写回配置供渲染端读取
   initMainI18n()
@@ -979,25 +1063,35 @@ app.whenReady().then(async () => {
     return !!wc && isAppRenderer(wc) && allowedPermissions.has(permission)
   })
   await loadDdConfig()
+  markStartup('config loaded')
   suppressDesktopUI = ddConfig.startupMode === 'launcher'
   // 分区/小部件的启动抑制须在各自 init 前设置
   setFencesSuppressed(suppressDesktopUI)
   setWidgetsSuppressed(suppressDesktopUI)
 
-  createLauncherWindow()
+  // 建窗前必须确保 dev 缓存已清完（这是 clearCache 最初要修的问题），
+  // 打包环境 cacheCleared 为 null 直接过
+  if (cacheCleared) await cacheCleared
+  markStartup('cache ready (dev only)')
+
+  // 启动台开着才在启动时建窗（顺带完成首启演示）；关闭的用户不再养一个常驻
+  // 全屏 renderer（省一份进程内存），热键/托盘/命令行首次唤起时懒创建
+  if (ddConfig.launcherEnabled) createLauncherWindow(true)
   createDockWindow()
   void createPetWindow()
+  markStartup('windows created')
   // 全屏视线跟随：轮询光标位置推给桌宠窗口
   startCursorPolling()
   // 后台补齐模型缩略图（商店展示用），不阻塞启动
   void ensurePetThumbs().catch((err) => console.error('[pet-thumb] init failed:', err))
   // 初始化分区，再初始化组件板（板要同时承载分区与内置部件）；
-  // 冷启动若带 --dd-add 参数，等分区就绪后再添加
+  // 冷启动若带系统右键参数，等分区与部件都就绪后再处理（商店页要能读到已装部件）
   ensureFences()
     .catch((err) => console.error('[fences] init failed:', err))
-    .then(() => {
+    .then(async () => {
+      await initWidgets().catch((err) => console.error('[widgets] init failed:', err))
+      markStartup('fences+widgets ready')
       void handleDdAddArg(process.argv)
-      initWidgets().catch((err) => console.error('[widgets] init failed:', err))
     })
   // 初始化动态壁纸（恢复上次选择 + 挂桌面层看门狗）
   initWallpapers().catch((err) => console.error('[wallpaper] init failed:', err))
@@ -1011,6 +1105,7 @@ app.whenReady().then(async () => {
   initSearchIpc()
   // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）
   initIsland()
+  markStartup('island ready')
   // 壁纸变化推给控制中心窗口刷新选中态
   onWallpaperChanged(() => {
     const win = settingsWindow
@@ -1026,6 +1121,9 @@ app.whenReady().then(async () => {
       /* 补写失败不影响启动 */
     }
   })()
+
+  // 开机自启兼容修复：旧版登录项写的是裸 electron.exe，开机拉不起软件
+  repairAutostart()
 
   initHotkeys({
     launcher: toggleLauncher,
@@ -1056,15 +1154,31 @@ app.whenReady().then(async () => {
   //
   // 采样到白底后按 12s 节流做一次 hide → 320ms → showInactive：
   // 让 DWM 释放旧表面、用当前透明帧重建（实测尺寸抖动换不掉白表面，已弃用）。
+  //
+  // 同时负责桌面层 z 序：显示桌面会把壁纸/图标 WorkerW 整体提到前面，Dock 的
+  // visible/cloaked 都正常却整条消失，需要压回「桌面层之上、普通窗口之下」。
   let lastHardRebuild = 0
   let tick = 0
   setInterval(() => {
+    // 桌宠同样在桌面层：非置顶形态（desktop/ball/edge 且未开启置顶）显示桌面后
+    // 会被壁纸层盖住，跟随/置顶形态保持系统置顶、不参与 z 序纠正
+    const pet = petWindow
+    if (pet && !pet.isDestroyed() && petMode !== 'follow' && !ddConfig.petOnTop && pet.isVisible()) {
+      try {
+        const ph = Number(pet.getNativeWindowHandle().readBigUInt64LE(0))
+        const pst = hwndState(ph)
+        if (!pst.iconic && pst.visible && pst.cloaked <= 0) placeAboveDesktopLayer(ph)
+      } catch {
+        /* 句柄失效：下一拍再看 */
+      }
+    }
     const win = dockWindow
     if (!win || win.isDestroyed()) return
     try {
       const hwnd = Number(win.getNativeWindowHandle().readBigUInt64LE(0))
       const st = hwndState(hwnd)
       if (st.iconic || !st.visible || st.cloaked > 0) return
+      placeAboveDesktopLayer(hwnd)
       // 隔一拍（约 2.4s）采样一次，避免频繁 GetPixel
       if (++tick % 2 !== 0) return
       if (!dockSurfaceLooksWhite(win.getBounds(), hwnd)) return
@@ -1130,9 +1244,11 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.launcherSetEnabled, (_e, on: boolean) => {
     ddConfig.launcherEnabled = !!on
     void saveDdConfig()
-    // 关闭时把开着的启动台收起来（功能都没了，面板不该留着）
-    if (!on && launcherWindow && !launcherWindow.isDestroyed() && launcherWindow.isVisible()) {
-      launcherWindow.hide()
+    if (!on) {
+      // 功能关闭：连 renderer 一起销毁释放（条目已并入 localStorage 落盘，
+      // 重新开启后仍在）；下次开启后首次唤起懒重建
+      if (launcherWindow && !launcherWindow.isDestroyed()) launcherWindow.destroy()
+      launcherWindow = null
     }
     broadcastLauncherEnabled()
     return ddConfig.launcherEnabled
@@ -1244,14 +1360,14 @@ app.whenReady().then(async () => {
   ipcMain.handle(IPC.shellSetIntegrated, (_e, on: boolean) => setShellIntegrated(!!on))
 
   // 开机启动（用户级登录项，无需管理员权限）；返回实际落盘状态
-  ipcMain.handle(IPC.autostartGet, () => app.getLoginItemSettings().openAtLogin)
+  ipcMain.handle(IPC.autostartGet, () => app.getLoginItemSettings(autostartOptions()).openAtLogin)
   ipcMain.handle(IPC.autostartSet, (_e, on: boolean) => {
     try {
-      app.setLoginItemSettings({ openAtLogin: !!on, path: process.execPath })
+      app.setLoginItemSettings({ openAtLogin: !!on, ...autostartOptions() })
     } catch (err) {
       console.error('[autostart] set failed:', err)
     }
-    return app.getLoginItemSettings().openAtLogin
+    return app.getLoginItemSettings(autostartOptions()).openAtLogin
   })
 
   ipcMain.handle(IPC.fenceList, () => listConfigs())
@@ -1516,8 +1632,9 @@ app.whenReady().then(async () => {
     }
     return out
   })
-  ipcMain.handle(IPC.appsLaunch, async (_e, target: string) => {
-    if (typeof target !== 'string' || !target.trim()) return false
+  // 启动台 / Dock 编辑器「添加应用」的桌面选择器：用户桌面 + 公共桌面上的快捷方式
+  ipcMain.handle(IPC.appsDesktop, () => listDesktopApps())
+  ipcMain.handle(IPC.appsLaunch, async (_e, target: string) => {    if (typeof target !== 'string' || !target.trim()) return false
     return launchApp(target.trim())
   })
   // 拖拽文件到 Dock：解析 .lnk → 真实目标 + 提图标，返回可直接入库的条目
@@ -1585,6 +1702,13 @@ app.whenReady().then(async () => {
       showAllWidgets()
     }
     return true
+  })
+  // 控制中心总览「桌面图标」开关：隐藏 / 显示系统桌面图标（会话级，退出时恢复）
+  ipcMain.handle(IPC.deskIconsGet, () => desktopIconsVisible())
+  ipcMain.handle(IPC.deskIconsSet, (_e, visible: boolean) => {
+    const ok = setDesktopIconsVisible(!!visible)
+    if (ok) desktopIconsHiddenByUs = !visible
+    return ok
   })
   // 分区固定位置：锁定后标题栏不可拖动
   ipcMain.handle(IPC.fenceSetLocked, (_e, id: string, locked: boolean) => {
@@ -1681,6 +1805,9 @@ app.whenReady().then(async () => {
   ipcMain.on(IPC.widgetResize, (_e, id: string, w: number, h: number) => {
     if (typeof id === 'string') resizeWidget(id, Number(w), Number(h))
   })
+  ipcMain.on(IPC.widgetResizeEnd, (_e, id: string) => {
+    if (typeof id === 'string') settleWidget(id)
+  })
   ipcMain.on(IPC.widgetFocus, (_e, id: string) => {
     if (typeof id === 'string') focusWidget(id)
   })
@@ -1734,8 +1861,12 @@ app.whenReady().then(async () => {
     return null
   })
 
+  markStartup('main-init done')
+
   app.on('activate', function () {
-    if (!launcherWindow || BrowserWindow.getAllWindows().length === 0) createLauncherWindow()
+    if (ddConfig.launcherEnabled && (!launcherWindow || BrowserWindow.getAllWindows().length === 0)) {
+      createLauncherWindow(true)
+    }
   })
 })
 
@@ -1748,6 +1879,8 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll()
+  // 由我们隐藏的桌面图标，退出前恢复，避免用户桌面看起来「丢了图标」
+  if (desktopIconsHiddenByUs) setDesktopIconsVisible(true)
   disposeWallpapers()
   // 退出时壁纸窗随进程销毁，Explorer 不会重绘桌面（会留黑屏），先强刷回系统壁纸
   if (currentWallpaper().id) refreshDesktopWallpaper()

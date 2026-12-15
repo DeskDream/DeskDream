@@ -193,6 +193,16 @@ function islandDisplay(): Electron.Display {
 let fsTimer: NodeJS.Timeout | null = null
 let cursorTimer: NodeJS.Timeout | null = null
 
+/**
+ * 光标推送去重：坐标变化立即发送；静止时低频心跳保底。
+ * 渲染端的「离开 400ms 收起」计时与 elementFromPoint 重判依赖周期事件，
+ * 不能只在变化时发；但 80ms 全量推送在光标静止时是纯浪费
+ * （岛不可见时本来就 early-return，可见时心跳 200ms 足够计时精度）。
+ */
+const ISLAND_CURSOR_HEARTBEAT_MS = 200
+let lastSentCursor: { x: number; y: number } | null = null
+let lastCursorSentAt = 0
+
 /** 光标停在屏幕顶边中央 400ms 唤出（用户主动关掉灵动岛后的找回入口） */
 function maybeSummonFromEdge(p: { x: number; y: number }): void {
   if (islandVisible) {
@@ -225,9 +235,20 @@ function pollCursor(): void {
     // 跟随模式：光标换到另一块屏时把胶囊挪过去（每 80ms 轮询里只在换屏瞬间 setBounds）
     const disp = screen.getDisplayNearestPoint(p)
     if (followCursor() && disp.id !== islandDisplayId) positionIsland()
-    if (!islandVisible || !islandWindow.isVisible()) return
+    if (!islandVisible || !islandWindow.isVisible()) {
+      // 隐藏期间清空去重缓存：重新显示后第一帧必须推送，别让渲染端等心跳
+      lastSentCursor = null
+      return
+    }
     const b = islandWindow.getBounds()
-    islandWindow.webContents.send(IPC.islandCursor, { x: p.x - b.x, y: p.y - b.y })
+    const rel = { x: p.x - b.x, y: p.y - b.y }
+    const moved = !lastSentCursor || lastSentCursor.x !== rel.x || lastSentCursor.y !== rel.y
+    const now = Date.now()
+    if (moved || now - lastCursorSentAt >= ISLAND_CURSOR_HEARTBEAT_MS) {
+      lastSentCursor = rel
+      lastCursorSentAt = now
+      islandWindow.webContents.send(IPC.islandCursor, rel)
+    }
   } catch {
     /* 忽略 */
   }

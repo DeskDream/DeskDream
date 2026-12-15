@@ -68,6 +68,8 @@ interface PluginInfo {
   name: string
   kind: string
   builtin: boolean
+  legacy?: boolean
+  preview?: string | null
   layouts?: WidgetLayout[]
 }
 
@@ -200,6 +202,8 @@ export default function PluginEditor(): React.JSX.Element {
   const [past, setPast] = useState<Snap[]>([])
   const [future, setFuture] = useState<Snap[]>([])
   const [name, setName] = useState('')
+  /** 商店卡片封面（dd-plugin URL）；未设置时显示默认图标 */
+  const [cover, setCover] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('ui')
   const [rel, setRel] = useState('ui.json')
   const [skinRel, setSkinRel] = useState('skin.json')
@@ -252,6 +256,7 @@ export default function PluginEditor(): React.JSX.Element {
         }
         setInfo(hit)
         setName(hit.name)
+        setCover(hit.preview ?? null)
         const first = hit.layouts?.[0]
         if (first) setLayout(first)
         const s = slotOfKind(hit.kind as PluginKind)
@@ -323,6 +328,7 @@ export default function PluginEditor(): React.JSX.Element {
           const hit = list.find((p) => p.id === id)
           if (!hit) return
           setInfo(hit)
+          setCover(hit.preview ?? null)
           if (!dirtyRef.current) setName(hit.name)
         })
         .catch(() => {})
@@ -330,6 +336,31 @@ export default function PluginEditor(): React.JSX.Element {
     const off = window.api.onPluginsChanged(refresh)
     return () => off()
   }, [id])
+
+  // ===== 编辑动作 =====
+
+  /**
+   * 设置商店封面：只影响列表里的展示，不参与撤销栈，也不点亮「保存」。
+   * 图片由主进程复制进包目录并写回 manifest.preview。
+   */
+  const pickCover = async (): Promise<void> => {
+    if (!id || busy) return
+    setBusy(true)
+    try {
+      const r = await window.api.pluginSetPreview(id)
+      if (r.canceled) return
+      if (!r.ok) {
+        setMsg(t(r.reason === 'too-large' ? 'pe.coverTooLarge' : 'pe.coverFail'))
+        return
+      }
+      if (r.preview) setCover(r.preview)
+      setMsg(t('pe.coverSet'))
+    } catch {
+      setMsg(t('pe.coverFail'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // ===== 编辑动作 =====
   //
@@ -525,6 +556,15 @@ export default function PluginEditor(): React.JSX.Element {
           )}
         </div>
         <div className="pe-head-actions">
+          <button
+            className="pe-btn pe-cover-btn"
+            disabled={busy || builtin || !info || !!info.legacy}
+            onClick={() => void pickCover()}
+            title={t('pe.coverTip')}
+          >
+            {cover && <img className="pe-cover-thumb" src={cover} alt="" draggable={false} />}
+            {cover ? t('pe.coverChange') : t('pe.cover')}
+          </button>
           <button className="pe-btn" disabled={past.length === 0} onClick={undo} title="Ctrl+Z">
             {t('pe.undo')}
           </button>

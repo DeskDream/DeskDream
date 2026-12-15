@@ -8,7 +8,6 @@ import {
   IconPaw,
   IconPalette,
   IconSparkle,
-  IconTrash,
   IconPlus
 } from './Icons'
 import { useLocale, useT, type MsgKey } from './i18n'
@@ -363,8 +362,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
         setErr(r.error ?? t('dlg.importFailed', { err: '' }))
         return
       }
-      setMsg(t('plugin.installOk', { name: r.id ?? '' }))
-      refreshPlugins()
+      // 装完直接显示插件自己的名字，而不是 id
+      const list = (await window.api.plugins().catch(() => [])) as PluginEntry[]
+      const name = list.find((p) => p.id === r.id)?.name ?? r.id ?? ''
+      setMsg(t('plugin.installOk', { name }))
+      setPlugins(list)
       refreshWalls()
       void window.api
         .petModels()
@@ -386,6 +388,24 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     await window.api.pluginRemove(p.id)
     refreshPlugins()
     refreshWalls()
+  }
+
+  const sharePlugin = async (p: PluginEntry): Promise<void> => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const r = await window.api.pluginExport(p.id)
+      if (r.canceled) return
+      if (!r.ok) {
+        setErr(t('plugin.shareFail'))
+        return
+      }
+      setMsg(t('plugin.shareOk', { name: p.name }))
+    } catch {
+      setErr(t('plugin.shareFail'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   useEffect(() => {
@@ -436,6 +456,12 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const installed = useMemo(
     () => new Set<string>(widgets.filter((w) => w.type !== 'custom-html').map((w) => w.type)),
     [widgets]
+  )
+
+  /** 插件页只放插件类内容：壁纸 / 桌宠有各自标签页，旧格式内置包不在这里重复出现 */
+  const storePlugins = useMemo(
+    () => plugins.filter((p) => p.kind !== 'wallpaper' && p.kind !== 'pet'),
+    [plugins]
   )
   /** 已导入的自定义 HTML 小部件 */
   const customWidgets = useMemo(() => widgets.filter((w) => w.type === 'custom-html'), [widgets])
@@ -1079,7 +1105,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
             <header className="store-plugins-head">
               <div className="store-plugins-title">
                 <b>{t('plugin.title')}</b>
-                <span>{t('plugin.shots', { n: String(plugins.length) })}</span>
+                <span>{t('plugin.shots', { n: String(storePlugins.length) })}</span>
               </div>
               <div className="store-plugins-actions">
                 {/* 新建菜单：四类包——界面类交 ui.json，皮肤类交 skin.json */}
@@ -1113,14 +1139,14 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                 </button>
               </div>
             </header>
-            {plugins.length === 0 ? (
+            {storePlugins.length === 0 ? (
               <div className="store-empty store-plugins-empty">
                 <IconPuzzle size={22} />
                 <span>{t('plugin.empty')}</span>
               </div>
             ) : (
               <div className="store-plugin-list">
-                {plugins.map((p) => {
+                {storePlugins.map((p) => {
                   const slot = slotOfKind(p.kind)
                   const single = slot && slot !== 'widget' ? (slot as SingletonSlot) : null
                   const active = single ? slots[single] === p.id : false
@@ -1218,13 +1244,23 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     >
                       <span className="settings-knob" />
                     </button>
+                    {!p.builtin && !p.legacy && (
+                      <button
+                        className="store-plugin-apply"
+                        title={t('plugin.shareTip')}
+                        disabled={busy}
+                        onClick={() => void sharePlugin(p)}
+                      >
+                        {t('plugin.share')}
+                      </button>
+                    )}
                     {!p.builtin && (
                       <button
                         className="store-plugin-del"
-                        title={t('common.remove')}
+                        title={t('plugin.uninstall')}
                         onClick={() => void removePlugin(p)}
                       >
-                        <IconTrash size={13} />
+                        {t('plugin.uninstall')}
                       </button>
                     )}
                   </div>

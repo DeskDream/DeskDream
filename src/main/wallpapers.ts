@@ -20,7 +20,7 @@ import { app, BrowserWindow, screen, ipcMain, protocol, dialog, nativeImage } fr
 import { basename, extname, join } from 'path'
 import { readdir, readFile, stat, writeFile, mkdir, copyFile, rm } from 'fs/promises'
 import { existsSync } from 'fs'
-import { ensureMounted, hwndState, invalidateWorkerWCache, mountAsWallpaperChild, isWallpaperChild, unparentFromWallpaper, refreshDesktopWallpaper } from './desk-layer'
+import { clearTopmostStyle, ensureMounted, hwndState, invalidateWorkerWCache, mountAsWallpaperChild, isWallpaperChild, registerDesktopBase, unregisterDesktopBase, unparentFromWallpaper, refreshDesktopWallpaper } from './desk-layer'
 import { loadRenderer, lockThirdPartyWindow } from './load'
 import { loadJson, saveJson } from './json-store'
 import { resolvePluginFile, listPlugins, isEnabled } from './plugins'
@@ -394,8 +394,18 @@ function primaryPhysBounds(): { width: number; height: number } {
 function mountWallpaper(win: BrowserWindow): void {
   try {
     const { width, height } = primaryPhysBounds()
-    if (!mountAsWallpaperChild(hwndOf(win), width, height)) {
-      ensureMounted(hwndOf(win))
+    const hwnd = hwndOf(win)
+    if (!mountAsWallpaperChild(hwnd, width, height)) {
+      // 挂载失败（shell 无标准壁纸 WorkerW）：壁纸只能以顶层窗存在，注册成
+      // 「桌面底座」——Dock/桌宠等叠层的 z 序看门狗会把它们插到壁纸上方，
+      // 否则整层叠层被壁纸盖死且看门狗对此无感知（NOACTIVATE 窗被回调跳过）
+      registerDesktopBase(hwnd)
+      // 若壁纸曾被插到某个置顶窗之下而被拉进 topmost band，非置顶的叠层
+      // 永远压不过它且看门狗无法纠正——主动摘掉置顶位
+      clearTopmostStyle(hwnd)
+      ensureMounted(hwnd)
+    } else {
+      unregisterDesktopBase(hwnd)
     }
   } catch (err) {
     console.error('[wallpaper] mount error:', err)
@@ -507,7 +517,9 @@ function destroyWallpaperWindow(): void {
     try {
       // 先藏起来再摘除/销毁：SetParent(0) 会让窗口瞬间变回顶层全屏窗，可见时会闪一下
       win.hide()
-      unparentFromWallpaper(hwndOf(win))
+      const hwnd = hwndOf(win)
+      unregisterDesktopBase(hwnd)
+      unparentFromWallpaper(hwnd)
     } catch {
       /* 忽略 */
     }

@@ -231,6 +231,7 @@ export function Chrome({
   }
 
   const onResizePointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    const wasResizing = !!resizeRef.current
     resizeRef.current = null
     if (resizeRafRef.current) {
       cancelAnimationFrame(resizeRafRef.current)
@@ -241,6 +242,8 @@ export function Chrome({
     } catch {
       /* 已释放 */
     }
+    // 松手让位：放大后压到分区/邻居的卡片由主进程移出
+    if (wasResizing) window.api.widgetResizeEnd(id)
   }
 
   return (
@@ -276,6 +279,7 @@ export function Chrome({
               checked: Math.abs((cfg?.width ?? 0) - s.w) < 12,
               onClick: () => {
                 void window.api.widgetResize(id, s.w, 78)
+                window.api.widgetResizeEnd(id)
               }
             }))
           : LAYOUTS.map<MenuItem>((l) => ({

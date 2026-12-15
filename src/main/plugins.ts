@@ -14,13 +14,13 @@
  * 的选包 UI 与协议完全不受影响（它们继续用自己的协议与列表，只是解析文件时
  * 也会走到这里，从而认得新装在 plugins/ 下的包）。
  */
-import { app, protocol, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, protocol, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync } from 'fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
-import { basename, extname, join, sep } from 'path'
+import { basename, dirname, extname, join, sep } from 'path'
 import { IPC } from '../shared/ipc'
-import { extractArchive } from './archive'
+import { createZip, extractArchive } from './archive'
 import { t } from './i18n'
 import {
   PLUGIN_KIND_ORDER,
@@ -947,6 +947,92 @@ export async function createPlugin(
   return { ok: true, id }
 }
 
+/** 封面允许的图片格式（与商店卡片 <img> 能显示的一致） */
+const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
+
+export type PluginPreviewResult = {
+  ok: boolean
+  canceled?: boolean
+  preview?: string
+  reason?: 'no-plugin' | 'builtin' | 'legacy' | 'too-large' | 'write'
+}
+
+/**
+ * 设置插件在商店卡片上的封面图。
+ *
+ * 图片复制进包目录并写回 manifest.preview —— 与「代码导入」用的是同一个字段，
+ * 手写清单与可视化设置可以互相覆盖，不会多出第二套封面机制。
+ */
+export async function setPluginPreview(id: string): Promise<PluginPreviewResult> {
+  if (!PLUGIN_ID_RE.test(id)) return { ok: false, reason: 'no-plugin' }
+  const p = await getPlugin(id)
+  if (!p) return { ok: false, reason: 'no-plugin' }
+  if (p.builtin) return { ok: false, reason: 'builtin' }
+  // 旧格式包没有 manifest.json，强行补一份会让扫描逻辑把它当成新包
+  if (p.legacy) return { ok: false, reason: 'legacy' }
+  const opts: Electron.OpenDialogOptions = {
+    title: t('plugin.previewPick'),
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: PREVIEW_EXTS.map((e) => e.slice(1)) }]
+  }
+  const win = BrowserWindow.getFocusedWindow()
+  const pick = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+  const src = pick.filePaths[0]
+  if (pick.canceled || !src) return { ok: false, canceled: true }
+  const ext = extname(src).toLowerCase()
+  if (!PREVIEW_EXTS.includes(ext)) return { ok: false, reason: 'write' }
+  try {
+    // 封面是列表缩略图，几 MB 的大图只会拖慢商店加载
+    if ((await stat(src)).size > 10 * 1024 * 1024) return { ok: false, reason: 'too-large' }
+    const rel = `preview${ext}`
+    await cp(src, join(p.dir, rel))
+    const mf = join(p.dir, 'manifest.json')
+    const cur = await loadJson<Record<string, unknown>>(mf)
+    if (!cur.value) return { ok: false, reason: 'write' }
+    await saveJson(mf, { ...cur.value, preview: rel })
+    invalidatePluginCache()
+    cache = null
+    broadcastChanged()
+    return { ok: true, preview: pluginUrl(id, rel) }
+  } catch {
+    return { ok: false, reason: 'write' }
+  }
+}
+
+export type PluginExportResult = {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  reason?: 'no-plugin' | 'builtin' | 'legacy' | 'write'
+}
+
+/**
+ * 把自己的插件包导出成 zip：压缩包内保留 <id>/ 顶层目录，对方用「安装插件包」导入即可。
+ * 只导出 userData/plugins 下的新式包；内置包随应用分发，旧格式包没有 manifest 可分享。
+ */
+export async function exportPluginPackage(id: string): Promise<PluginExportResult> {
+  if (!PLUGIN_ID_RE.test(id)) return { ok: false, reason: 'no-plugin' }
+  const p = await getPlugin(id)
+  if (!p) return { ok: false, reason: 'no-plugin' }
+  if (p.builtin) return { ok: false, reason: 'builtin' }
+  if (p.legacy) return { ok: false, reason: 'legacy' }
+  const opts: Electron.SaveDialogOptions = {
+    title: t('plugin.shareTip'),
+    defaultPath: `${id}-${p.manifest.version}.zip`,
+    filters: [{ name: 'ZIP', extensions: ['zip'] }]
+  }
+  const win = BrowserWindow.getFocusedWindow()
+  const pick = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+  if (pick.canceled || !pick.filePath) return { ok: false, canceled: true }
+  try {
+    await createZip(dirname(p.dir), basename(p.dir), pick.filePath)
+    shell.showItemInFolder(pick.filePath)
+    return { ok: true, path: pick.filePath }
+  } catch {
+    return { ok: false, reason: 'write' }
+  }
+}
+
 /** 卸载用户安装的插件（内置包拒绝卸载，返回 false） */
 export async function removePlugin(id: string): Promise<boolean> {
   if (!PLUGIN_ID_RE.test(id)) return false
@@ -1064,6 +1150,12 @@ export function initPluginIpc(): void {
   )
   ipcMain.handle(IPC.pluginSetEnabled, (_e, id: unknown, on: unknown) =>
     typeof id === 'string' && typeof on === 'boolean' ? setEnabled(id, on) : false
+  )
+  ipcMain.handle(IPC.pluginPreviewSet, (_e, id: unknown) =>
+    typeof id === 'string' ? setPluginPreview(id) : { ok: false, reason: 'no-plugin' }
+  )
+  ipcMain.handle(IPC.pluginExport, (_e, id: unknown) =>
+    typeof id === 'string' ? exportPluginPackage(id) : { ok: false, reason: 'no-plugin' }
   )
   ipcMain.handle(IPC.pluginSlots, () => getSlotState())
   ipcMain.handle(IPC.pluginSetSlot, (_e, slot: unknown, id: unknown) => setSlot(slot, id))

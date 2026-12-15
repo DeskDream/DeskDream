@@ -74,3 +74,14 @@ export async function extractArchive(file: string, dest: string): Promise<void> 
   }
   await runExtractor(tool.cmd, tool.args(file, dest))
 }
+
+/**
+ * 把 parent 下的 name 目录打成 zip（插件包的分享格式）。
+ * Windows 自带的 tar（bsdtar）用 -a 按扩展名选压缩格式，压缩包内保留顶层目录名，
+ * 对方导入后 findPackRoot 能找到 manifest.json。
+ */
+export function createZip(parent: string, name: string, dest: string): Promise<void> {
+  const tar =
+    firstExisting([join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'tar.exe')]) ?? 'tar'
+  return runExtractor(tar, ['-a', '-c', '-f', dest, '-C', parent, name])
+}

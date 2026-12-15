@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { prewarmCtxMenu, useCtxMenu } from './ContextMenu'
 import { useSkinTheme } from './useSkinTheme'
-import { IconGlobe, IconGrid, IconPlus, IconSearch } from './Icons'
+import { IconCheck, IconGlobe, IconGrid, IconPlus, IconSearch } from './Icons'
 import { saveConfig } from './configStore'
 import { accelKeys } from '../../shared/hotkeys'
 import {
@@ -62,6 +62,28 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out
 }
 
+/** 启动台排序：独立模式按名字；同步模式跟随 Dock 固定顺序，未固定的按名字垫后。
+ *  添加条目后也用它算新条目落在第几页。 */
+function orderEntries(
+  apps: LauncherApp[],
+  webs: WebEntry[],
+  sync: boolean,
+  pins: string[]
+): Entry[] {
+  const items: Entry[] = [
+    ...apps.map((a) => ({ id: a.id, name: a.name, target: a.target, icon: a.icon })),
+    ...webs.map((w) => ({ id: w.id, name: w.name, target: w.url, icon: w.icon, isWeb: true }))
+  ]
+  const byName = items.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+  if (!sync) return byName
+  const order = new Map(pins.map((id, i) => [id, i]))
+  // sort 稳定：同序值（都没固定 → MAX）保持名字序
+  return [...byName].sort(
+    (a, b) =>
+      (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+  )
+}
+
 function AppIcon({ item, size }: { item: Entry; size: number }): React.JSX.Element {
   if (item.icon) {
     return (
@@ -108,6 +130,12 @@ export default function App(): React.JSX.Element {
   const [addBusy, setAddBusy] = useState(false)
   const [addErr, setAddErr] = useState('')
   const [picking, setPicking] = useState(false)
+  // 桌面应用选择器：列出桌面（用户 + 公共）上的快捷方式，直接点选添加
+  const [deskPickOpen, setDeskPickOpen] = useState(false)
+  const [deskApps, setDeskApps] = useState<{ name: string; target: string; icon: string }[]>([])
+  const [deskAppsLoading, setDeskAppsLoading] = useState(false)
+  const [deskQuery, setDeskQuery] = useState('')
+  const [deskSel, setDeskSel] = useState<ReadonlySet<string>>(new Set())
   // 换图标弹窗的图片错误提示（解码失败等要给用户反馈，不能静默吞掉）
   const [editErr, setEditErr] = useState('')
   // 底部提示跟随用户改过的启动台热键，避免写死 Alt+Space 与现实不符
@@ -126,6 +154,7 @@ export default function App(): React.JSX.Element {
       // 隐藏前可能是编辑/添加弹层，重开时一并收起，不残留上次状态
       setEditing(null)
       setAddOpen(false)
+      setDeskPickOpen(false)
       setAddUrl('')
       setAddName('')
       setAddErr('')
@@ -183,35 +212,11 @@ export default function App(): React.JSX.Element {
     return off
   }, [])
 
-  /** 全部瓦片：自定义应用 + 网页条目。
-   * 独立模式按名字排序；同步模式跟随 Dock——固定项在前按 Dock 里的顺序排，
-   * 没固定的条目按名字排在后面（Dock 是用户整理的「主列表」，启动台镜像它）。 */
-  const allItems = useMemo<Entry[]>(() => {
-    const appItems: Entry[] = launcherApps.map((a) => ({
-      id: a.id,
-      name: a.name,
-      target: a.target,
-      icon: a.icon
-    }))
-    const webItems: Entry[] = webEntries.map((w) => ({
-      id: w.id,
-      name: w.name,
-      target: w.url,
-      icon: w.icon,
-      isWeb: true
-    }))
-    const byName = [...appItems, ...webItems].sort((a, b) =>
-      a.name.localeCompare(b.name, 'zh-Hans-CN')
-    )
-    if (!dockSync) return byName
-    const order = new Map(dockPins.map((id, i) => [id, i]))
-    // sort 稳定：同序值（都没固定 → MAX）保持名字序
-    return [...byName].sort(
-      (a, b) =>
-        (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-        (order.get(b.id) ?? Number.MAX_SAFE_INTEGER)
-    )
-  }, [launcherApps, webEntries, dockSync, dockPins])
+  /** 全部瓦片：自定义应用 + 网页条目（排序规则见 orderEntries） */
+  const allItems = useMemo<Entry[]>(
+    () => orderEntries(launcherApps, webEntries, dockSync, dockPins),
+    [launcherApps, webEntries, dockSync, dockPins]
+  )
 
   const launchItem = (item: Entry): void => {
     if (!item.target) return
@@ -312,26 +317,74 @@ export default function App(): React.JSX.Element {
     setEditing(null)
   }
 
-  /** 「＋ 应用」：原生文件选择框 → 主进程提取图标 → 存入启动台（按目标路径去重） */
-  const addApps = async (): Promise<void> => {
+  /** 新加条目落在第几页：按与 allItems 相同的排序算位置，添加后直接翻过去 */
+  const focusAdded = (nextApps: LauncherApp[], ids: string[]): void => {
+    const items = orderEntries(nextApps, loadWebEntries(), loadDockSync(), loadDockPins())
+    const idx = items.findIndex((it) => ids.includes(it.id))
+    if (idx >= 0) setPage(Math.floor(idx / LAUNCHER_SIZES[lgSize].page))
+  }
+
+  /** 选中的应用并入启动台（按目标路径去重），返回实际新增的条目 id */
+  const mergeApps = (picked: { name: string; target: string; icon: string }[]): string[] => {
+    const existing = new Set(loadLauncherApps().map((a) => a.target.toLowerCase()))
+    const fresh: LauncherApp[] = []
+    for (const p of picked) {
+      const key = (p.target ?? '').toLowerCase()
+      if (!key || existing.has(key)) continue
+      existing.add(key)
+      fresh.push({ id: newAppId(), name: p.name || p.target, target: p.target, icon: p.icon })
+    }
+    if (fresh.length === 0) return []
+    const next = [...loadLauncherApps(), ...fresh]
+    saveLauncherApps(next)
+    setLauncherApps(next)
+    if (loadDockSync()) for (const f of fresh) autoPinIfSynced(f.id)
+    setQuery('')
+    focusAdded(next, fresh.map((f) => f.id))
+    return fresh.map((f) => f.id)
+  }
+
+  /** 「＋ 应用」：先列桌面上的应用直接点选；找不到就去电脑里浏览 */
+  const openDeskPicker = (): void => {
+    setDeskPickOpen(true)
+    setDeskQuery('')
+    setDeskSel(new Set())
+    setDeskAppsLoading(true)
+    window.api
+      .listDesktopApps()
+      .then((list) => setDeskApps(Array.isArray(list) ? list : []))
+      .catch(() => setDeskApps([]))
+      .finally(() => setDeskAppsLoading(false))
+  }
+
+  /** 原生文件选择框：桌面之外的应用 / 文件 */
+  const browseApps = async (): Promise<void> => {
     setPicking(true)
     try {
       const picked = await window.api.pickAppEntries()
       if (picked && picked.length > 0) {
-        const existing = new Set(launcherApps.map((a) => a.target.toLowerCase()))
-        const fresh = picked
-          .filter((p) => p.target && !existing.has(p.target.toLowerCase()))
-          .map((p) => ({ id: newAppId(), name: p.name, target: p.target, icon: p.icon }))
-        if (fresh.length > 0) {
-          const next = [...launcherApps, ...fresh]
-          saveLauncherApps(next)
-          setLauncherApps(next)
-          if (loadDockSync()) for (const f of fresh) autoPinIfSynced(f.id)
-        }
+        mergeApps(picked)
+        setDeskPickOpen(false)
       }
     } finally {
       setPicking(false)
     }
+  }
+
+  const toggleDeskSel = (target: string): void => {
+    setDeskSel((prev) => {
+      const next = new Set(prev)
+      if (next.has(target)) next.delete(target)
+      else next.add(target)
+      return next
+    })
+  }
+
+  const addPickedDesktop = (): void => {
+    const chosen = deskApps.filter((a) => deskSel.has(a.target))
+    if (chosen.length === 0) return
+    mergeApps(chosen)
+    setDeskPickOpen(false)
   }
 
   const pickEditIcon = (): void => editFileRef.current?.click()
@@ -339,9 +392,9 @@ export default function App(): React.JSX.Element {
   /** 弹窗打开期间通知主进程暂停「失焦自动收起」，否则更换图标的
    * 原生文件对话框一打开，启动台就因失焦被藏起来，表现为「传图片不好使」 */
   useEffect(() => {
-    window.api.setLauncherModal(!!(editing || addOpen || picking))
+    window.api.setLauncherModal(!!(editing || addOpen || picking || deskPickOpen))
     return () => window.api.setLauncherModal(false)
-  }, [editing, addOpen, picking])
+  }, [editing, addOpen, picking, deskPickOpen])
 
   /** 图片文件 → 图标草稿；失败时给出错误提示 */
   const draftFromImageFile = (f: File): void => {
@@ -423,14 +476,15 @@ export default function App(): React.JSX.Element {
       // 输入法合成态（候选选词）的 Enter / Esc 不触发启动或收起，否则中文搜一半回车就把第一个应用拉起来了
       if (e.isComposing || e.keyCode === 229) return
       if (e.key === 'Escape') {
-        if (editing || addOpen) {
+        if (editing || addOpen || deskPickOpen) {
           setEditing(null)
           setAddOpen(false)
+          setDeskPickOpen(false)
         } else window.api.hideLauncher()
         return
       }
       // 弹窗打开时禁用键盘导航，避免 Enter 误启动
-      if (editing || addOpen) return
+      if (editing || addOpen || deskPickOpen) return
       // 方向键移动焦点，Enter 启动（macOS 启动台同款交互）
       const n = kbdItems.length
       if (n === 0) return
@@ -454,7 +508,7 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [kbdItems, activeIdx, editing, addOpen])
+  }, [kbdItems, activeIdx, editing, addOpen, deskPickOpen])
 
   const changeSize = (s: LauncherSize): void => {
     setLgSize(s)
@@ -477,6 +531,10 @@ export default function App(): React.JSX.Element {
       { refocusOnPick: true }
     )
   }
+
+  const deskQ = deskQuery.trim().toLowerCase()
+  const deskList = deskQ ? deskApps.filter((a) => a.name.toLowerCase().includes(deskQ)) : deskApps
+  const addedTargets = new Set(launcherApps.map((a) => a.target.toLowerCase()))
 
   const renderTile = (item: Entry, i: number): React.JSX.Element => (
     <button
@@ -516,7 +574,7 @@ export default function App(): React.JSX.Element {
       <button
         className="add-web-chip add-app-chip"
         title={t('launcher.addApp.title')}
-        onClick={() => void addApps()}
+        onClick={openDeskPicker}
         disabled={picking}
       >
         {picking ? t('launcher.adding') : (
@@ -641,6 +699,74 @@ export default function App(): React.JSX.Element {
               style={{ display: 'none' }}
               onChange={onEditIconFile}
             />
+          </div>
+        </div>
+      )}
+
+      {/* ===== 添加应用（桌面应用选择器） ===== */}
+      {deskPickOpen && (
+        <div className="lm-backdrop" onMouseDown={() => !picking && setDeskPickOpen(false)}>
+          <div className="lm-card lm-card-wide" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="lm-title">{t('launcher.desktopPicker.title')}</div>
+            <input
+              className="lm-input lm-mb"
+              placeholder={t('launcher.desktopPicker.search')}
+              value={deskQuery}
+              onChange={(e) => setDeskQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (e.key === 'Enter') addPickedDesktop()
+              }}
+              autoFocus
+            />
+            <div className="dp-grid">
+              {deskAppsLoading && <div className="dp-note">{t('common.loading')}</div>}
+              {!deskAppsLoading && deskList.length === 0 && (
+                <div className="dp-note">{t('launcher.desktopPicker.empty')}</div>
+              )}
+              {!deskAppsLoading &&
+                deskList.map((a) => {
+                  const added = addedTargets.has(a.target.toLowerCase())
+                  const on = deskSel.has(a.target)
+                  return (
+                    <button
+                      key={a.target}
+                      className={`dp-item${on ? ' on' : ''}${added ? ' added' : ''}`}
+                      disabled={added}
+                      title={added ? t('launcher.desktopPicker.added') : a.name}
+                      onClick={() => toggleDeskSel(a.target)}
+                    >
+                      {a.icon ? (
+                        <img className="dp-icon" src={a.icon} alt="" draggable={false} />
+                      ) : (
+                        <span className="dp-icon dp-fallback">{a.name.slice(0, 1) || '?'}</span>
+                      )}
+                      <span className="dp-name">{a.name}</span>
+                      {on && (
+                        <span className="dp-check">
+                          <IconCheck size={10} />
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+            </div>
+            <div className="lm-ops">
+              <button
+                className="lm-btn primary"
+                onClick={addPickedDesktop}
+                disabled={deskSel.size === 0}
+              >
+                {t('launcher.desktopPicker.add', { count: deskSel.size })}
+              </button>
+              <button className="lm-btn" onClick={() => void browseApps()} disabled={picking}>
+                {picking ? t('launcher.adding') : t('launcher.desktopPicker.browse')}
+              </button>
+              <span className="lm-gap" />
+              <button className="lm-btn" onClick={() => setDeskPickOpen(false)} disabled={picking}>
+                {t('common.cancel')}
+              </button>
+            </div>
           </div>
         </div>
       )}

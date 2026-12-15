@@ -62,6 +62,10 @@ const api = {
   getDesktopSuppressed: (): Promise<boolean> => ipcRenderer.invoke(IPC.desktopGetSuppressed),
   setDesktopSuppressed: (on: boolean): Promise<boolean> =>
     ipcRenderer.invoke(IPC.desktopSetSuppressed, !!on),
+  /** 控制中心总览「桌面图标」开关：隐藏 / 显示系统桌面图标（null = 无法操作） */
+  getDesktopIconsVisible: (): Promise<boolean | null> => ipcRenderer.invoke(IPC.deskIconsGet),
+  setDesktopIconsVisible: (visible: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.deskIconsSet, !!visible),
   setLauncherModal: (on: boolean): void => {
     ipcRenderer.send(IPC.launcherModal, !!on)
   },
@@ -370,6 +374,16 @@ const api = {
   /** 皮肤编辑器：写回 skin.json（可顺带改清单名称） */
   pluginSkinSave: (id: string, skin: SkinTokens, name?: string): Promise<SkinSaveResult> =>
     ipcRenderer.invoke(IPC.pluginSkinSave, id, skin, name),
+  /** 设置商店卡片封面：选择一张本地图片复制进包并写回清单 */
+  pluginSetPreview: (
+    id: string
+  ): Promise<{ ok: boolean; canceled?: boolean; preview?: string; reason?: string }> =>
+    ipcRenderer.invoke(IPC.pluginPreviewSet, id),
+  /** 把自己的插件包导出成 zip（保存对话框选位置，完成后在资源管理器里定位） */
+  pluginExport: (
+    id: string
+  ): Promise<{ ok: boolean; canceled?: boolean; path?: string; reason?: string }> =>
+    ipcRenderer.invoke(IPC.pluginExport, id),
   /**
    * 代码型插件的桥调用（iframe 沙箱 → 渲染端转发 → 这里）。
    * 渲染端已按同一份权限表先拦一次，但真正的判定在主进程 —— 这里不判断，只转发。
@@ -441,6 +455,9 @@ const api = {
   /** 打开原生文件选择框添加应用（返回 null 表示取消）；lnk 会解析为真实目标 */
   pickAppEntries: (): Promise<{ name: string; target: string; icon: string }[] | null> =>
     ipcRenderer.invoke(IPC.appsPick),
+  /** 桌面（用户桌面 + 公共桌面）上的应用快捷方式，供添加选择器直接点选 */
+  listDesktopApps: (): Promise<{ name: string; target: string; icon: string }[]> =>
+    ipcRenderer.invoke(IPC.appsDesktop),
   launchApp: (target: string): Promise<boolean> => ipcRenderer.invoke(IPC.appsLaunch, target),
   /** 拖拽到 Dock 的文件路径 → 解析 .lnk + 提图标，返回可直接入库的条目 */
   addDroppedApps: (paths: string[]): Promise<{ name: string; target: string; icon: string }[]> =>
@@ -589,6 +606,10 @@ const api = {
   /** 右下角手柄调整大小（transparent 窗口边缘原生拖拽不可靠） */
   widgetResize: (id: string, width: number, height: number): void => {
     ipcRenderer.send(IPC.widgetResize, id, width, height)
+  },
+  /** 缩放结束：主进程把放大后的卡片移出分区/邻居 */
+  widgetResizeEnd: (id: string): void => {
+    ipcRenderer.send(IPC.widgetResizeEnd, id)
   },
   widgetFocus: (id: string): void => {
     ipcRenderer.send(IPC.widgetFocus, id)

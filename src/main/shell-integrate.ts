@@ -1,11 +1,12 @@
 /**
  * 系统右键菜单集成：资源管理器里右键文件 / 文件夹 →
- * 「添加到启动台」+「固定到 Dock」；桌面空白处右键 → 「新建分区」。
+ * 「添加到启动台」+「固定到 Dock」；桌面空白处右键 → 「新建分区」「添加小部件」。
  *
  * 原理：写 HKCU 注册表（无需管理员权限）注册 shell 菜单，点击菜单项时以
- * `--dd-launcher-add=路径` / `--dd-dock-add=路径` / `--dd-new-fence` 参数拉起
- * Desk Dream；已运行实例通过单实例锁的 second-instance 收到参数，主进程转成
- * 条目推给启动台 / Dock 窗口（新建分区则直接 addFence）。
+ * `--dd-launcher-add=路径` / `--dd-dock-add=路径` / `--dd-new-fence` / `--dd-widget-add`
+ * 参数拉起 Desk Dream；已运行实例通过单实例锁的 second-instance 收到参数，
+ * 主进程转成条目推给启动台 / Dock 窗口（新建分区则直接 addFence，添加小部件则
+ * 打开控制中心的小部件页）。
  *
  * 实现：直接调 advapi32（koffi）写注册表——不走 reg.exe 子进程，
  * 避免被系统安全策略拦掉子进程外部命令。
@@ -48,11 +49,14 @@ const ENTRIES: { key: (scope: string) => string; menu: MsgKey; flag: string }[] 
 ]
 const SCOPES = ['*', 'Directory']
 
-/** 桌面空白处右键 → 「新建分区」。Directory\Background 是「无目标对象」的背景键，
- * command 里没有 %1，所以单独一条 */
+/** 桌面空白处右键 → 「新建分区」「添加小部件」。Directory\Background 是「无目标对象」
+ * 的背景键，command 里没有 %1，所以这两条单独写 */
 const BG_KEY = 'Software\\Classes\\Directory\\Background\\shell\\DeskDreamFence'
 const BG_MENU: MsgKey = 'shell.menu.fence'
 const BG_FLAG = '--dd-new-fence'
+const BG_WIDGET_KEY = 'Software\\Classes\\Directory\\Background\\shell\\DeskDreamWidget'
+const BG_WIDGET_MENU: MsgKey = 'shell.menu.widget'
+const BG_WIDGET_FLAG = '--dd-widget-add'
 
 type KoffiLib = ReturnType<typeof koffi.load>
 type KoffiFn = ReturnType<KoffiLib['func']>
@@ -141,7 +145,7 @@ function removeEntry(path: string): void {
 /** 是否已注册系统右键菜单（任一新键存在即视为已开启） */
 export async function getShellIntegrated(): Promise<boolean> {
   try {
-    return ENTRIES.some((e) => keyExists(e.key('*'))) || keyExists(BG_KEY)
+    return ENTRIES.some((e) => keyExists(e.key('*'))) || keyExists(BG_KEY) || keyExists(BG_WIDGET_KEY)
   } catch {
     return false
   }
@@ -155,11 +159,13 @@ export async function setShellIntegrated(on: boolean): Promise<boolean> {
         for (const e of ENTRIES) await writeEntry(e.key(scope), t(e.menu), e.flag)
       }
       await writeEntry(BG_KEY, t(BG_MENU), BG_FLAG, false)
+      await writeEntry(BG_WIDGET_KEY, t(BG_WIDGET_MENU), BG_WIDGET_FLAG, false)
     } else {
       for (const scope of SCOPES) {
         for (const e of ENTRIES) removeEntry(e.key(scope))
       }
       removeEntry(BG_KEY)
+      removeEntry(BG_WIDGET_KEY)
     }
     // 旧版「添加到 Desk Dream 分区」单一菜单键：无论开关都清掉
     for (const k of LEGACY_KEYS) {

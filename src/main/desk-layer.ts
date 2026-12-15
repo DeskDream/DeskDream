@@ -51,10 +51,9 @@ const ShowWindow = user32.func('__stdcall', 'ShowWindow', 'int32', ['uintptr_t',
 const SetParentW = user32.func('__stdcall', 'SetParent', 'uintptr_t', ['uintptr_t', 'uintptr_t'])
 const GetAncestorW = user32.func('__stdcall', 'GetAncestor', 'uintptr_t', ['uintptr_t', 'uint32'])
 const GetClassNameW = user32.func('__stdcall', 'GetClassNameW', 'int32', ['uintptr_t', 'void *', 'int32'])
+const GetWindowRect = user32.func('__stdcall', 'GetWindowRect', 'int32', ['uintptr_t', 'void *'])
+const GetSystemMetrics = user32.func('__stdcall', 'GetSystemMetrics', 'int32', ['int32'])
 const GA_ROOT = 2
-const GW_HWNDNEXT = 2
-const GetTopWindow = user32.func('__stdcall', 'GetTopWindow', 'uintptr_t', ['uintptr_t'])
-const GetWindow = user32.func('__stdcall', 'GetWindow', 'uintptr_t', ['uintptr_t', 'uint32'])
 const DwmGetWindowAttribute = dwmapi.func('__stdcall', 'DwmGetWindowAttribute', 'int32', [
   'uintptr_t',
   'uint32',
@@ -62,6 +61,17 @@ const DwmGetWindowAttribute = dwmapi.func('__stdcall', 'DwmGetWindowAttribute', 
   'uint32'
 ])
 const DWMWA_CLOAKED = 14
+
+/** DWM 检查某个窗口是否被「隐身」（UWP 挂起、虚拟桌面其它屏、输入法浮层等）。
+ * 这类窗口 IsWindowVisible 为真、却不在屏幕上显示，不能当作 z 序参照物。 */
+function isCloaked(hwnd: number): boolean {
+  try {
+    const buf = new Uint32Array(1)
+    return DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, buf.buffer, 4) === 0 && buf[0] !== 0
+  } catch {
+    return false
+  }
+}
 
 /** 窗口状态诊断（结构化）：Win+D 对某些窗口是「DWM 隐藏（cloak）」而不是最小化。
  * cloaked: -1=查询失败 0=未 cloak 1=APP 2=SHELL（显示桌面状态） 3=INHERITED */
@@ -91,6 +101,7 @@ const GWL_EXSTYLE = -20
 const WS_CHILD = 0x40000000
 const WS_POPUP = 0x80000000
 const WS_EX_NOACTIVATE = 0x08000000
+const WS_EX_TOPMOST = 0x00000008
 const SWP_NOSIZE = 0x0001
 const SWP_NOMOVE = 0x0002
 const SWP_NOACTIVATE = 0x0010
@@ -141,12 +152,137 @@ export function invalidateWorkerWCache(): void {
   cachedWorkerW = 0
 }
 
-/** 图标宿主 WorkerW（内部有 SHELLDLL_DefView 的那一个）——桌面图标的实际绘制层 */
-function findIconHostWorkerW(): number {
-  let target = 0
+const DESKTOP_LAYER_CLASSES = new Set(['Progman', 'WorkerW'])
+const TASKBAR_CLASSES = new Set(['Shell_TrayWnd', 'Shell_SecondaryTrayWnd'])
+
+// ===== 桌面底座窗口（挂载失败的顶层壁纸窗） =====
+// 标准桌面下壁纸窗 SetParent 进 WorkerW、成为桌面层的一部分；但部分 shell 环境
+// 找不到壁纸 WorkerW（见 findWallpaperWorkerW），SetParent 必然失败，壁纸只能
+// 以顶层窗形式存在。对桌面叠层（Dock/桌宠/分区/组件板）而言它属于「桌面底座」：
+// 叠层必须插在它上方，否则整层都被壁纸盖住——而带 NOACTIVATE 的壁纸窗在
+// placeAboveDesktopLayer 的回调里会被当普通窗口分支直接跳过，z 序看门狗永远
+// 以为「child 下方没有普通窗口、位置正确」，不纠正（实测 Dock/桌宠全被遮死）。
+// 壁纸挂载成功后注销，回到标准 WorkerW 路径。
+const desktopBaseHwnds = new Set<number>()
+
+export function registerDesktopBase(hwnd: number): void {
+  desktopBaseHwnds.add(hwnd)
+}
+
+export function unregisterDesktopBase(hwnd: number): void {
+  desktopBaseHwnds.delete(hwnd)
+}
+
+/** 自家桌面叠层（组件板 / 独立小部件 / Dock / 桌宠）：
+ * 互相定位时都不作锚点，否则几个叠层会每拍轮流插到对方后面，来回抖动。 */
+const desktopLayerHwnds = new Set<number>()
+
+export function registerDesktopWindow(hwnd: number): void {
+  desktopLayerHwnds.add(hwnd)
+}
+
+export function unregisterDesktopWindow(hwnd: number): void {
+  desktopLayerHwnds.delete(hwnd)
+}
+
+function classNameOf(hwnd: number): string {
+  try {
+    const buf = Buffer.alloc(128)
+    const n = GetClassNameW(hwnd, buf, 64)
+    return n > 0 ? buf.toString('utf16le', 0, n * 2) : ''
+  } catch {
+    return ''
+  }
+}
+
+/** 近主屏全屏判定：挂载失败回落顶层的壁纸窗形态是「NOACTIVATE + 铺满主屏」。
+ * 宽高取主屏物理分辨率的 90%+ 且位置贴原点，Dock（1920×260）/部件板/桌宠等
+ * 小窗都不会命中，误伤面极小。 */
+function looksLikePrimaryFullscreen(hwnd: number): boolean {
+  try {
+    const cx = GetSystemMetrics(0) // SM_CXSCREEN
+    const cy = GetSystemMetrics(1) // SM_CYSCREEN
+    if (!cx || !cy) return false
+    const r = Buffer.alloc(16)
+    if (!GetWindowRect(hwnd, r)) return false
+    const x = r.readInt32LE(0)
+    const y = r.readInt32LE(4)
+    const w = r.readInt32LE(8) - x
+    const h = r.readInt32LE(12) - y
+    return (
+      x <= 8 &&
+      y <= 8 &&
+      w >= cx * 0.9 &&
+      h >= cy * 0.9 &&
+      w <= cx + 8 &&
+      h <= cy + 8
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 桌面层定位：把叠层窗口放到「壁纸/图标层之上、普通窗口之下」。
+ *
+ * Win+D（显示桌面）会把壁纸与图标 WorkerW 整体提到普通窗口前面。叠层窗口的
+ * visible / cloaked 都正常，肉眼却整层消失——只能按 z 序纠正。这里沿 z 序找到
+ * 最前面的一层桌面窗口，把 child 插到它前面：
+ *   - 前面还有普通窗口时，压到最低那个普通窗口之后（普通窗口永远在上）；
+ *   - 没有普通窗口（显示桌面中）时提到非置顶层最前。
+ * 已经在目标位置时不做任何 SetWindowPos（看门狗每拍调用，不能抖动）。
+ * 置顶窗口 / WS_EX_NOACTIVATE 叠窗不作为锚点，避免几个桌面叠层互相插队。
+ * 另有两类「看起来是窗口、其实不在屏幕上」的坑必须排除，否则每拍都会误判：
+ *   - 不可见的 WorkerW（壁纸切换、插件遗留）不能当作桌面层边界提前终止扫描；
+ *   - DWM 隐身（cloak）窗口（输入法浮层、挂起的 UWP）不能当作 z 序锚点。
+ */
+export function placeAboveDesktopLayer(childHwnd: number): boolean {
+  let bandFound = false
+  let bandTop = 0
+  let bandTopIsBase = false
+  let childSeen = false
+  let offending = false
+  let anchor = 0
   const cb = koffi.register((hwnd: number): number => {
-    if (FindWindowExW(hwnd, 0, 'SHELLDLL_DefView', null)) {
-      target = hwnd
+    const cls = classNameOf(hwnd)
+    if (DESKTOP_LAYER_CLASSES.has(cls)) {
+      // 不可见的 WorkerW（壁纸切换、插件遗留等）不代表遮挡边界，继续往下找
+      if (!IsWindowVisible(hwnd)) return 1
+      bandFound = true
+      bandTop = hwnd
+      bandTopIsBase = true
+      return 0
+    }
+    if (hwnd === childHwnd) {
+      childSeen = true
+      return 1
+    }
+    if (TASKBAR_CLASSES.has(cls)) return 1
+    try {
+      if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || isCloaked(hwnd)) return 1
+      const ex = GetWindowLongW(hwnd, GWL_EXSTYLE)
+      // 底座识别优先于注册表跳过：挂载失败回落顶层的壁纸窗形态固定为
+      // 「NOACTIVATE + 非置顶 + 近主屏全屏」。注册表（desktopBaseHwnds /
+      // desktopLayerHwnds）按 hwnd 记账，而 Windows 会复用已销毁窗口的
+      // hwnd——壁纸窗重建后可能撞上过期条目，若先查注册表会把壁纸当
+      // 「自己叠层」无声跳过 → 看门狗失明、叠层被壁纸盖死（2026-12-14 实测）。
+      // 因此形态判定必须先行：底座形态的窗口无论注册与否都是 band 边界。
+      const baseForm =
+        !(ex & WS_EX_TOPMOST) &&
+        ex & WS_EX_NOACTIVATE &&
+        looksLikePrimaryFullscreen(hwnd)
+      if (desktopBaseHwnds.has(hwnd) || baseForm) {
+        bandFound = true
+        bandTop = hwnd
+        bandTopIsBase = true
+        return 0
+      }
+      if (ex & (WS_EX_TOPMOST | WS_EX_NOACTIVATE)) return 1
+      if (desktopLayerHwnds.has(hwnd)) return 1
+      anchor = hwnd
+      if (childSeen) offending = true
+    } catch {
+      /* 句柄失效：跳过 */
     }
     return 1
   }, koffi.pointer(WNDENUMPROC))
@@ -155,26 +291,34 @@ function findIconHostWorkerW(): number {
   } finally {
     koffi.unregister(cb)
   }
-  return target
-}
-
-/**
- * 窗口是否掉到了「桌面图标层」后面（= 屏幕上整层看不见，但窗口本身可见、未最小化）。
- * 这是 Win+D / Explorer 重排 z 序之后最容易出现的「组件板整层消失」，
- * 靠 hwndState 查不出来（visible=true、cloaked=0），只能沿 z 序比对相对位置。
- */
-export function isBehindDesktopIcons(childHwnd: number): boolean {
+  if (!bandFound) return false
+  // 在桌面层前面且中间没有普通窗口：已在目标位置
+  if (childSeen && !offending) return false
   try {
-    const host = findIconHostWorkerW()
-    if (!host || host === childHwnd) return false
-    let h = Number(GetTopWindow(0))
-    let guard = 0
-    while (h && guard++ < 3000) {
-      if (h === childHwnd) return false
-      if (h === host) return true
-      h = Number(GetWindow(h, GW_HWNDNEXT))
+    // SetWindowPos(child, insertAfter) 把 child 放到 insertAfter 之下：
+    // 有锚点（最低普通窗）→ child 压到锚点之下，普通窗口永远在上；
+    // 无锚点且 band 顶是底座窗（挂载失败的壁纸）→ 反向把底座压到 child 之下，
+    // 否则 child 会被放到底座之下、继续被壁纸盖住
+    if (!anchor && bandTop && bandTopIsBase) {
+      return !!SetWindowPos(
+        bandTop,
+        childHwnd,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+      )
     }
-    return false
+    return !!SetWindowPos(
+      childHwnd,
+      anchor || bandTop,
+      0,
+      0,
+      0,
+      0,
+      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+    )
   } catch {
     return false
   }
@@ -258,6 +402,54 @@ export function setNoActivate(childHwnd: number, disable: boolean): void {
     const ex = GetWindowLongW(childHwnd, GWL_EXSTYLE)
     if (disable) SetWindowLongW(childHwnd, GWL_EXSTYLE, ex & ~WS_EX_NOACTIVATE)
     else SetWindowLongW(childHwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 清除 WS_EX_TOPMOST：壁纸窗若被拉进置顶层（如被插到某个置顶窗之下），
+ * 非置顶的 Dock/桌宠/部件板将永远压不过它，看门狗也无法用非置顶子窗口
+ * 纠正——挂载失败回落顶层时必须主动摘掉置顶位。 */
+export function clearTopmostStyle(childHwnd: number): void {
+  try {
+    const WS_EX_TOPMOST = 0x00000008
+    const ex = GetWindowLongW(childHwnd, GWL_EXSTYLE)
+    if (!(ex & WS_EX_TOPMOST)) return
+    SetWindowLongW(childHwnd, GWL_EXSTYLE, ex & ~WS_EX_TOPMOST)
+    SetWindowPos(
+      childHwnd,
+      0,
+      0,
+      0,
+      0,
+      0,
+      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    )
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 清除 WS_EX_LAYERED，把透明窗口从 GDI 分层路径切回 DirectComposition 渲染。
+ * 关键修复（2026-12-14 探针验证）：Electron 透明窗口默认走 DComp；一旦调用过
+ * setOpacity()（Electron 懒挂 WS_EX_LAYERED），窗口切换到 GDI 重定向路径，
+ * DComp 内容全部失效 → 窗口永久空白（alpha=255 也不显示）。Dock 的「发白
+ * 检测」必须 setOpacity 才能做 GDI 采样，采样结束后调此函数恢复渲染。 */
+export function clearLayeredStyle(childHwnd: number): void {
+  try {
+    const WS_EX_LAYERED = 0x00080000
+    const ex = GetWindowLongW(childHwnd, GWL_EXSTYLE)
+    if (!(ex & WS_EX_LAYERED)) return
+    SetWindowLongW(childHwnd, GWL_EXSTYLE, ex & ~WS_EX_LAYERED)
+    SetWindowPos(
+      childHwnd,
+      0,
+      0,
+      0,
+      0,
+      0,
+      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    )
   } catch {
     /* 忽略 */
   }

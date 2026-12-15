@@ -302,7 +302,7 @@ resources/wallpapers|pet-models/
 2. iframe 是 OOPIF，`page=board` 的 `Runtime.evaluate` 进不去；调试要用 CDP 里 `type=iframe`
    那个目标，截图也截不了（`Command can only be executed on top-level targets`）。
 
-**示例**：`resources/plugins/sample-live/`（时钟 + 存储计数 + 权限按钮），装的包也能直接当模板。
+**示例**：`examples/plugins/sample-live/`（时钟 + 存储计数 + 权限按钮），不随应用打包，导入后也能直接当模板。
 
 #### 崩溃隔离与自愈
 

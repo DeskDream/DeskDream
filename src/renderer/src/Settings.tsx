@@ -5,6 +5,7 @@ import {
   IconCat,
   IconCheck,
   IconClose,
+  IconDesktopIcons,
   IconDock,
   IconGlobe,
   IconGrid,
@@ -481,6 +482,8 @@ export default function Settings(): React.JSX.Element {
   const [launcherEnabled, setLauncherEnabled] = useState(true)
   /** 总览开关：分区 + 小部件是否被整体隐藏 */
   const [desktopSuppressed, setDesktopSuppressed] = useState(false)
+  /** 总览开关：系统桌面图标是否显示（会话级，退出 Desk Dream 自动恢复） */
+  const [desktopIconsShown, setDesktopIconsShown] = useState(true)
   const [wallCat, setWallCat] = useState<'dynamic' | 'static'>('dynamic')
   const dynamicWalls = walls.filter((w) => w.kind !== 'static')
   const staticWalls = walls.filter((w) => w.kind === 'static')
@@ -571,6 +574,12 @@ export default function Settings(): React.JSX.Element {
     window.api.islandGetFollow().then(setIslandFollow).catch(() => {})
     window.api.getLauncherEnabled().then(setLauncherEnabled).catch(() => {})
     window.api.getDesktopSuppressed().then(setDesktopSuppressed).catch(() => {})
+    window.api
+      .getDesktopIconsVisible()
+      .then((v) => {
+        if (v !== null) setDesktopIconsShown(v)
+      })
+      .catch(() => {})
     refreshFences()
     refreshWidgets()
     refreshWalls()
@@ -757,6 +766,18 @@ export default function Settings(): React.JSX.Element {
     void window.api.setDesktopSuppressed(next).catch(() => {})
   }
 
+  /** 总览「桌面图标」开关：直接隐藏 / 显示系统桌面图标；失败（拿不到图标区）时回滚 */
+  const toggleDeskIcons = (): void => {
+    const next = !desktopIconsShown
+    setDesktopIconsShown(next)
+    void window.api
+      .setDesktopIconsVisible(next)
+      .then((ok) => {
+        if (!ok) setDesktopIconsShown(!next)
+      })
+      .catch(() => setDesktopIconsShown(!next))
+  }
+
   /** 总览「壁纸」开关：关 = 露出系统壁纸（主进程保留记忆）；
    *  开 = 恢复最后使用的壁纸，从没用过时自动上第一张内置壁纸（保证点了必有反应） */
   const toggleWall = (): void => {
@@ -832,6 +853,7 @@ export default function Settings(): React.JSX.Element {
     dock: IconDock,
     launcher: IconLaunchpad,
     desktop: IconMonitor,
+    deskIcons: IconDesktopIcons,
     wallpaper: IconPalette,
     pet: IconCat,
     island: IconBell,
@@ -845,7 +867,7 @@ export default function Settings(): React.JSX.Element {
     name: string
     desc: string
     /** 点卡片去哪个页面 / 桌面页的哪个标签 */
-    target: PageId
+    target?: PageId
     tab?: DeskTab
     toggle?: { on: boolean; onChange: () => void }
   }[] = [
@@ -876,6 +898,12 @@ export default function Settings(): React.JSX.Element {
       target: 'desktop',
       tab: 'widgets',
       toggle: { on: !desktopSuppressed, onChange: toggleDesktop }
+    },
+    {
+      id: 'deskIcons',
+      name: t('ov.deskIcons'),
+      desc: desktopIconsShown ? t('ov.deskIcons.on') : t('ov.deskIcons.off'),
+      toggle: { on: desktopIconsShown, onChange: toggleDeskIcons }
     },
     {
       id: 'wallpaper',
@@ -985,7 +1013,13 @@ export default function Settings(): React.JSX.Element {
               {overview.map((o) => {
                 const Icon = OV_ICON[o.id] ?? IconSparkles
                 return (
-                  <div className="settings-ov-card" key={o.id} onClick={() => go(o.target, o.tab)}>
+                  <div
+                    className={`settings-ov-card${o.target ? '' : ' flat'}`}
+                    key={o.id}
+                    onClick={() => {
+                      if (o.target) go(o.target, o.tab)
+                    }}
+                  >
                     <span className="settings-ov-icon">
                       <Icon size={18} />
                     </span>
@@ -1657,62 +1691,6 @@ export default function Settings(): React.JSX.Element {
                   <li>
                     <span className="about-log-ver">1.1.11</span>
                     <span className="about-log-text">{t('about.log.1121')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.10</span>
-                    <span className="about-log-text">{t('about.log.1120')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.9</span>
-                    <span className="about-log-text">{t('about.log.1119')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.8</span>
-                    <span className="about-log-text">{t('about.log.1118')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.7</span>
-                    <span className="about-log-text">{t('about.log.1117')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.6</span>
-                    <span className="about-log-text">{t('about.log.1116')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.5</span>
-                    <span className="about-log-text">{t('about.log.1115')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.4</span>
-                    <span className="about-log-text">{t('about.log.1114')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.3</span>
-                    <span className="about-log-text">{t('about.log.1113')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.2</span>
-                    <span className="about-log-text">{t('about.log.1112')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.1</span>
-                    <span className="about-log-text">{t('about.log.1110')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.0</span>
-                    <span className="about-log-text">{t('about.log.1100')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.0.8</span>
-                    <span className="about-log-text">{t('about.log.1080')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.0.7</span>
-                    <span className="about-log-text">{t('about.log.1070')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.0.6</span>
-                    <span className="about-log-text">{t('about.log.1060')}</span>
                   </li>
                 </ul>
               </Section>

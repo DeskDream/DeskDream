@@ -113,6 +113,21 @@ html.plugin-editor-page #root {
   background: rgb(var(--accent-rgb) / 0.34);
 }
 
+/* 封面按钮：有图时在文字前显示缩略图 */
+.pe-cover-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pe-cover-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+  display: block;
+}
+
 .pe-close {
   width: 28px;
   height: 28px;

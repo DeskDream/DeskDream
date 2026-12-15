@@ -859,6 +859,7 @@ function SearchEditor({ id, width }: { id: string; width: number }): React.JSX.E
   const resize = (w: number): void => {
     setCurW(w)
     void window.api.widgetResize(id, w, 78)
+    window.api.widgetResizeEnd(id)
   }
 
   return (

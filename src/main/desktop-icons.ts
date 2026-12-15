@@ -2,6 +2,7 @@
  * 桌面图标区探测：找出 Windows 桌面图标（SysListView32）的实际占位，
  * 供 findFreeSpot 避让 —— 组件板插在壁纸之上、图标层之下（图标保持可用），
  * 新分区 / 新部件若落在图标列上会被图标压住而完全无法交互。
+ * 另提供「隐藏 / 显示桌面图标」：直接 ShowWindow 图标列表，退出时由调用方恢复。
  *
  * 原理：Progman（或壁纸轮换时的 WorkerW）下挂 SHELLDLL_DefView，
  * 里面的 SysListView32 是桌面图标列表。用 LVM_GETITEMPOSITION 逐个取
@@ -70,6 +71,8 @@ let fVirtualAllocEx: KoffiFn
 let fVirtualFreeEx: KoffiFn
 let fReadProcessMemory: KoffiFn
 let fCloseHandle: KoffiFn
+let fShowWindow: KoffiFn
+let fIsWindowVisible: KoffiFn
 
 /** LVM_ 消息：GETITEMCOUNT=0x1004，GETITEMPOSITION=0x1010（lParam 收 POINT） */
 const LVM_GETITEMCOUNT = 0x1004
@@ -129,6 +132,8 @@ function ensureApi(): void {
     'void *'
   ])
   fCloseHandle = kern.func('__stdcall', 'CloseHandle', 'int32', ['uintptr_t'])
+  fShowWindow = user.func('__stdcall', 'ShowWindow', 'int32', ['uintptr_t', 'int32'])
+  fIsWindowVisible = user.func('__stdcall', 'IsWindowVisible', 'int32', ['uintptr_t'])
 }
 
 /** 桌面图标列表的句柄：Progman → SHELLDLL_DefView → SysListView32；
@@ -165,8 +170,7 @@ function clientOrigin(hwnd: number): { x: number; y: number } {
  * 桌面图标占位（屏幕坐标，DIP）。scale 是主屏缩放比：
  * 原生 API 返回物理像素，组件板坐标全是 DIP，这里统一换算。
  * 返回至多一个避让矩形（所有图标格子的并集），探测不到返回 []。
- */
-export function desktopIconRects(scale: number): Rectangle[] {
+ */export function desktopIconRects(scale: number): Rectangle[] {
   if (process.platform !== 'win32' || !(scale > 0)) return []
   try {
     ensureApi()
@@ -207,5 +211,37 @@ export function desktopIconRects(scale: number): Rectangle[] {
     }
   } catch {
     return []
+  }
+}
+
+// ===== 显示 / 隐藏桌面图标 =====
+
+const SW_HIDE = 0
+const SW_SHOW = 5
+
+/** 隐藏 / 显示桌面图标列表。返回是否找到了桌面图标区（找不到无法操作） */
+export function setDesktopIconsVisible(visible: boolean): boolean {
+  if (process.platform !== 'win32') return false
+  try {
+    ensureApi()
+    const lv = findListView()
+    if (!lv) return false
+    fShowWindow(lv, visible ? SW_SHOW : SW_HIDE)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 桌面图标当前是否可见（供控制中心对账）；拿不到桌面图标区返回 null */
+export function desktopIconsVisible(): boolean | null {
+  if (process.platform !== 'win32') return null
+  try {
+    ensureApi()
+    const lv = findListView()
+    if (!lv) return null
+    return !!fIsWindowVisible(lv)
+  } catch {
+    return null
   }
 }

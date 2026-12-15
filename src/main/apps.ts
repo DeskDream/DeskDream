@@ -144,8 +144,43 @@ async function scan(): Promise<IndexedApp[]> {
   return result
 }
 
-export function listApps(): Promise<IndexedApp[]> {
-  if (cache) return Promise.resolve(cache)
+const DESKTOP_ENTRY_EXT = /\.(lnk|exe|url)$/i
+
+/**
+ * 桌面上的应用入口（用户桌面 + 公共桌面）。
+ * 资源管理器把两层桌面合并显示，只读用户桌面会漏掉 Chrome、微信这类
+ * 安装到公共桌面（C:\Users\Public\Desktop）的快捷方式。
+ */
+export async function listDesktopApps(): Promise<{ name: string; target: string; icon: string }[]> {
+  const dirs = [
+    app.getPath('desktop'),
+    join(process.env['PUBLIC'] || 'C:\\Users\\Public', 'Desktop')
+  ]
+  const found: { name: string; target: string }[] = []
+  const seen = new Set<string>()
+  for (const dir of dirs) {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const e of entries) {
+      if (!e.isFile() || e.name.startsWith('.') || !DESKTOP_ENTRY_EXT.test(e.name)) continue
+      const resolved = resolveEntryPath(join(dir, e.name))
+      const name = resolved.name.replace(/\.(exe|url)$/i, '')
+      const key = resolved.target.toLowerCase()
+      if (!name || seen.has(key)) continue
+      seen.add(key)
+      found.push({ name, target: resolved.target })
+    }
+  }
+  found.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
+  const icons = await mapWithConcurrency(found, ICON_CONCURRENCY, (f) => iconDataUrlFor(f.target))
+  return found.map((f, i) => ({ name: f.name, target: f.target, icon: icons[i] }))
+}
+
+export function listApps(): Promise<IndexedApp[]> {  if (cache) return Promise.resolve(cache)
   if (!inflight) {
     inflight = scan()
       .then((a) => {

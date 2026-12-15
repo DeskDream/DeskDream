@@ -210,6 +210,17 @@ html.settings-page #root {
   transform: translateY(-2px);
 }
 
+/* 没有可跳转页面（只有开关）的卡片：不暗示可点进详情 */
+.settings-ov-card.flat {
+  cursor: default;
+}
+
+.settings-ov-card.flat:hover {
+  background: rgb(var(--glass) / 0.04);
+  border-color: rgb(var(--glass) / 0.08);
+  transform: none;
+}
+
 .settings-ov-icon {
   width: 36px;
   height: 36px;

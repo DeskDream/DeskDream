@@ -39,6 +39,8 @@ declare global {
       onLocaleChanged: (cb: (locale: string) => void) => () => void
       getDesktopSuppressed: () => Promise<boolean>
       setDesktopSuppressed: (on: boolean) => Promise<boolean>
+      getDesktopIconsVisible: () => Promise<boolean | null>
+      setDesktopIconsVisible: (visible: boolean) => Promise<boolean>
       openDockEditor: () => void
       openSettings: () => void
       configAll: () => Promise<Record<string, string>>
@@ -207,6 +209,12 @@ declare global {
         id: string
       ) => Promise<{ ok: true; value: SkinDraft } | { ok: false; reason: string }>
       pluginSkinSave: (id: string, skin: SkinTokens, name?: string) => Promise<SkinSaveResult>
+      pluginSetPreview: (
+        id: string
+      ) => Promise<{ ok: boolean; canceled?: boolean; preview?: string; reason?: string }>
+      pluginExport: (
+        id: string
+      ) => Promise<{ ok: boolean; canceled?: boolean; path?: string; reason?: string }>
       pluginCreate: (
         kind: 'widget' | 'island-panel' | 'fence-skin' | 'dock-icons',
         name: string
@@ -224,6 +232,7 @@ declare global {
       onPetModeChanged: (cb: (mode: PetMode) => void) => () => void
       onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
       pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
+      listDesktopApps: () => Promise<{ name: string; target: string; icon: string }[]>
       launchApp: (target: string) => Promise<boolean>
       addDroppedApps: (
         paths: string[]
@@ -275,6 +284,7 @@ declare global {
       widgetDragMove: (id: string, x: number, y: number) => void
       widgetDragEnd: (id: string) => void
       widgetResize: (id: string, width: number, height: number) => void
+      widgetResizeEnd: (id: string) => void
       widgetFocus: (id: string) => void
       saveWidgetData: (id: string, text: string) => Promise<void>
       loadWidgetData: (id: string) => Promise<string>

@@ -28,9 +28,11 @@ import {
   ensureVisible,
   hwndState,
   invalidateWorkerWCache,
-  isBehindDesktopIcons,
+  placeAboveDesktopLayer,
+  registerDesktopWindow,
   setNoActivate,
-  shellWindow
+  shellWindow,
+  unregisterDesktopWindow
 } from './desk-layer'
 import { attachClipboardWindow, detachClipboardWindow } from './clipboard-history'
 import {
@@ -40,6 +42,7 @@ import {
 } from './notification-history'
 import {
   clampPosition,
+  clampToBoard,
   clampToDisplayAtPoint,
   EDGE_MARGIN,
   findFreeSpot,
@@ -52,6 +55,7 @@ import { decideSave } from './widgets-guard'
 import {
   findSwapTarget,
   GRID_GAP,
+  overlapsAny,
   resolveDropPosition,
   snapPosition,
   type SiblingRect
@@ -232,10 +236,17 @@ const LAYOUT_V = 2
 /**
  * 行式货架布局：保持原有阅读顺序（先上后下、先左后右），
  * 从左上角起逐行左排，一行放不下就换行，同行顶部对齐。
+ * 分区是固定障碍：落点压到分区的卡片按拖动松手同一套规则移开。
  */
 function packLayout(list: WidgetConfig[]): void {
   const wa = screen.getPrimaryDisplay().workArea
   const maxRight = wa.x + wa.width - EDGE_MARGIN
+  const obstacles: Rectangle[] = boardFences().map((f) => ({
+    x: f.x ?? 0,
+    y: f.y ?? 0,
+    width: f.width ?? 560,
+    height: f.height ?? 380
+  }))
   const boxes = list
     .map((c) => ({ c, width: c.width ?? 280, height: c.height ?? 360 }))
     .sort((a, b) => (a.c.y ?? 0) - (b.c.y ?? 0) || (a.c.x ?? 0) - (b.c.x ?? 0))
@@ -250,8 +261,20 @@ function packLayout(list: WidgetConfig[]): void {
       rowH = 0
       rowHasItem = false
     }
-    box.c.x = x
-    box.c.y = y
+    let px = x
+    let py = y
+    if (overlapsAny(px, py, box.width, box.height, obstacles)) {
+      const spot = resolveDropPosition(
+        { x: px, y: py, width: box.width, height: box.height },
+        obstacles,
+        (cx, cy) => clampToBoard(cx, cy, box.width, box.height)
+      )
+      px = spot.x
+      py = spot.y
+    }
+    box.c.x = px
+    box.c.y = py
+    obstacles.push({ x: px, y: py, width: box.width, height: box.height })
     x += box.width + GRID_GAP
     rowH = Math.max(rowH, box.height)
     rowHasItem = true
@@ -522,6 +545,16 @@ let boardDragging = false
 let boardDragStartedAt = 0
 let boardWatchdog: ReturnType<typeof setInterval> | null = null
 
+/**
+ * 看门狗自适应轮询：光标在内容附近（或拖动中）用快档保证交互灵敏度；
+ * 远离所有内容时板必然处于穿透态、状态不可能变化，用慢档省 CPU。
+ * 提速带（MARGIN）保证光标逼近卡片时早就切回快档，首次点击不会落空。
+ */
+const BOARD_POLL_FAST_MS = 16
+const BOARD_POLL_SLOW_MS = 120
+const BOARD_POLL_MARGIN_PX = 140
+let boardPollFast = true
+
 /** 物理鼠标左键是否仍按着（GetAsyncKeyState）——用来识别「渲染端丢了 pointerup」的假拖动：
  * 这类残留状态会让整块板一直吃鼠标，用户感受就是「桌面右键/图标点不动」。 */
 const user32Async = koffi.load('user32.dll')
@@ -560,6 +593,29 @@ function boardContains(x: number, y: number): boolean {
   return false
 }
 
+/** 光标到最近内容矩形（部件/分区/浮层热区）的距离；无内容返回 Infinity。
+ *  缺省尺寸与 boardContains 保持一致，供看门狗自适应降频判定。 */
+function nearestBoardContentDistance(x: number, y: number): number {
+  let best = Infinity
+  const consider = (rx: number, ry: number, rw: number, rh: number): void => {
+    const dx = Math.max(rx - x, 0, x - (rx + rw))
+    const dy = Math.max(ry - y, 0, y - (ry + rh))
+    best = Math.min(best, Math.hypot(dx, dy))
+  }
+  for (const c of boardItems()) {
+    const w = c.width ?? 280
+    const h = c.type === 'search' ? SEARCH_BAR_H : (c.height ?? 360)
+    consider(c.x ?? 0, c.y ?? 0, w, h)
+  }
+  for (const f of boardFences()) {
+    consider(f.x ?? 0, f.y ?? 0, f.width ?? 560, f.height ?? 380)
+  }
+  for (const r of boardHotzones.values()) {
+    consider(r.x, r.y, r.w, r.h)
+  }
+  return best
+}
+
 /** 部件弹出浮层的屏幕坐标热区（id → 矩形）。渲染端弹出/收起时上报与清除 */
 const boardHotzones = new Map<string, { x: number; y: number; w: number; h: number }>()
 
@@ -578,7 +634,11 @@ export function setWidgetHotzone(
 function syncBoardInteractive(): void {
   // 光标在哪块板的屏上就仲裁哪块板；其它板保持穿透（互不影响）
   const boardsList = aliveBoards()
-  if (boardsList.length === 0) return
+  if (boardsList.length === 0) {
+    // 没有板了（全部销毁/抑制中）：停表，等下一块板创建时再启动
+    stopBoardInteractiveWatch()
+    return
+  }
   let target: { key: string; win: BrowserWindow } | null = null
   let cursor: { x: number; y: number } | null = null
   if (boardDragging && boardDragStartedAt) {
@@ -614,7 +674,12 @@ function syncBoardInteractive(): void {
     }
     applyBoardIgnore(b.win, !winInside)
   }
-  void cursor
+  // 自适应降频：拖动中/光标已落在内容上/逼近提速带 → 快档；
+  // 全部板穿透且光标远离所有内容矩形 → 慢档（此态下状态不可能变化，纯省 CPU）
+  const nearContent = cursor
+    ? nearestBoardContentDistance(cursor.x, cursor.y) <= BOARD_POLL_MARGIN_PX
+    : true // 光标读取异常时保守用快档
+  setBoardPollMode(boardDragging || inside || nearContent)
 }
 
 /** 板级穿透状态缓存（key → 当前 ignore） */
@@ -632,13 +697,30 @@ function applyBoardIgnore(win: BrowserWindow, ignore: boolean): void {
   }
 }
 
-/** 板创建/显示后调用：先按当前光标落一次状态，再挂 30ms 轮询 */
+/** 板创建/显示后调用：先按当前光标落一次状态，再挂自适应轮询（快档 16ms / 慢档 120ms） */
 function startBoardInteractiveWatch(): void {
   for (const { win } of aliveBoards()) {
     applyBoardIgnore(win, true)
   }
   if (boardWatchdog) return
-  boardWatchdog = setInterval(syncBoardInteractive, 16)
+  boardPollFast = true
+  boardWatchdog = setInterval(syncBoardInteractive, BOARD_POLL_FAST_MS)
+}
+
+/** 所有板销毁后停表（空转的定时器也是开销） */
+function stopBoardInteractiveWatch(): void {
+  if (!boardWatchdog) return
+  clearInterval(boardWatchdog)
+  boardWatchdog = null
+}
+
+/** 快慢档切换：只在档位变化时重建定时器 */
+function setBoardPollMode(fast: boolean): void {
+  if (fast === boardPollFast) return
+  boardPollFast = fast
+  if (!boardWatchdog) return
+  clearInterval(boardWatchdog)
+  boardWatchdog = setInterval(syncBoardInteractive, fast ? BOARD_POLL_FAST_MS : BOARD_POLL_SLOW_MS)
 }
 
 /** 显式进入/退出拖动保持态（部件与分区的 dragStart / dragEnd 调用） */
@@ -824,6 +906,8 @@ function createBoardWindow(displayKey: string): BrowserWindow {
   })
   boards.set(displayKey, win)
   boardIgnoreState.set(displayKey, true)
+  const boardHwnd = hwndOf(win)
+  registerDesktopWindow(boardHwnd)
   win.webContents.setBackgroundThrottling(false)
   // 初始穿透；真正的可交互范围由 startBoardInteractiveWatch 按光标位置切换
   win.setIgnoreMouseEvents(true, { forward: true })
@@ -867,6 +951,7 @@ function createBoardWindow(displayKey: string): BrowserWindow {
     detachClipboardWindow(win)
     detachNotificationWindow(win)
     boards.delete(displayKey)
+    unregisterDesktopWindow(boardHwnd)
     // 主动销毁（syncBoard/destroyBoards）会先清空 map，走不到这里；
     // 走到这里说明窗口被意外关闭（如页面脚本 close），自动补建
     if (boardTotal() && !startupSuppressed && !appQuitting) {
@@ -946,9 +1031,17 @@ function destroyBoards(): void {
     } catch {
       /* 忽略 */
     }
+    // destroy() 不触发 'closed' 里的注销：Windows 会复用已销毁窗口的 hwnd，
+    // 漏注销会让新建窗口（如重建的壁纸窗）撞上过期叠层条目被看门狗误跳过
+    try {
+      unregisterDesktopWindow(hwndOf(win))
+    } catch {
+      /* 忽略 */
+    }
     win.destroy()
   }
   boards.clear()
+  stopBoardInteractiveWatch()
 }
 
 /** 增删/显隐后同步：板上没有部件也没有分区就销毁板（不白占一份渲染进程） */
@@ -1000,6 +1093,8 @@ function createWindow(cfg: WidgetConfig): void {
   lockThirdPartyWindow(win)
   win.webContents.setBackgroundThrottling(false)
   windows.set(cfg.id, win)
+  const widgetHwnd = hwndOf(win)
+  registerDesktopWindow(widgetHwnd)
 
   win.webContents.on('console-message', (details) => {
     if (details.level === 'warning' || details.level === 'error') {
@@ -1024,6 +1119,7 @@ function createWindow(cfg: WidgetConfig): void {
   win.on('closed', () => {
     clearTimeout(fallback)
     windows.delete(cfg.id)
+    unregisterDesktopWindow(widgetHwnd)
   })
 
   // 失焦：恢复不抢焦点特性 + 压回桌面层（备忘录打字结束后自动回落）
@@ -1107,15 +1203,15 @@ export async function initWidgets(): Promise<void> {
       try {
         const hwnd = hwndOf(bwin)
         const st = hwndState(hwnd)
-        // 「窗口可见但整层看不到」= 掉到桌面图标层后面了（Win+D / Explorer 重排 z 序）。
-        // 这种状态 visible/cloaked 都是正常的，只能按 z 序相对位置判断，否则就必须重启才恢复。
-        const sunk = st.iconic || !st.visible || st.cloaked > 0 ? false : isBehindDesktopIcons(hwnd)
-        const abnormal = st.iconic || !st.visible || st.cloaked > 0 || sunk
+        const abnormal = st.iconic || !st.visible || st.cloaked > 0
         if (abnormal || shellChanged) {
           clearCache()
           if (st.iconic) bwin.restore()
           if (!st.visible || st.cloaked > 0) bwin.showInactive()
           ensureMounted(hwnd)
+          bwin.webContents.invalidate()
+        } else if (placeAboveDesktopLayer(hwnd)) {
+          // 显示桌面会把桌面层整体提到前面：压回「桌面层之上、普通窗口之下」
           bwin.webContents.invalidate()
         }
       } catch (err) {
@@ -1147,6 +1243,8 @@ export async function initWidgets(): Promise<void> {
         if (abnormal || shellChanged) {
           clearCache()
           ensureMounted(hwnd)
+        } else if (placeAboveDesktopLayer(hwnd)) {
+          win.webContents.invalidate()
         }
       } catch (err) {
         console.error('[widgets] watchdog error:', id, err)
@@ -1353,11 +1451,26 @@ export async function setWidgetLayout(
   if (!c || !isWidgetLayout(layout)) return undefined
   const dims = layoutDims(layout)
   if (c.layout === layout && c.width === dims.width && c.height === dims.height) return { ...c }
+  const from = { x: c.x ?? 0, y: c.y ?? 0, width: dims.width, height: dims.height }
+  const board = isBoardWidget(id)
+  const siblings = board
+    ? boardSiblingRectsOn(
+        boardKeyForPoint(from.x + from.width / 2, from.y + from.height / 2),
+        id
+      )
+    : siblingRects(id)
+  const clamp = board
+    ? (x: number, y: number): { x: number; y: number } =>
+        clampToDisplayAtPoint(x, y, dims.width, dims.height)
+    : (x: number, y: number): { x: number; y: number } =>
+        clampPosition(x, y, dims.width, dims.height)
+  // 变大后压到分区/邻居就按拖动松手规则移开，别沿着原左上角直接长过去
+  const { x, y } = overlapsAny(from.x, from.y, from.width, from.height, siblings)
+    ? resolveDropPosition(from, siblings, clamp)
+    : clamp(from.x, from.y)
   c.layout = layout
   c.width = dims.width
   c.height = dims.height
-  const place = isBoardWidget(id) ? clampToDisplayAtPoint : clampPosition
-  const { x, y } = place(c.x ?? 0, c.y ?? 0, dims.width, dims.height)
   c.x = x
   c.y = y
   await save()
@@ -1614,13 +1727,53 @@ export function resizeWidget(id: string, width: number, height: number): void {
   })
 }
 
+/**
+ * 缩放结束：放大后的卡片可能压到分区/邻居，按拖动松手同一套规则移出。
+ * 缩放过程中不逐帧解算（卡片会跟指针抢位置），只在松手时整理一次。
+ */
+export function settleWidget(id: string): void {
+  const c = configs.find((it) => it.id === id)
+  if (!c) return
+  if (isBoardWidget(id)) {
+    const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }
+    const key = boardKeyForPoint(from.x + from.width / 2, from.y + from.height / 2)
+    const siblings = boardSiblingRectsOn(key, id)
+    if (!overlapsAny(from.x, from.y, from.width, from.height, siblings)) return
+    const resolved = resolveDropPosition(from, siblings, (x, y) =>
+      clampToDisplayAtPoint(x, y, from.width, from.height)
+    )
+    if (resolved.x === from.x && resolved.y === from.y) return
+    c.x = resolved.x
+    c.y = resolved.y
+    sendBoardEvent(IPC.widgetBoardMove, {
+      id,
+      x: resolved.x,
+      y: resolved.y,
+      width: from.width,
+      height: from.height
+    })
+    scheduleBoardSave()
+    return
+  }
+  const win = windows.get(id)
+  if (!win || win.isDestroyed()) return
+  const from = win.getBounds()
+  const siblings = siblingRects(id)
+  if (!overlapsAny(from.x, from.y, from.width, from.height, siblings)) return
+  const resolved = resolveDropPosition(from, siblings, (x, y) =>
+    clampPosition(x, y, from.width, from.height)
+  )
+  win.setPosition(resolved.x, resolved.y)
+}
+
 // ===== 小部件数据（备忘录内容、日历提醒等，per-widget JSON 文件） =====
 
 /** 数据落盘后推给该部件的所有呈现（独立窗口 + 组件板），设置面板的修改立刻可见 */
 function broadcastWidgetData(id: string, data: WidgetData): void {
   const win = windows.get(id)
   if (win && !win.isDestroyed()) win.webContents.send(IPC.widgetSynced, id, data)
-  sendBoardEvent(IPC.widgetSynced, data)
+  // 板上的卡片按 id 认领；漏掉 id 会让每个部件都以为这条数据不是自己的
+  sendBoardEvent(IPC.widgetSynced, id, data)
 }
 
 export async function saveWidgetData(id: string, data: WidgetData): Promise<void> {

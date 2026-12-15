@@ -10,6 +10,7 @@ export const IPC = {
   ambientGet: 'ambient:get',
   // apps
   appsAddDropped: 'apps:add-dropped',
+  appsDesktop: 'apps:desktop',
   appsFocus: 'apps:focus',
   appsLaunch: 'apps:launch',
   appsPick: 'apps:pick',
@@ -67,6 +68,9 @@ export const IPC = {
   // desktop（分区 + 小部件整体开关，控制中心总览用）
   desktopGetSuppressed: 'desktop:get-suppressed',
   desktopSetSuppressed: 'desktop:set-suppressed',
+  /** Windows 桌面图标显示 / 隐藏 */
+  deskIconsGet: 'desk-icons:get',
+  deskIconsSet: 'desk-icons:set',
   // hotkey
   hotkeyGet: 'hotkey:get',
   hotkeyReset: 'hotkey:reset',
@@ -180,6 +184,10 @@ export const IPC = {
   pluginSkinDraft: 'plugin:skin-draft',
   /** 皮肤编辑器：写回 skin.json（主进程再归一化一次） */
   pluginSkinSave: 'plugin:skin-save',
+  /** 设置商店卡片封面（选图 → 复制进包 → 写回清单 preview） */
+  pluginPreviewSet: 'plugin:preview-set',
+  /** 把用户自己做的插件包导出成 zip，方便分享 */
+  pluginExport: 'plugin:export',
   /** 新建一个声明式插件包 */
   pluginCreate: 'plugin:create',
   /** 打开某个插件的界面编辑器 */
@@ -230,6 +238,7 @@ export const IPC = {
   widgetLocate: 'widget:locate',
   widgetRemove: 'widget:remove',
   widgetResize: 'widget:resize',
+  widgetResizeEnd: 'widget:resize-end',
   widgetSaveData: 'widget:save-data',
   widgetSaveRaw: 'widget:save-raw',
   widgetSynced: 'widget:synced',

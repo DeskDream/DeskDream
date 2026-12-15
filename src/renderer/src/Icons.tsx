@@ -180,6 +180,21 @@ export function IconMonitor(p: IconProps): React.JSX.Element {
   )
 }
 
+/** 桌面图标（显示器里的图标网格） */
+export function IconDesktopIcons(p: IconProps): React.JSX.Element {
+  return (
+    <Svg {...p}>
+      <rect x="2.5" y="3.5" width="19" height="13" rx="2.5" />
+      <path d="M8.5 20.5h7" />
+      <path d="M12 16.5v4" />
+      <rect x="6" y="6.5" width="4.2" height="3.6" rx="1" />
+      <rect x="13.8" y="6.5" width="4.2" height="3.6" rx="1" />
+      <rect x="6" y="11.4" width="4.2" height="3.6" rx="1" />
+      <rect x="13.8" y="11.4" width="4.2" height="3.6" rx="1" />
+    </Svg>
+  )
+}
+
 /** 猫（桌宠） */
 export function IconCat(p: IconProps): React.JSX.Element {
   return (
@@ -314,11 +329,11 @@ export function IconFolder(p: IconProps): React.JSX.Element {
   )
 }
 
-/** 导入（下载到盒子） */
+/** 导入（箭头落进盒子，杆与箭尖相连） */
 export function IconImport(p: IconProps): React.JSX.Element {
   return (
     <Svg {...p}>
-      <path d="M12 3v10" />
+      <path d="M12 3v13" />
       <path d="m8 9 4 4 4-4" />
       <path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3" />
     </Svg>
