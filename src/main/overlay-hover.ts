@@ -166,19 +166,56 @@ function applyOverlay(id: OverlayId): void {
 }
 
 function tick(): void {
+  let cursor: { x: number; y: number } | null = null
   let owner: string | null = null
   try {
-    const p = screen.getCursorScreenPoint()
-    owner = resolveHoverOwner(p.x, p.y, buildRegions())
+    cursor = screen.getCursorScreenPoint()
+    owner = resolveHoverOwner(cursor.x, cursor.y, buildRegions())
   } catch {
     owner = null
   }
   lastOwner = owner
-  for (const id of defs.keys()) applyOverlay(id)
+  for (const [id, def] of defs.entries()) {
+    if (def.passive) continue
+    // 兜底：渲染端声称可交互，但光标已不在该叠窗窗口范围内 → 必然收不到
+    // 渲染端 mousemove 来恢复穿透，透明矩形会永久挡住桌面/下层窗口的点击。
+    // 实测触发场景：桌宠自动走动（窗口移动不产生任何鼠标事件）、光标一步
+    // 跨出窗口边界（figure 紧贴窗口边缘时极易发生）。主进程按窗口 bounds
+    // 强制复位穿透，并通知渲染端复位悬停镜像（否则光标回到内容上时
+    // 渲染端以为仍可交互、不发解锁 IPC，首次点击会落空）。
+    if (ignoreState.get(id) === false && owner !== id) {
+      const win = def.getWin()
+      if (win && !win.isDestroyed() && win.isVisible()) {
+        let inWin = true
+        try {
+          const b = win.getBounds()
+          const p = cursor ?? screen.getCursorScreenPoint()
+          inWin = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height
+        } catch {
+          inWin = true // 读取异常时保守维持现状
+        }
+        if (!inWin) {
+          ignoreState.set(id, true)
+          if (def.onForwardOff) def.onForwardOff()
+          try {
+            win.webContents.send(IPC.overlayForwardReset, id)
+          } catch {
+            /* 渲染进程重启中，忽略 */
+          }
+        }
+      }
+    }
+    applyOverlay(id)
+  }
 }
 
 export function startOverlayHover(): void {
   if (timer) return
   tick()
   timer = setInterval(tick, 45)
+}
+
+/** 测试钩子：手动驱动一次仲裁轮（真实路径由 setInterval 驱动） */
+export function hoverTickForTest(): void {
+  tick()
 }
