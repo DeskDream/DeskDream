@@ -105,7 +105,14 @@ interface Props {
 export default function PluginFrame({ pluginId, entry, permissions, dragId, layout }: Props): React.JSX.Element {
   const t = useT()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
-  const chanRef = useRef<{ el: HTMLIFrameElement; port: MessagePort } | null>(null)
+  const chanRef = useRef<{
+    el: HTMLIFrameElement
+    port: MessagePort
+    /** 首次创建时的 MessageChannel；port2 随 init transfer 出去后置 null */
+    ch: MessageChannel | null
+    /** init 是否已发出（防重复 transfer 已被 neuter 的 port2） */
+    inited: boolean
+  } | null>(null)
   /** 权威状态放在 ref：心跳每秒都要读它，不该为了这个触发重渲染 */
   const health = useRef<FrameHealth>(frameHealthNew())
   /** 挂载时刻：所有超时都相对它算，避免系统时间跳变带来的误判 */
@@ -259,22 +266,25 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
   useEffect(() => {
     const el = iframeRef.current
     if (!el) return
-    // 同一个 iframe 只建一条通道（StrictMode 双跑 effect 时不能把插件手里的端口换掉）
-    if (chanRef.current && chanRef.current.el === el) return
-
-    chanRef.current?.port.close()
-    const ch = new MessageChannel()
-    chanRef.current = { el, port: ch.port1 }
+    // 同一个 iframe 只建一条通道（StrictMode 双跑 effect 时不能把插件手里的端口换掉）。
+    // 但监听**每次**都要重新挂：上一轮 cleanup 把 onHello / port.onmessage 摘掉了，
+    // 这里若早退，插件的 hello 就永远没人应答 → init 不发 → ready() 挂死 → 空白卡。
+    if (!chanRef.current || chanRef.current.el !== el) {
+      chanRef.current?.port.close()
+      const ch = new MessageChannel()
+      chanRef.current = { el, port: ch.port1, ch, inited: false }
+    }
+    const cur = chanRef.current
 
     const send = (reply: BridgeReply): void => {
       try {
-        ch.port1.postMessage(reply)
+        cur.port.postMessage(reply)
       } catch {
         /* 端口已关：插件卸载了，回包没人收 */
       }
     }
 
-    ch.port1.onmessage = (ev: MessageEvent) => {
+    cur.port.onmessage = (ev: MessageEvent) => {
       const req = ev.data
       // 心跳回包：说明这个进程还在转
       if (isBridgePong(req)) {
@@ -313,32 +323,36 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
         .then((r) => (r.ok ? send({ id: req.id, ok: true, result: r.result }) : send({ id: req.id, ok: false, error: r.error })))
         .catch((e: unknown) => send({ id: req.id, ok: false, error: String(e).slice(0, 120) }))
     }
-    ch.port1.start()
+    cur.port.start()
 
     const onHello = (ev: MessageEvent): void => {
       if (ev.source !== el.contentWindow) return
       const d = ev.data as { tag?: unknown; type?: unknown }
       if (!d || d.tag !== BRIDGE_TAG || d.type !== 'hello') return
       markAlive()
+      if (cur.inited || !cur.ch) return
+      cur.inited = true
+      const port2 = cur.ch.port2
+      cur.ch = null
       el.contentWindow?.postMessage(
         { tag: BRIDGE_TAG, type: 'init', version: BRIDGE_VERSION, methods: allowedRef.current, layout: layout ?? null },
         '*',
-        [ch.port2]
+        [port2]
       )
     }
     window.addEventListener('message', onHello)
 
     return () => {
       window.removeEventListener('message', onHello)
-      ch.port1.onmessage = null
+      cur.port.onmessage = null
       // iframe 还在就留着通道：清理后往往紧跟着一次重挂（同一个 iframe 继续用）
       if (!el.isConnected) {
         try {
-          ch.port1.close()
+          cur.port.close()
         } catch {
           /* 已关 */
         }
-        if (chanRef.current?.port === ch.port1) chanRef.current = null
+        if (chanRef.current?.el === el) chanRef.current = null
       }
     }
   }, [pluginId, attempt, markAlive, layout])
@@ -433,7 +447,7 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
   return (
     <div className="plugin-frame-wrap">
       <iframe
-        key={`${pluginId}:${attempt}`}
+        key={`${pluginId}:${attempt}:${layout ?? ''}`}
         ref={iframeRef}
         className="plugin-frame"
         title={pluginId}
