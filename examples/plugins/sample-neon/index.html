@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>霓虹时钟</title>
+  <!--
+    开放性示范：这份样式刻意与宿主官方部件完全不同 ——
+    · 不调用 dd.theme.get()，配色完全自己定（霓虹暗色，宿主切浅色主题它也不变）
+    · 排版自定：大字霓虹发光 + SVG 进度环
+    · 右键菜单自建：dd.ui.capture('contextmenu') 接管，宿主默认布局菜单不再弹
+    · 网络图片：CSP img-src 已放开 https:，CDN 图标可以直接引用
+  -->
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: transparent; overflow: hidden; }
+    body {
+      /* 自己的霓虹暗底，与宿主主题无关 */
+      background: radial-gradient(120% 120% at 30% 20%, #17103a 0%, #0a081d 55%, #05040f 100%);
+      color: #e8f6ff;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      user-select: none;
+      display: grid;
+      place-items: center;
+    }
+
+    /* ===== 卡面（1x1）：进度环 + 极简时分 ===== */
+    .ring-wrap { position: relative; width: 82%; aspect-ratio: 1; }
+    svg.ring { width: 100%; height: 100%; transform: rotate(-90deg); }
+    .ring circle.track { fill: none; stroke: rgba(120, 90, 255, .18); stroke-width: 5; }
+    .ring circle.bar {
+      fill: none; stroke: url(#neonGrad); stroke-width: 5; stroke-linecap: round;
+      filter: drop-shadow(0 0 4px rgba(0, 229, 255, .8));
+      transition: stroke-dashoffset .5s cubic-bezier(.4, 0, .2, 1);
+    }
+    .ring-center {
+      position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+    }
+    .t-hm {
+      font-size: clamp(15px, 26cqw, 30px);
+      font-weight: 700; letter-spacing: 1px; line-height: 1.05;
+      color: #d7fbff;
+      text-shadow: 0 0 6px rgba(0, 229, 255, .9), 0 0 18px rgba(0, 229, 255, .35);
+      font-variant-numeric: tabular-nums;
+    }
+    .t-sec { font-size: clamp(9px, 12cqw, 13px); color: #9d8cff; letter-spacing: 3px; margin-top: 3px; }
+    .ring-wrap, .panel { container-type: inline-size; }
+
+    /* ===== 详情/大卡（2x2）：自排版 ===== */
+    .panel { width: 100%; height: 100%; padding: 12cqw 5cqw; display: flex; flex-direction: column; }
+    .p-head { display: flex; align-items: center; gap: 8px; }
+    .p-head img.net-icon { width: 22px; height: 22px; }  /* 网络图片：CDN 直引 */
+    .p-head .fallback { width: 22px; height: 22px; display: none; place-items: center; background: rgba(120,90,255,.2); border-radius: 6px; font-size: 12px; }
+    .p-title {
+      font-size: 11px; letter-spacing: 5px; color: #9d8cff; text-transform: uppercase;
+    }
+    .p-time {
+      margin: auto 0;
+      font-size: clamp(34px, 22cqw, 72px); font-weight: 800; line-height: 1;
+      color: #d7fbff; font-variant-numeric: tabular-nums;
+      text-shadow: 0 0 8px rgba(0, 229, 255, .9), 0 0 30px rgba(255, 79, 216, .35);
+    }
+    .p-time .ampm { font-size: .28em; color: #ff4fd8; vertical-align: super; letter-spacing: 2px; margin-left: 6px; }
+    .p-foot { display: flex; justify-content: space-between; font-size: 10px; color: #6f6aa8; letter-spacing: 1px; }
+    .p-date { color: #b9a8ff; }
+
+    /* ===== 自建右键菜单（完全插件自己的交互） ===== */
+    #ownMenu {
+      position: fixed; display: none; z-index: 9;
+      background: rgba(20, 14, 48, .96); border: 1px solid rgba(157, 140, 255, .5);
+      border-radius: 8px; padding: 4px; min-width: 120px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, .55), 0 0 10px rgba(157, 140, 255, .25);
+      backdrop-filter: blur(6px);
+    }
+    #ownMenu button {
+      display: block; width: 100%; border: 0; background: none; cursor: pointer;
+      color: #d7e4ff; font-size: 12px; text-align: left;
+      padding: 6px 10px; border-radius: 5px; font-family: inherit;
+    }
+    #ownMenu button:hover { background: rgba(157, 140, 255, .22); color: #fff; }
+    #ownMenu .sep { height: 1px; margin: 4px 6px; background: rgba(157, 140, 255, .3); }
+    #ownMenu .on::after { content: ' ✓'; color: #00e5ff; }
+    #toast {
+      position: fixed; left: 50%; bottom: 10%; transform: translateX(-50%);
+      background: rgba(0, 229, 255, .16); color: #aef4ff; border: 1px solid rgba(0, 229, 255, .5);
+      padding: 4px 12px; border-radius: 999px; font-size: 11px;
+      opacity: 0; transition: opacity .25s; pointer-events: none;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <!-- 1x1 卡面 -->
+  <div class="ring-wrap" id="v11">
+    <svg class="ring" viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="neonGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#00e5ff" /><stop offset="1" stop-color="#ff4fd8" />
+        </linearGradient>
+      </defs>
+      <circle class="track" cx="50" cy="50" r="45" />
+      <circle class="bar" id="bar" cx="50" cy="50" r="45" stroke-dasharray="282.7" stroke-dashoffset="282.7" />
+    </svg>
+    <div class="ring-center">
+      <div>
+        <div class="t-hm" id="hm11">--:--</div>
+        <div class="t-sec" id="sec11">--</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2x2 大卡 -->
+  <div class="panel" id="v22" hidden>
+    <div class="p-head">
+      <!-- 网络图片：CSP img-src https: 放开后 CDN 图标可以直接用；加载失败自动换占位 -->
+      <img class="net-icon" alt="" src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f31f.svg"
+           onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />
+      <span class="fallback">★</span>
+      <span class="p-title">Neon Clock</span>
+    </div>
+    <div class="p-time"><span id="hm22">--:--</span><span class="ampm" id="ampm22"></span></div>
+    <div class="p-foot">
+      <span class="p-date" id="date22">—</span>
+      <span id="wk22">—</span>
+    </div>
+  </div>
+
+  <!-- 自建右键菜单 -->
+  <div id="ownMenu"></div>
+  <div id="toast">已复制</div>
+
+  <script src="/@sdk.js"></script>
+  <script>
+    const THEME_KEY = 'neon-accent'
+    const THEMES = {
+      cyan: ['#00e5ff', '#ff4fd8'],
+      gold: ['#ffd166', '#ff8f3f'],
+      lime: ['#a8ff60', '#00e5ff']
+    }
+    let theme = 'cyan'
+
+    async function main() {
+      await dd.ready()
+      // 布局由宿主下发：1x1 走卡面，2x2 走大字排版——插件自己决定每种布局画什么
+      const layout = dd.env.layout
+      if (layout === '2x2') document.getElementById('v22').hidden = false
+      else document.getElementById('v11').hidden = false
+
+      // 记住用户在自建菜单里挑的配色
+      try { theme = (await dd.storage.get(THEME_KEY)) || 'cyan' } catch {}
+      applyTheme()
+
+      tick()
+      setInterval(tick, 1000)
+
+      setupOwnMenu()
+    }
+
+    function applyTheme() {
+      const [a, b] = THEMES[theme] || THEMES.cyan
+      const grad = document.querySelectorAll('#neonGrad stop')
+      if (grad[0]) grad[0].setAttribute('stop-color', a)
+      if (grad[1]) grad[1].setAttribute('stop-color', b)
+      const style = document.createElement('style')
+      style.textContent =
+        `.t-hm,.p-time{color:#fff;text-shadow:0 0 6px ${a}e6,0 0 18px ${b}59}` +
+        `.t-sec,.p-title{color:${b}}`
+      document.head.appendChild(style)
+    }
+
+    const WK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+    function tick() {
+      const d = new Date()
+      const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+      const s = d.getSeconds()
+      document.getElementById('hm11').textContent = hm
+      document.getElementById('sec11').textContent = String(s).padStart(2, '0')
+      document.getElementById('bar').style.strokeDashoffset = String(282.7 * (1 - s / 60))
+      if (!document.getElementById('v22').hidden) {
+        document.getElementById('hm22').textContent = hm
+        document.getElementById('ampm22').textContent = d.getHours() < 12 ? 'AM' : 'PM'
+        document.getElementById('date22').textContent =
+          `${d.getMonth() + 1} 月 ${d.getDate()} 日`
+        document.getElementById('wk22').textContent = WK[d.getDay()]
+      }
+    }
+
+    // ===== 自建右键菜单：接管宿主默认行为 =====
+    // dd.ui.capture('contextmenu') 之后，宿主布局菜单不再弹，右键完全归本插件
+    function setupOwnMenu() {
+      dd.ui.capture('contextmenu')
+      const menu = document.getElementById('ownMenu')
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault()
+        menu.innerHTML = ''
+        for (const item of [
+          ['复制时间', copyTime],
+          ...Object.keys(THEMES).map((k) => [`配色 · ${k}`, () => pickTheme(k), k === theme]),
+          null,
+          ['还原宿主右键菜单', () => { dd.ui.release('contextmenu'); menu.style.display = 'none' }]
+        ]) {
+          // null = 分隔线；先判空再解构（null 解构会 TypeError）
+          if (!item) { const sep = document.createElement('div'); sep.className = 'sep'; menu.appendChild(sep); continue }
+          const [label, fn, on] = item
+          const b = document.createElement('button')
+          b.textContent = label
+          if (on) b.classList.add('on')
+          b.onclick = () => { menu.style.display = 'none'; fn() }
+          menu.appendChild(b)
+        }
+        menu.style.display = 'block'
+        // 贴着光标，别超出卡面
+        const pad = 4
+        menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - pad) + 'px'
+        menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - pad) + 'px'
+      })
+      document.addEventListener('click', () => { menu.style.display = 'none' })
+    }
+
+    async function copyTime() {
+      const t = document.getElementById('hm11').textContent || document.getElementById('hm22').textContent
+      try { await navigator.clipboard.writeText(t) } catch { await dd.clipboard.write(t) }
+      const toast = document.getElementById('toast')
+      toast.classList.add('show')
+      setTimeout(() => toast.classList.remove('show'), 900)
+    }
+
+    async function pickTheme(k) {
+      theme = k
+      applyTheme()
+      try { await dd.storage.set(THEME_KEY, k) } catch {}
+    }
+
+    main().catch((e) => { try { dd.log('boot failed', e && e.message) } catch {} })
+  </script>
+</body>
+</html>

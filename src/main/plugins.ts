@@ -531,9 +531,11 @@ const PLUGIN_HTML_CSP = [
   "default-src 'none'",
   "script-src dd-plugin: 'unsafe-inline'",
   "style-src dd-plugin: 'unsafe-inline'",
-  "img-src dd-plugin: data: blob:",
-  "media-src dd-plugin: data: blob:",
-  "font-src dd-plugin: data:",
+  // img/font/media 放开 https:：这些是被动资源（不执行脚本），开发者可以自由使用
+  // CDN 图标、网络头像、远程字体——开放性优先，安全边界仍在 script/connect 上
+  "img-src dd-plugin: data: blob: https:",
+  "media-src dd-plugin: data: blob: https:",
+  "font-src dd-plugin: data: https:",
   "connect-src 'none'",
   "worker-src 'none'",
   "frame-src 'none'",

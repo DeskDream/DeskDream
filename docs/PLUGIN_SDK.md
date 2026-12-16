@@ -97,6 +97,8 @@ SDK 由宿主按 `/@sdk.js` 动态下发（不要自己带同名脚本，也不�
 | `dd.fetchText(url)` | GET https，返回 `{ status, ok, body }`（`body` 是文本；8s 超时、512KB 上限、只读文本） |
 | `dd.exec.open(url)` | 只收 `http/https/mailto` |
 | `dd.detailOpen()` | 卡面里调用 = 让宿主打开这张卡的详情窗口（等同双击）；详情面板内是 no-op |
+| `dd.ui.capture(kinds)` | 接管宿主默认处理的界面事件，`kinds` 可传 `'contextmenu'` / `'dblclick'` 或数组。接管后右键不再弹宿主布局菜单、双击不再开详情面板，事件完全归插件自己处理（自建菜单/自定义行为）。浏览器默认右键菜单仍然不弹 |
+| `dd.ui.release(kinds)` | 交还宿主默认行为（参数同上） |
 | `dd.log(...args)` | 打到宿主控制台，前缀 `[plugin:<id>]` |
 
 错误语义：权限不足 / 限流 / 配额超限时 Promise **reject**（`Error.message` 是原因），务必 try/catch，
@@ -121,14 +123,42 @@ SDK 由宿主按 `/@sdk.js` 动态下发（不要自己带同名脚本，也不�
 
 ## 5. 样式与主题约定
 
+**样式、排版、布局 100% 归开发者**——iframe 里就是普通网页：任意配色、字体、间距、动效、
+自绘控件都随你。`dd.theme.get()` 是**可选**的便利接口，不是必须跟随的规范：你可以完全无视宿主
+主题，做自己的深浅配色（参考 `examples/plugins/sample-neon/`——霓虹暗色风格，宿主切任何主题它都不变）。
+
+唯一要遵守的是几个技术边界（都是安全相关，不是风格约束）：
+
 1. `body { background: transparent }`——卡片底色由宿主/皮肤给，插件透明叠加。
+   想完全不透明也行：给 body 自己上底色即可。
 2. **不要写 `color-scheme: dark/light`**：Chromium 会给帧铺一层不透明底色，透明背景直接失效
    （卡片变白板/黑板）。
-3. 深浅主题：`dd.theme.get()` 拿当前配色自己上色；宿主主题切换时会重载帧，不用监听。
-4. CSP：宿主下发 `script-src dd-plugin: 'unsafe-inline'`，`connect-src 'none'`——
+3. CSP：宿主下发 `script-src dd-plugin: 'unsafe-inline'`，`connect-src 'none'`——
    **不能 fetch/XHR/WebSocket**，联网一律走 `dd.fetchText`；
    **没有 `unsafe-eval`**，`eval` / `new Function('…')` 会被拦成 EvalError（表达式计算请手写函数表，
    见 unit-converter 的温度换算）。
+   **img / font / media 放开了 `https:`**：CDN 图标、网络头像、远程字体（含 Google Fonts 的
+   css2 字体文件）、在线音频都可以直接引用。
+4. 卡面尺寸由宿主的五档布局决定（`1x1…4x2`），iframe 撑满给定框；框**内**怎么排是你的自由。
+   布局切换 = 一次全新加载（见 §4），用 `dd.env.layout` 分支渲染。
+
+## 5.5 交互接管：自建右键菜单 / 自定义双击
+
+宿主默认替插件处理两个「被 iframe 吃掉」的事件：右键 → 宿主布局菜单；双击 → 打开详情面板。
+大多数插件白拿这层不用写代码。想自己定义时：
+
+```js
+await dd.ready()
+dd.ui.capture('contextmenu')            // 也可以 ['contextmenu', 'dblclick'] 一起接管
+
+document.addEventListener('contextmenu', (e) => {
+  e.preventDefault()
+  // 在 e.clientX/e.clientY 处渲染你自己的菜单……
+})
+```
+
+接管后宿主不再收到转发；`dd.ui.release('contextmenu')` 可随时交还。
+完整示范见 `examples/plugins/sample-neon/index.html`（自建菜单：复制时间 / 换配色 / 交还宿主）。
 
 ## 6. 调试
 

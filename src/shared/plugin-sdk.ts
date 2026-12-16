@@ -84,6 +84,9 @@ export const PLUGIN_SDK_SOURCE = `(function () {
     })
   }
 
+  /** 插件接管的界面事件（dd.ui.capture 设置，见下方转发监听） */
+  var uiOverride = { dbl: false, ctx: false }
+
   var api = {
     version: VERSION,
     /** 等握手完成：早于宿主 listener 就绪的脚本用得上 */
@@ -117,6 +120,29 @@ export const PLUGIN_SDK_SOURCE = `(function () {
     },
     /** 打开本卡片的「放大详情」面板（等同用户双击卡片） */
     detailOpen: function () { return call('detail.open').catch(function () {}) },
+    ui: {
+      /**
+       * 接管宿主默认处理的界面事件：'contextmenu'（右键 → 宿主布局菜单）、
+       * 'dblclick'（双击 → 宿主打开详情面板）。接管后这些事件不再转发宿主，
+       * 插件自己 addEventListener 处理即可——比如自建右键菜单、双击播放动画。
+       * 可传数组一次接管多个；浏览器默认右键菜单仍然不弹，无需自己 preventDefault。
+       */
+      capture: function (kinds) {
+        if (!Array.isArray(kinds)) kinds = [kinds]
+        for (var i = 0; i < kinds.length; i++) {
+          if (kinds[i] === 'contextmenu') uiOverride.ctx = true
+          else if (kinds[i] === 'dblclick') uiOverride.dbl = true
+        }
+      },
+      /** 交还宿主默认行为（参数同 capture） */
+      release: function (kinds) {
+        if (!Array.isArray(kinds)) kinds = [kinds]
+        for (var i = 0; i < kinds.length; i++) {
+          if (kinds[i] === 'contextmenu') uiOverride.ctx = false
+          else if (kinds[i] === 'dblclick') uiOverride.dbl = false
+        }
+      }
+    },
     log: function () {
       return call('log', { args: Array.prototype.slice.call(arguments) }).catch(function () {})
     }
@@ -167,13 +193,18 @@ export const PLUGIN_SDK_SOURCE = `(function () {
   // ===== 双击 / 右键转发 =====
   // 这两个事件同样被 iframe 吃掉，宿主壳的 onDoubleClick / onContextMenu 看不见。
   // 递给宿主后由宿主在自己的 DOM 上合成原生事件，让既有菜单/详情逻辑照常走。
+  // 插件可以用 dd.ui.capture() 接管：接管后宿主不再收到转发，
+  // 事件完全归插件自己（自建右键菜单 / 自定义双击行为）。uiOverride 声明在 api 之前。
   document.addEventListener('dblclick', function (e) {
+    if (uiOverride.dbl) return
     try {
       window.parent.postMessage({ __ddUi: 1, kind: 'dbl', x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY }, '*')
     } catch (err) {}
   }, true)
   document.addEventListener('contextmenu', function (e) {
+    // 浏览器默认菜单永远不弹：无论转发宿主还是插件自建，都由前者处理
     e.preventDefault()
+    if (uiOverride.ctx) return
     try {
       window.parent.postMessage({ __ddUi: 1, kind: 'ctx', x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY }, '*')
     } catch (err) {}
