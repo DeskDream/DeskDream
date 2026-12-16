@@ -628,6 +628,7 @@ export default function Island(): React.JSX.Element {
   // 离开 400ms → 收起；固定显示/未读推送/倒计时则保留胶囊或微标
   useEffect(() => {
     let outSince = 0
+    let expandedOutSince = 0
     const onCursor = (pos: { x: number; y: number }): void => {
       // 触发带：顶部中央 280×20（窗口内坐标，居中）
       const zoneHit = pos.y < 20 && Math.abs(pos.x - 210) < 140
@@ -651,9 +652,21 @@ export default function Island(): React.JSX.Element {
         window.api.setIslandIgnoreMouse(!wantInteractive)
       }
       if (hoverZone) {
+        expandedOutSince = 0
         setExpandedSafe(true)
       } else {
-        setExpandedSafe(false)
+        // 展开卡收起防抖：光标在按钮/列表间移动或判定抖动时，单帧未命中就立即
+        // 塌缩的话，max-height 收起动画的裁剪线会扫过按钮——元素瞬间不可命中
+        // （elementFromPoint 落到根元素、React onClick 不触发），表现为
+        // 「清除/通知按钮看着在、点了没反应」。与 shown 的收起共用 400ms 宽限：
+        // 宽限期内回来不收，真离开才塌。
+        if (expandedRef.current && !expandedOutSince) {
+          expandedOutSince = Date.now()
+        }
+        if (expandedOutSince && Date.now() - expandedOutSince > 400) {
+          setExpandedSafe(false)
+          expandedOutSince = 0
+        }
         if ((zoneHit || shownRef.current) && !outSince) {
           outSince = Date.now()
         }
