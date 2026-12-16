@@ -427,7 +427,13 @@ export default function PluginCard(): React.JSX.Element {
   if (meta?.code && meta.entry) {
     return (
       <Chrome id={env.id} name={meta.name}>
-        <PluginFrame pluginId={pluginId} entry={meta.entry} permissions={meta.permissions} dragId={env.id} />
+        <PluginFrame
+          pluginId={pluginId}
+          entry={meta.entry}
+          permissions={meta.permissions}
+          dragId={env.id}
+          layout={env.layout}
+        />
       </Chrome>
     )
   }

@@ -253,6 +253,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'widget.remove.confirm': 'Remove the widget “{name}”?',
   'widget.empty': 'No widgets yet',
   'widget.add': 'Add widget',
+  'widget.plugin': 'Plugin',
   'widget.locate': 'Locate',
   'widget.width.narrow': 'Narrow',
   'widget.width.standard': 'Standard',

@@ -253,6 +253,7 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   'widget.remove.confirm': 'ウィジェット「{name}」を削除しますか？',
   'widget.empty': 'ウィジェットはまだありません',
   'widget.add': 'ウィジェットを追加',
+  'widget.plugin': 'プラグイン',
   'widget.locate': '位置を表示',
   'widget.width.narrow': '狭い',
   'widget.width.standard': '標準',

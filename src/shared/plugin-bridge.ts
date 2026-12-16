@@ -29,6 +29,7 @@ export type BridgeMethod =
   | 'net.fetch'
   | 'exec.open'
   | 'log'
+  | 'detail.open'
 
 export const BRIDGE_METHODS: BridgeMethod[] = [
   'storage.get',
@@ -40,7 +41,8 @@ export const BRIDGE_METHODS: BridgeMethod[] = [
   'clipboard.write',
   'net.fetch',
   'exec.open',
-  'log'
+  'log',
+  'detail.open'
 ]
 
 /**
@@ -57,7 +59,9 @@ export const BRIDGE_PERMISSION: Record<BridgeMethod, PluginPermission | null> = 
   'clipboard.write': 'clipboard',
   'net.fetch': 'net',
   'exec.open': 'exec',
-  log: null
+  log: null,
+  // 打开自己这张卡的「放大详情」：无副作用（打不开就是 no-op），不设权限门槛
+  'detail.open': null
 }
 
 export function isBridgeMethod(v: unknown): v is BridgeMethod {

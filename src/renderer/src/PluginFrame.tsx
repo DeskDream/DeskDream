@@ -98,9 +98,11 @@ interface Props {
   /** 部件实例 id（widget-xxx）：卡面拖拽要拖的是板上的这个实例；
    *  岛面板没有实例 id，拖拽转发自然不生效 */
   dragId?: string
+  /** 当前布局（1x1/2x1/1x2/2x2/4x2）：握手时下发给插件，详情面板等无布局场景不传 */
+  layout?: string
 }
 
-export default function PluginFrame({ pluginId, entry, permissions, dragId }: Props): React.JSX.Element {
+export default function PluginFrame({ pluginId, entry, permissions, dragId, layout }: Props): React.JSX.Element {
   const t = useT()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const chanRef = useRef<{ el: HTMLIFrameElement; port: MessagePort } | null>(null)
@@ -294,6 +296,12 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId }: Pr
         send({ id: req.id, ok: true, result: readTheme() })
         return
       }
+      // 插件卡里的「展开看大」：等价于用户双击这张卡（没有实例 id 就视为 no-op）
+      if (method === 'detail.open') {
+        if (dragId) window.api.widgetDetailOpen(dragId)
+        send({ id: req.id, ok: true })
+        return
+      }
       if (method === 'log') {
         const args = (req.params as { args?: unknown } | undefined)?.args
         console.info(`[plugin:${pluginId}]`, ...(Array.isArray(args) ? args : []))
@@ -313,7 +321,7 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId }: Pr
       if (!d || d.tag !== BRIDGE_TAG || d.type !== 'hello') return
       markAlive()
       el.contentWindow?.postMessage(
-        { tag: BRIDGE_TAG, type: 'init', version: BRIDGE_VERSION, methods: allowedRef.current },
+        { tag: BRIDGE_TAG, type: 'init', version: BRIDGE_VERSION, methods: allowedRef.current, layout: layout ?? null },
         '*',
         [ch.port2]
       )
@@ -333,7 +341,7 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId }: Pr
         if (chanRef.current?.port === ch.port1) chanRef.current = null
       }
     }
-  }, [pluginId, attempt, markAlive])
+  }, [pluginId, attempt, markAlive, layout])
 
   /**
    * 看门狗：每秒结算一次。

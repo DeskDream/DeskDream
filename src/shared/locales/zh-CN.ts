@@ -270,6 +270,7 @@ export const zhCN = {
   'widget.remove.confirm': '移除小部件「{name}」？',
   'widget.empty': '还没有小部件',
   'widget.add': '添加小部件',
+  'widget.plugin': '插件',
   'widget.locate': '定位',
   'widget.width.narrow': '窄',
   'widget.width.standard': '标准',

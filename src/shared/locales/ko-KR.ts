@@ -253,6 +253,7 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'widget.remove.confirm': '위젯 “{name}”을(를) 제거할까요?',
   'widget.empty': '위젯이 없습니다',
   'widget.add': '위젯 추가',
+  'widget.plugin': '플러그인',
   'widget.locate': '위치 보기',
   'widget.width.narrow': '좁게',
   'widget.width.standard': '표준',

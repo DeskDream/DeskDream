@@ -24,6 +24,7 @@ export const PLUGIN_SDK_SOURCE = `(function () {
   var pending = {}
   var methods = []
   var waiters = []
+  var env = { layout: null }
 
   function hello() {
     try { window.parent.postMessage({ tag: TAG, type: 'hello' }, '*') } catch (e) {}
@@ -43,6 +44,8 @@ export const PLUGIN_SDK_SOURCE = `(function () {
     if (port) { try { port.close() } catch (e) {} }
     port = p
     methods = Array.isArray(d.methods) ? d.methods : []
+    // 布局信息（1x1/2x1/1x2/2x2/4x2）：详情面板等场景宿主不带，保持 null
+    env = { layout: d.layout || null }
     p.onmessage = onReply
     if (p.start) p.start()
     while (waiters.length) waiters.shift()()
@@ -90,6 +93,8 @@ export const PLUGIN_SDK_SOURCE = `(function () {
         else waiters.push(resolve)
       })
     },
+    /** 宿主环境：布局（1x1/2x1/1x2/2x2/4x2），详情面板里为 null */
+    get env() { return env },
     /** 宿主放行了哪些方法（没声明的权限不算） */
     can: function (method) { return methods.indexOf(method) >= 0 },
     storage: {
@@ -110,6 +115,8 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       /** 交给系统默认程序打开（只接受 http/https/mailto），不是执行任意命令 */
       open: function (url) { return call('exec.open', { target: url }) }
     },
+    /** 打开本卡片的「放大详情」面板（等同用户双击卡片） */
+    detailOpen: function () { return call('detail.open').catch(function () {}) },
     log: function () {
       return call('log', { args: Array.prototype.slice.call(arguments) }).catch(function () {})
     }

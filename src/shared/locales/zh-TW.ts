@@ -271,6 +271,7 @@ export const zhTW = {
   'widget.remove.confirm': '移除小工具「{name}」？',
   'widget.empty': '還沒有小工具',
   'widget.add': '新增小工具',
+  'widget.plugin': '外掛',
   'widget.locate': '定位',
   'widget.width.narrow': '窄',
   'widget.width.standard': '標準',

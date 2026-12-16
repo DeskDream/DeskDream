@@ -20,6 +20,8 @@ import {
 } from './Icons'
 import { useT } from './i18n'
 import { WIDGET_LABEL } from './widgetLabels'
+import { pluginIdOfType } from '../../shared/plugin-id'
+import PluginFrame from './PluginFrame'
 import type { WidgetConfig } from '../../shared/types'
 import './assets/widget-detail.css'
 import { CalendarDetail } from './widgets/detail/CalendarDetail'
@@ -63,8 +65,58 @@ function Body({ cfg }: { cfg: WidgetConfig }): React.JSX.Element {
     case 'notifications':
       return <NotificationsDetail />
     default:
-      return <div className="wdt-hint" />
+      // 插件部件：详情面板里直接放大渲染插件入口（对标 itab 点开组件看全貌）
+      return <PluginDetailBody pluginType={cfg.type} />
   }
+}
+
+/** 插件部件的详情正文：查到插件 meta 后用同一套 PluginFrame 装载（无拖拽、无布局） */
+function PluginDetailBody({ pluginType }: { pluginType: string }): React.JSX.Element {
+  const pluginId = pluginIdOfType(pluginType) ?? ''
+  const [meta, setMeta] = useState<{ name: string; entry?: string; permissions?: string[] } | null>(
+    null
+  )
+
+  useEffect(() => {
+    if (!pluginId) return
+    let alive = true
+    void window.api
+      .plugins()
+      .then((list) => {
+        const hit = list.find((p) => p.id === pluginId)
+        if (!alive) return
+        setMeta(
+          hit
+            ? {
+                name: hit.name,
+                ...(hit.entry ? { entry: hit.entry } : {}),
+                ...(hit.permissions ? { permissions: hit.permissions } : {})
+              }
+            : null
+        )
+      })
+      .catch(() => {})
+    const off = window.api.onPluginsChanged(() => {
+      void window.api
+        .plugins()
+        .then((list) => {
+          const hit = list.find((p) => p.id === pluginId)
+          if (alive) setMeta(hit ? { name: hit.name, ...(hit.entry ? { entry: hit.entry } : {}), ...(hit.permissions ? { permissions: hit.permissions } : {}) } : null)
+        })
+        .catch(() => {})
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [pluginId])
+
+  if (!pluginId || !meta?.entry) return <div className="wdt-hint" />
+  return (
+    <div className="wdt-plugin-detail">
+      <PluginFrame pluginId={pluginId} entry={meta.entry} permissions={meta.permissions} />
+    </div>
+  )
 }
 
 export default function WidgetDetail(): React.JSX.Element {
@@ -115,7 +167,12 @@ export default function WidgetDetail(): React.JSX.Element {
   if (!cfg) return <div className="wdt-page" />
 
   const Icon = TYPE_ICONS[cfg.type] ?? IconActivity
-  const typeName = WIDGET_LABEL[cfg.type] ? t(WIDGET_LABEL[cfg.type]) : cfg.type
+  // 插件部件的 type 串是 plugin:<id>：标题区至少把前缀剥掉，别让用户看到内部格式
+  const typeName = WIDGET_LABEL[cfg.type]
+    ? t(WIDGET_LABEL[cfg.type])
+    : pluginIdOfType(cfg.type)
+      ? t('widget.plugin')
+      : cfg.type
 
   return (
     <div className="wdt-page">
