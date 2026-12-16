@@ -233,6 +233,7 @@ declare global {
       onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
       pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
       listDesktopApps: () => Promise<{ name: string; target: string; icon: string }[]>
+      listAllApps: () => Promise<{ name: string; target: string; icon: string; id?: string }[]>
       launchApp: (target: string) => Promise<boolean>
       addDroppedApps: (
         paths: string[]

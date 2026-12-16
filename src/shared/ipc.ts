@@ -11,6 +11,7 @@ export const IPC = {
   // apps
   appsAddDropped: 'apps:add-dropped',
   appsDesktop: 'apps:desktop',
+  appsAll: 'apps:all',
   appsFocus: 'apps:focus',
   appsLaunch: 'apps:launch',
   appsPick: 'apps:pick',

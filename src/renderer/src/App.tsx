@@ -344,14 +344,14 @@ export default function App(): React.JSX.Element {
     return fresh.map((f) => f.id)
   }
 
-  /** 「＋ 应用」：先列桌面上的应用直接点选；找不到就去电脑里浏览 */
+  /** 「＋ 应用」：全量应用列表（开始菜单 + 两层桌面 + UWP/商店）直接点选；找不到就去电脑里浏览 */
   const openDeskPicker = (): void => {
     setDeskPickOpen(true)
     setDeskQuery('')
     setDeskSel(new Set())
     setDeskAppsLoading(true)
     window.api
-      .listDesktopApps()
+      .listAllApps()
       .then((list) => setDeskApps(Array.isArray(list) ? list : []))
       .catch(() => setDeskApps([]))
       .finally(() => setDeskAppsLoading(false))

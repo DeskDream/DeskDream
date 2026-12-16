@@ -458,6 +458,9 @@ const api = {
   /** 桌面（用户桌面 + 公共桌面）上的应用快捷方式，供添加选择器直接点选 */
   listDesktopApps: (): Promise<{ name: string; target: string; icon: string }[]> =>
     ipcRenderer.invoke(IPC.appsDesktop),
+  /** 添加选择器全量列表：开始菜单 + 两层桌面 + UWP/商店应用（UWP target 为 uwp:<aumid>） */
+  listAllApps: (): Promise<{ name: string; target: string; icon: string; id?: string }[]> =>
+    ipcRenderer.invoke(IPC.appsAll),
   launchApp: (target: string): Promise<boolean> => ipcRenderer.invoke(IPC.appsLaunch, target),
   /** 拖拽到 Dock 的文件路径 → 解析 .lnk + 提图标，返回可直接入库的条目 */
   addDroppedApps: (paths: string[]): Promise<{ name: string; target: string; icon: string }[]> =>

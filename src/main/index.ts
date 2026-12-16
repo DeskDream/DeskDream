@@ -2,7 +2,7 @@ import { IPC } from '../shared/ipc'
 import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, powerMonitor, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
-import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopApps } from './apps'
+import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopApps, listAllApps } from './apps'
 import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
 import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
@@ -1640,6 +1640,9 @@ app.whenReady().then(async () => {
   })
   // 启动台 / Dock 编辑器「添加应用」的桌面选择器：用户桌面 + 公共桌面上的快捷方式
   ipcMain.handle(IPC.appsDesktop, () => listDesktopApps())
+  // 选择器全量列表：开始菜单 + 两层桌面 + UWP/商店应用（appsDesktop 的超集，
+  // 之前只列桌面快捷方式是「缺少很多应用」的根因）
+  ipcMain.handle(IPC.appsAll, () => listAllApps())
   ipcMain.handle(IPC.appsLaunch, async (_e, target: string) => {    if (typeof target !== 'string' || !target.trim()) return false
     return launchApp(target.trim())
   })
