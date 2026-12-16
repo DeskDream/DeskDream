@@ -65,7 +65,7 @@
       "ko-KR"
     ],
     "directories": {
-      "output": "release-116",
+      "output": "release-118",
       "buildResources": "build"
     },
     "files": [
