@@ -3,7 +3,11 @@
 > 给想在 Desk Dream 桌面上做小部件的第三方作者。宿主内部实现见
 > [DEVELOPMENT.md](./DEVELOPMENT.md) §6.5–6.7，这里只讲「怎么写」。
 >
-> 配套示例：`examples/plugins/sample-live/`（最小可跑）与
+> **规范性标准**（必须/建议/红线、发布验收清单、校验工具）见 [PLUGIN_SPEC.md](./PLUGIN_SPEC.md)——
+> 本文是教程，SPEC 是合同；发布前 `node scripts/lint-plugin.mjs <目录>` 必须全绿。
+>
+> 配套示例：`examples/plugins/sample-live/`（最小可跑）、
+> `examples/plugins/sample-neon/`（完全自定义风格 + 交互接管）与
 > `deskdream-plugins/unit-converter/`（完整功能：5 布局 + 详情面板 + 网络 + 存储）。
 
 ## 1. 快速开始：十分钟一张活卡
@@ -14,6 +18,12 @@
 my-widget/
   manifest.json    清单：是什么、要什么权限
   index.html       入口页面（UI、脚本、样式都在这）
+```
+
+也可以一条命令生成符合标准的骨架（内置每条 MUST 的正确写法）：
+
+```bash
+node scripts/create-plugin.mjs my-widget
 ```
 
 manifest.json：

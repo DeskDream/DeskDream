@@ -1,0 +1,160 @@
+# DeskDream 插件开发标准（Plugin Spec）
+
+> 本文是插件的**规范性标准**：哪些是必须（MUST）、建议（SHOULD）、可以（MAY）。
+> API 怎么用的教程看 [PLUGIN_SDK.md](./PLUGIN_SDK.md)；本文管"什么样才算一个合格的插件包"。
+>
+> 用语遵循 RFC 2119 惯例：**MUST / 禁止**（红线，违反即不合格）、**SHOULD / 建议**（强烈推荐，校验器会告警）、**MAY / 可以**（自由裁量）。
+
+---
+
+## 0. 总则
+
+1. 插件运行在宿主下发的 sandbox iframe 里，**样式、排版、布局、交互设计 100% 归开发者**——宿主不强制任何官方风格。`dd.theme.get()` 只是可选的便利接口，不是规范要求。
+2. 标准约束的只有三类事情：**安全边界**（防插件互相伤害、防逃逸）、**契约一致性**（SDK 语义、生命周期）、**已知渲染陷阱**（Chromium/宿主环境的坑）。其余一切开放。
+3. 标准的机械执行者是校验器 `scripts/lint-plugin.mjs`（见 §10）。发布前跑一遍，红线问题直接拦截。
+
+---
+
+## 1. 清单规范（manifest.json）
+
+每个插件 = 一个目录 + `manifest.json`。宿主按 `userData/plugins/<id>/`（用户安装）与 `resources/plugins/<id>/`（内置）两级合并装载。
+
+| 字段 | 必填 | 约束 | 违反后果 |
+| --- | --- | --- | --- |
+| `id` | 是（显式声明时必须合法，缺省回落目录名） | `^[a-z0-9][a-z0-9-]{0,63}$`，同时是目录名 | 非法 → 包被**拒绝装载** |
+| `kind` | 是 | `wallpaper` \| `pet` \| `widget` \| `fence-skin` \| `dock-icons` \| `island-panel` | 未知 → **拒绝装载** |
+| `apiVersion` | 否 | 数字，≤ 宿主 `PLUGIN_API_VERSION`（当前 1） | 超出 → **拒绝装载**；缺省按 1 |
+| `name` | 建议 | ≤ 60 字符，缺省用 id | 截断 |
+| `version` | 建议 | ≤ 24 字符，建议 semver（`1.2.0`） | 缺省 `1.0.0`；升级按版本比较 |
+| `entry` | 代码型插件（widget/island-panel）**必须** | 相对路径；禁止绝对路径、盘符、`..`、空段；≤ 200 字符 | 缺失或指向不存在文件 → 不装载 |
+| `layouts` | 仅 widget | `1x1` `2x1` `1x2` `2x2` `4x2` 的子集（≤ 5 项，去重）；缺省按 `1x1`/`2x1` 两档 | 非法项被剔除 |
+| `permissions` | 否 | `storage` `notify` `theme` `clipboard` `net` `exec` 子集 | 未知项被剔除；安装时向用户展示 |
+| `desc` | 建议 | ≤ 200 字符 | 截断 |
+| `preview` | 建议 | 相对路径，列表缩略图 | 缺失 → 商店无缩略图 |
+| `media` | 仅 wallpaper | `static` \| `video` \| `web` | 缺省 `static` |
+| `ui` / `skin` | 声明式插件用 | 相对路径；widget/island-panel 缺省 `ui.json`，fence-skin/dock-icons 缺省 `skin.json` | — |
+
+**MUST**：`id` 一旦发布不得更改（身份漂移会让更新/卸载失效）。
+**MUST**：包内任何路径引用走相对路径，过 `safeRelPath` 校验。
+**SHOULD**：目录名 = `id`（不一致时以声明 id 为准，校验器会告警）。
+
+## 2. 包结构规范
+
+```
+<id>/
+├─ manifest.json     # 必须
+├─ index.html        # 代码型插件入口（= manifest.entry）
+├─ app.js / data.js  # 自由组织
+├─ assets/           # 图片/字体等静态资源
+└─ preview.png       # 建议：商店缩略图
+```
+
+- **MUST** 禁止携带可执行文件：`.exe` `.dll` `.bat` `.cmd` `.sh` `.ps1` `.msi` 等。
+- **SHOULD** 整包 ≤ 50 MB，单文件 ≤ 20 MB（校验器告警）。
+- **MUST NOT** 依赖包外文件（`file://`、绝对路径）——协议层只暴露 `dd-plugin://<id>/` 包内资源。
+
+## 3. 生命周期契约
+
+```
+宿主创建 iframe → 注入 @sdk.js → 插件脚本运行
+   → 插件 await dd.ready()      # MUST：任何宿主交互前先 ready
+   → dd.env（layout 等已就绪）   → 正常运行
+   → 布局变更时宿主重载 iframe   → 重新走一遍（插件必须幂等）
+```
+
+- **MUST** 在 `dd.ready()` 之前不调用任何其他 `dd.*` API（除 `dd.version`）。
+- **MUST** `ready()` 之后立刻读 `dd.env.layout` 决定渲染哪套布局——宿主可能在任意布局下挂载你。
+- **MUST** 处理所有自己声明的 `layouts`（声明了 `4x2` 就必须画 `4x2` 的样子；只想做一种就只声明一种）。
+- **MUST** `main().catch(...)` 兜底：启动失败时用 `dd.log` 记录，禁止静默白屏。
+- **SHOULD** 主题/系统设置变化不要求插件重绘——宿主切换主题时会重载 iframe。
+
+## 4. SDK API 契约
+
+以 `src/shared/plugin-sdk.ts` 为唯一事实来源。**返回值是硬契约**，签名如下：
+
+| API | 签名与返回值 | 错误语义 |
+| --- | --- | --- |
+| `dd.ready()` | `Promise<void>` | 始终 resolve |
+| `dd.env` | `{ layout: WidgetLayout, … }`（ready 后可用） | — |
+| `dd.can(perm)` | `Promise<boolean>` | — |
+| `dd.storage.get(key)` | `Promise<string \| null>` | 未授权 → reject |
+| `dd.storage.set(key, value)` | `Promise<void>` | 同上 |
+| `dd.theme.get()` | `Promise<{ dark, accent, … }>` | 未声明 theme 权限 → reject |
+| `dd.notify(body)` | `Promise<void>` | 未授权 → reject |
+| `dd.clipboard.write(text)` | `Promise<void>` | 未授权 → reject |
+| `dd.fetchText(url)` | `Promise<{ status: number, ok: boolean, body: string }>` —— **不是裸字符串！** 解析 JSON 必须 `JSON.parse(r.body)` | 非 https、超时（8s）、超 512KB、未声明 net → reject |
+| `dd.exec(cmd)` | 主进程白名单命令 | 未授权 → reject |
+| `dd.detailOpen()` | 打开本卡详情窗口（等同双击） | 详情面板内 no-op |
+| `dd.ui.capture(kind)` / `dd.ui.release(kind)` | kind ∈ `contextmenu` \| `dblclick`；接管后宿主不再转发该事件 | — |
+| `dd.log(...args)` | 宿主控制台，前缀 `[plugin:<id>]` | — |
+
+- **MUST** 用 `dd.storage` 而不是 `localStorage`（iframe 环境不可用）。
+- **MUST** 联网只用 `dd.fetchText`（CSP `connect-src 'none'`，`fetch`/XHR/WebSocket 全部被拦）。
+- **MUST** 解析 `fetchText` 结果用 `.body` 字段。
+- **MUST** 权限 API 调用前先 `dd.can()` 或 `try/catch`（用户拒绝授权时是 reject 不是异常崩溃）。
+
+## 5. 渲染约束（最小集）
+
+开放性归开放性，以下几条是环境决定的硬约束：
+
+1. **MUST** `body { background: transparent }`——卡片底色由宿主/皮肤给，插件透明叠加。想要自己的底色就画在 body 的 `background` 上（如渐变），但**不要**写不透明纯色底导致卡片轮廓突兀时无法融合（自绘底色是 MAY，霓虹时钟就是例子）。
+2. **MUST NOT** 写 `color-scheme: dark/light`（CSS 或 meta）——Chromium 会给帧铺一层不透明底色，透明背景直接失效。
+3. **MUST NOT** 使用 `eval` / `new Function` / `setTimeout('字符串')`——宿主 CSP 无 `unsafe-eval`，会抛 `EvalError`。表达式计算请手写函数表（参考 unit-converter 的温度换算）。
+4. **MUST** 若使用 `hidden` 属性控制显隐，CSS 里**必须**补 `[hidden] { display: none !important }`——任何对同一元素设置的 `display`（如 `.panel { display: flex }`）都会覆盖 `hidden` 的 UA 样式，造成双布局叠加泄漏（sample-neon 踩过的坑）。
+5. **SHOULD** 网络图片/字体/音频用 `https:`（CSP 已放开 `https:` 源），`http:` 会被拦。
+6. **SHOULD** 尺寸自适应用容器查询单位（`cqw`）或百分比，不假设卡片像素尺寸——宿主会在任意 DPI 与布局下挂载。
+7. **MAY** 使用容器查询（`container-type: inline-size`）做字号随卡片缩放。
+
+## 6. 交互契约
+
+| 事件 | 默认归属 | 插件可否接管 |
+| --- | --- | --- |
+| 拖拽移动卡片 | 宿主（SDK 捕获手势转发） | **MUST NOT** 阻止 |
+| 双击 → 详情窗口 | 宿主 | MAY `dd.ui.capture('dblclick')` 接管（接管后宿主不再开详情） |
+| 右键 → 布局菜单 | 宿主 | MAY `dd.ui.capture('contextmenu')` 接管自建菜单 |
+| 浏览器默认右键菜单 | 不弹出 | — |
+
+- 接管后插件**自己** `preventDefault` 并自行处理；`dd.ui.release(kind)` 交还宿主。
+- **SHOULD** 自建菜单里提供"还原宿主菜单"入口（参考 sample-neon）。
+
+## 7. 联网与数据
+
+- 联网**只有** `dd.fetchText`：GET、8s 超时、512KB 上限、只回文本。
+- **MUST NOT** 缓存敏感数据到 storage；storage 值是字符串，结构化数据自己 JSON 序列化。
+- **SHOULD** storage key 加插件内命名空间前缀，避免与未来共享语义混淆。
+- **MUST** 汇率/天气等外部数据要有失败兜底（显示"暂无数据"而不是白屏/NaN）。
+
+## 8. 体验验收清单（发布前自查）
+
+- [ ] 每种声明的 layout 都真机看过（不是"应该没问题"）
+- [ ] 双击、右键行为符合 §6（接管了就测接管后的菜单）
+- [ ] 宿主浅色/深色主题下卡面都正常（透明背景没失效）
+- [ ] 拖拽移动卡片正常（没有被插件 UI 挡住手势区）
+- [ ] 无网络/授权拒绝时的兜底 UI
+- [ ] `lint-plugin.mjs <目录>` 全绿
+- [ ] 版本号已更新；更新包 version 必须大于已装版本
+
+## 9. 版本化与兼容
+
+- 宿主 `PLUGIN_API_VERSION` 单调递增；插件声明 `apiVersion`，**高于宿主则拒绝装载**。
+- SDK 只做增量添加，不改已有 API 语义；破坏性变更走新 apiVersion。
+- 插件升级：宿主比较 `version`，同版本或更低不覆盖。
+
+## 10. 工具链
+
+```bash
+# 校验（发布前必跑；红线问题退出码非 0）
+node scripts/lint-plugin.mjs path/to/plugin-dir
+
+# 校验并打包 dist/<id>-<version>.zip
+node scripts/lint-plugin.mjs path/to/plugin-dir --pack
+
+# 生成符合标准的新插件骨架
+node scripts/create-plugin.mjs my-plugin-id
+```
+
+签名发布（可选）用 `scripts/sign-plugin.mjs`。
+
+---
+
+*本文随宿主演进，规范变更必须同步 `scripts/lint-plugin.mjs` 与 `PLUGIN_SDK.md`。*

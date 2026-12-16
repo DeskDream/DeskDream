@@ -3,8 +3,11 @@
  *   - 没有 localStorage：要持久化就 dd.storage（需要 storage 权限）
  *   - 不能直接 fetch 外网：CSP 的 connect-src 是 none，要用 dd.fetchText（需要 net 权限）
  *   - 拿不到父窗口：想改桌面只能求宿主，宿主按权限表决定答不答应
- * 这个示例只要了 storage + notify + exec，所以「试联网」按钮是禁用的 —— 
+ * 这个示例只要了 storage + notify + exec，所以「试联网」按钮是禁用的 ——
  * 这正是「没权限就提前告诉作者」该有的样子。
+ *
+ * dd-lint-disable net-direct —— 本文件刻意演示「直接 fetch 被 CSP 拦住」，
+ * 属于教学性负面示例，校验器豁免。
  */
 const $ = (id) => document.getElementById(id)
 
