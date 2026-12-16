@@ -1,6 +1,6 @@
 {
   "name": "desk-dream",
-  "version": "1.1.18",
+  "version": "1.1.19",
   "description": "Desk Dream - a beautiful Windows desktop launcher suite",
   "main": "./out/main/index.js",
   "author": "Tianyu199509",
@@ -20,6 +20,7 @@
     "dist": "npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^3.4.0",
     "lunar-javascript": "^1.7.8"
   },
@@ -57,6 +58,11 @@
   "build": {
     "appId": "com.deskdream.app",
     "productName": "Desk Dream",
+    "publish": {
+      "provider": "github",
+      "owner": "DeskDream",
+      "repo": "DeskDream"
+    },
     "electronLanguages": [
       "zh-CN",
       "zh-TW",
@@ -65,7 +71,7 @@
       "ko-KR"
     ],
     "directories": {
-      "output": "release-118",
+      "output": "release-119",
       "buildResources": "build"
     },
     "files": [

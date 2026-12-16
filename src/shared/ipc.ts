@@ -2,6 +2,10 @@
 export const IPC = {
   // app
   appInfo: 'app:info',
+  // updater（自动更新：状态查询 / 立即安装 / 事件广播）
+  updateState: 'update:state',
+  updateInstall: 'update:install',
+  updateEvent: 'update:event',
   // locale（界面语言：读取 / 切换 / 变更广播）
   localeGet: 'locale:get',
   localeSet: 'locale:set',
@@ -267,3 +271,13 @@ export const IPC = {
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]
+
+/** 自动更新状态载荷（update:state / update:event 通道共用） */
+export interface UpdateState {
+  /** 空闲 / 检查中 / 已发现新版 / 下载中 / 已就绪 / 失败 / 不支持（便携版或开发模式） */
+  phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'
+  /** 新版本号（available / ready 时有值） */
+  version: string | null
+  /** 下载进度 0-100（downloading 时有值） */
+  percent: number | null
+}

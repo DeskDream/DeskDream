@@ -76,6 +76,7 @@ import { loadRenderer } from './load'
 import { loadJson, saveJson } from './json-store'
 import { configAll, configSet, initConfig } from './local-config'
 import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
+import { initUpdater } from './updater'
 import { foregroundApp } from './running'
 import type { PetMode } from '../shared/types'
 
@@ -1029,6 +1030,8 @@ app.whenReady().then(async () => {
   initConfig()
   // 语言在配置之后初始化：没存过时跟随系统显示语言，并写回配置供渲染端读取
   initMainI18n()
+  // 自动更新：启动后延迟 15s 首查，每 4h 轮询，静默下载、退出时自动安装
+  initUpdater()
   console.log('[load] packaged=', app.isPackaged, 'rendererUrl=', process.env['ELECTRON_RENDERER_URL'] ?? '(none)')
   handlePetModelProtocol()
   handleWallpaperProtocol()

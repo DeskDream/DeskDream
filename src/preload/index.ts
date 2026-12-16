@@ -1,4 +1,5 @@
 import { IPC } from '../shared/ipc'
+import type { UpdateState } from '../shared/ipc'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppInfo, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
@@ -17,10 +18,19 @@ import type {
 export type { DeclarativeSkin, DeclarativeUi, SkinDraft, SkinSaveResult, SkinTokens, UiDraft, UiSaveResult }
 
 export type { AppInfo, BuildInfo, FenceConfig, FenceFile }
+export type { UpdateState } from '../shared/ipc'
 
 const api = {
   /** 关于页：版本号与运行时版本（主进程读 app.getVersion()，不在渲染端写死） */
   getBuildInfo: (): Promise<BuildInfo> => ipcRenderer.invoke(IPC.appInfo),
+  /** 自动更新：查询当前状态 / 立即重启安装 / 订阅状态变化 */
+  getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke(IPC.updateState),
+  installUpdate: (): Promise<boolean> => ipcRenderer.invoke(IPC.updateInstall),
+  onUpdateEvent: (callback: (s: UpdateState) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, s: UpdateState): void => callback(s)
+    ipcRenderer.on(IPC.updateEvent, listener)
+    return () => ipcRenderer.removeListener(IPC.updateEvent, listener)
+  },
   onLauncherShown: (callback: () => void): (() => void) => {
     const listener = (): void => callback()
     ipcRenderer.on(IPC.launcherShown, listener)

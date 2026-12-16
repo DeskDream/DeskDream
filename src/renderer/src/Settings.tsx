@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { BuildInfo, FenceConfig, PetMode, WidgetConfig } from '../../shared/types'
+import type { UpdateState } from '../../shared/ipc'
 import {
   IconBell,
   IconCat,
@@ -498,6 +499,10 @@ export default function Settings(): React.JSX.Element {
   /** 检查更新状态机（见 ABOUT.releases） */
   const [checkState, setCheckState] = useState<'idle' | 'checking' | 'latest' | 'new' | 'fail'>('idle')
   const [newVersion, setNewVersion] = useState('')
+  /** 新版安装包直链（version.json 的 url 字段），有值时检查更新行显示「前往下载」 */
+  const [newVersionUrl, setNewVersionUrl] = useState('')
+  /** 自动更新状态（主进程 electron-updater 广播；disabled = 便携版/开发模式） */
+  const [upd, setUpd] = useState<UpdateState | null>(null)
   const [shellIntegrated, setShellIntegrated] = useState(false)
   const [shellBusy, setShellBusy] = useState(false)
   const [autoStart, setAutoStart] = useState(false)
@@ -509,7 +514,7 @@ export default function Settings(): React.JSX.Element {
   const countDock = (syncOn: boolean): number =>
     syncOn ? loadDockPins().length : loadDockEntries().length
 
-  /** 检查更新：请求 ABOUT.releases 的 {"version":"x.y.z"}，与当前版本比较 */
+  /** 检查更新：请求 ABOUT.releases 的 {"version":"x.y.z","url":...}，与当前版本比较 */
   const runCheck = (): void => {
     if (checkState === 'checking') return
     setCheckState('checking')
@@ -517,15 +522,37 @@ export default function Settings(): React.JSX.Element {
     const timer = window.setTimeout(() => ctrl.abort(), 8000)
     fetch(ABOUT.releases, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((data: { version?: string }) => {
+      .then((data: { version?: string; url?: string }) => {
         const v = String(data.version ?? '').trim()
         if (!v) throw new Error('bad payload')
         setNewVersion(v)
+        setNewVersionUrl(String(data.url ?? '').trim())
         setCheckState(cmpVersion(v, build?.version ?? '0.0.0') > 0 ? 'new' : 'latest')
       })
       .catch(() => setCheckState('fail'))
       .finally(() => window.clearTimeout(timer))
   }
+
+  // 订阅主进程自动更新状态（初始取一次 + 事件追加）
+  useEffect(() => {
+    void window.api.getUpdateState().then(setUpd)
+    return window.api.onUpdateEvent(setUpd)
+  }, [])
+
+  /** 自动更新行的说明文案：随 phase 切换，disabled 如实说明 */
+  const autoDesc = !upd || upd.phase === 'idle'
+    ? t('about.auto.idle')
+    : upd.phase === 'disabled'
+      ? t('about.auto.disabled')
+      : upd.phase === 'checking'
+        ? t('about.auto.checking')
+        : upd.phase === 'available'
+          ? t('about.auto.available', { version: upd.version ?? '' })
+          : upd.phase === 'downloading'
+            ? t('about.auto.downloading', { percent: upd.percent ?? 0 })
+            : upd.phase === 'ready'
+              ? t('about.auto.ready', { version: upd.version ?? '' })
+              : t('about.auto.error')
 
   /** 检查更新行的说明文案：随状态机切换（如实反馈，查不到就说查不到） */
   const checkDesc =
@@ -1676,11 +1703,33 @@ export default function Settings(): React.JSX.Element {
                   >
                     {t('about.check.btn')}
                   </button>
+                  {checkState === 'new' && newVersionUrl && (
+                    <button
+                      className="settings-btn"
+                      onClick={() => window.api.openExternal(newVersionUrl)}
+                    >
+                      {t('about.check.download')}
+                    </button>
+                  )}
+                </Row>
+                <Row name={t('about.auto')} desc={autoDesc}>
+                  {upd?.phase === 'ready' && (
+                    <button
+                      className="settings-btn"
+                      onClick={() => void window.api.installUpdate()}
+                    >
+                      {t('about.auto.install')}
+                    </button>
+                  )}
                 </Row>
               </Section>
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">1.1.19</span>
+                    <span className="about-log-text">{t('about.log.119')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.18</span>
                     <span className="about-log-text">{t('about.log.118')}</span>

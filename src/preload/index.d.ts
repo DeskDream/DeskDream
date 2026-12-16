@@ -56,6 +56,19 @@ declare global {
       getPetMode: () => Promise<PetMode>
       setPetMode: (mode: PetMode) => void
       getBuildInfo: () => Promise<BuildInfo>
+      getUpdateState: () => Promise<{
+        phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'
+        version: string | null
+        percent: number | null
+      }>
+      installUpdate: () => Promise<boolean>
+      onUpdateEvent: (
+        cb: (s: {
+          phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'error' | 'disabled'
+          version: string | null
+          percent: number | null
+        }) => void
+      ) => () => void
       getShellIntegrated: () => Promise<boolean>
       setShellIntegrated: (on: boolean) => Promise<boolean>
       getAutoStart: () => Promise<boolean>
