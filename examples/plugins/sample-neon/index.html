@@ -12,6 +12,9 @@
   -->
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* 关键：hidden 属性会被 .panel 的 display:flex 覆盖（UA 样式打不过作者样式），
+       必须显式补一条，否则 2x2 面板会泄漏到 1x1 卡面上叠加渲染 */
+    [hidden] { display: none !important; }
     html, body { height: 100%; background: transparent; overflow: hidden; }
     body {
       /* 自己的霓虹暗底，与宿主主题无关 */
@@ -140,10 +143,13 @@
 
     async function main() {
       await dd.ready()
-      // 布局由宿主下发：1x1 走卡面，2x2 走大字排版——插件自己决定每种布局画什么
+      // 布局由宿主下发：插件自己决定每种布局画什么——1x1 极简环，其余尺寸走大字排版
+      // 注意两个分支都要显式设置（HTML 里 v22 带 hidden，v11 默认可见）
       const layout = dd.env.layout
-      if (layout === '2x2') document.getElementById('v22').hidden = false
-      else document.getElementById('v11').hidden = false
+      const v11 = document.getElementById('v11')
+      const v22 = document.getElementById('v22')
+      if (layout === '1x1') { v11.hidden = false; v22.hidden = true }
+      else { v11.hidden = true; v22.hidden = false }
 
       // 记住用户在自建菜单里挑的配色
       try { theme = (await dd.storage.get(THEME_KEY)) || 'cyan' } catch {}
