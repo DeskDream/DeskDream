@@ -24,6 +24,9 @@ import { pluginIdOfType } from '../../shared/plugin-id'
 import PluginFrame from './PluginFrame'
 import type { WidgetConfig } from '../../shared/types'
 import './assets/widget-detail.css'
+// PluginFrame 的外壳样式（.plugin-frame-wrap/.plugin-frame/降级层）定义在 plugin-card.css，
+// 详情窗口和板面是两个独立页面：这里不引，iframe 会缩成 300×150 默认尺寸
+import './assets/plugin-card.css'
 import { CalendarDetail } from './widgets/detail/CalendarDetail'
 import { TodoDetail } from './widgets/detail/TodoDetail'
 import { CountdownDetail } from './widgets/detail/CountdownDetail'

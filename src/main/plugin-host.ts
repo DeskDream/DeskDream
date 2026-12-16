@@ -164,7 +164,10 @@ async function netCall(params: unknown): Promise<BridgeResult> {
       // 不跟随跳到 http 的地址：跳过去等于绕过了上面那条「只放 https」
       redirect: 'follow'
     })
-    const finalUrl = normalizeNetUrl(res.url)
+    // res.url 在部分环境（系统代理 / 命中缓存）下会返回空串：这时回退用入口 URL，
+    // 它在函数开头已经过 normalizeNetUrl 校验；非空的 res.url 照常校验，
+    // 跳到 http 的重定向依然会被拒掉
+    const finalUrl = res.url ? normalizeNetUrl(res.url) : url
     if (!finalUrl) return fail('redirected to a non-https URL')
     const text = (await res.text()).slice(0, NET_MAX_BYTES)
     return { ok: true, result: { status: res.status, ok: res.ok, body: text } }
