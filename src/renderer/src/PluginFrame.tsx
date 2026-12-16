@@ -105,6 +105,7 @@ interface Props {
 export default function PluginFrame({ pluginId, entry, permissions, dragId, layout }: Props): React.JSX.Element {
   const t = useT()
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const wrapRef = useRef<HTMLDivElement | null>(null)
   const chanRef = useRef<{
     el: HTMLIFrameElement
     port: MessagePort
@@ -358,6 +359,40 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
   }, [pluginId, attempt, markAlive, layout])
 
   /**
+   * 插件转发来的双击 / 右键（SDK 捕获后 postMessage 递出）：iframe 会吞掉这两个
+   * 事件，宿主壳的 onDoubleClick / onContextMenu 看不见。这里在自己的包装层上
+   * 合成原生事件让它们冒泡上去 —— 菜单、详情逻辑全部复用既有处理链。
+   * 双击给 client 坐标（详情面板不关心位置但保持语义完整）；右键的菜单窗口
+   * 用 screen 坐标定位，直接透传插件递来的值。
+   */
+  useEffect(() => {
+    const onUi = (ev: MessageEvent): void => {
+      const d = ev.data as { __ddUi?: number; kind?: string; x?: number; y?: number; sx?: number; sy?: number }
+      if (!d || d.__ddUi !== 1 || ev.source !== iframeRef.current?.contentWindow) return
+      const wrap = wrapRef.current
+      const el = iframeRef.current
+      if (!wrap || !el) return
+      const rect = el.getBoundingClientRect()
+      const base: MouseEventInit = {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX: rect.left + (d.x || 0),
+        clientY: rect.top + (d.y || 0),
+        screenX: d.sx || 0,
+        screenY: d.sy || 0
+      }
+      if (d.kind === 'dbl') {
+        wrap.dispatchEvent(new MouseEvent('dblclick', { ...base, button: 0 }))
+      } else if (d.kind === 'ctx') {
+        wrap.dispatchEvent(new MouseEvent('contextmenu', { ...base, button: 2 }))
+      }
+    }
+    window.addEventListener('message', onUi)
+    return () => window.removeEventListener('message', onUi)
+  }, [])
+
+  /**
    * 看门狗：每秒结算一次。
    *   boot 阶段迟迟不握手 → 入口脚本挂了 / 文件不在；
    *   live 阶段心跳断供 → 插件把自己卡住了（死循环，最常见的那类）。
@@ -445,7 +480,7 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
   const msg = dead && reason ? REASON_TEXT[reason] : null
 
   return (
-    <div className="plugin-frame-wrap">
+    <div className="plugin-frame-wrap" ref={wrapRef}>
       <iframe
         key={`${pluginId}:${attempt}:${layout ?? ''}`}
         ref={iframeRef}

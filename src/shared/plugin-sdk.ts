@@ -163,5 +163,20 @@ export const PLUGIN_SDK_SOURCE = `(function () {
   window.addEventListener('message', function (ev) {
     if (ev.data && ev.data.__ddDragReset === 1 && ev.source === window.parent) dDown = false
   })
+
+  // ===== 双击 / 右键转发 =====
+  // 这两个事件同样被 iframe 吃掉，宿主壳的 onDoubleClick / onContextMenu 看不见。
+  // 递给宿主后由宿主在自己的 DOM 上合成原生事件，让既有菜单/详情逻辑照常走。
+  document.addEventListener('dblclick', function (e) {
+    try {
+      window.parent.postMessage({ __ddUi: 1, kind: 'dbl', x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY }, '*')
+    } catch (err) {}
+  }, true)
+  document.addEventListener('contextmenu', function (e) {
+    e.preventDefault()
+    try {
+      window.parent.postMessage({ __ddUi: 1, kind: 'ctx', x: e.clientX, y: e.clientY, sx: e.screenX, sy: e.screenY }, '*')
+    } catch (err) {}
+  }, true)
 })()
 `
