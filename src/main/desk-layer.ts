@@ -53,6 +53,7 @@ const GetAncestorW = user32.func('__stdcall', 'GetAncestor', 'uintptr_t', ['uint
 const GetClassNameW = user32.func('__stdcall', 'GetClassNameW', 'int32', ['uintptr_t', 'void *', 'int32'])
 const GetWindowRect = user32.func('__stdcall', 'GetWindowRect', 'int32', ['uintptr_t', 'void *'])
 const GetSystemMetrics = user32.func('__stdcall', 'GetSystemMetrics', 'int32', ['int32'])
+const GetForegroundWindow = user32.func('__stdcall', 'GetForegroundWindow', 'uintptr_t', [])
 const GA_ROOT = 2
 const DwmGetWindowAttribute = dwmapi.func('__stdcall', 'DwmGetWindowAttribute', 'int32', [
   'uintptr_t',
@@ -154,6 +155,18 @@ export function invalidateWorkerWCache(): void {
 
 const DESKTOP_LAYER_CLASSES = new Set(['Progman', 'WorkerW'])
 const TASKBAR_CLASSES = new Set(['Shell_TrayWnd', 'Shell_SecondaryTrayWnd'])
+
+/** 前台窗口是系统桌面本身（Win+D / 任务栏「显示桌面」/ 点击桌面背景后） */
+export function isDesktopForeground(): boolean {
+  try {
+    const hwnd = Number(GetForegroundWindow())
+    if (!hwnd) return false
+    const cls = classNameOf(hwnd)
+    return DESKTOP_LAYER_CLASSES.has(cls) || cls === 'SysListView32' || cls === 'SHELLDLL_DefView'
+  } catch {
+    return false
+  }
+}
 
 // ===== 桌面底座窗口（挂载失败的顶层壁纸窗） =====
 // 标准桌面下壁纸窗 SetParent 进 WorkerW、成为桌面层的一部分；但部分 shell 环境

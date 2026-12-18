@@ -87,6 +87,8 @@ export interface PluginManifest {
   ui?: string
   /** 皮肤文件（相对路径）：岛面板既可以有内容（ui.json）又可以有材质（skin.json） */
   skin?: string
+  /** 仅部件（kind=widget）：去掉宿主卡片的玻璃底/描边/内高光，由插件自绘完整卡面（仍保留圆角裁切） */
+  frameless?: boolean
   permissions?: PluginPermission[]
   /** 来源：旧目录识别出来的包（wallpapers/ pet-models/），迁移期标记 */
   legacy?: boolean
@@ -182,6 +184,7 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
     ...(layouts && layouts.length ? { layouts } : {}),
     ...(ui ? { ui } : {}),
     ...(skin ? { skin } : {}),
+    ...(m.frameless === true ? { frameless: true } : {}),
     ...(normalizePermissions(m.permissions).length
       ? { permissions: normalizePermissions(m.permissions) }
       : {})

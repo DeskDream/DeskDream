@@ -9,6 +9,7 @@ import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'path'
 import { listWidgets } from './widgets'
 import { loadRenderer } from './load'
+import { pluginIdOfType } from '../shared/plugin-id'
 
 const PANEL_W = 420
 const PANEL_H = 640
@@ -83,7 +84,9 @@ export function getWidgetSettingsWindow(): BrowserWindow | null {
 
 /** 在锚点（通常是小部件上的齿轮/右键位置）旁打开设置面板 */
 export function openWidgetSettings(id: string, anchorX: number, anchorY: number): void {
-  if (!listWidgets().some((w) => w.id === id)) return
+  const cfg = listWidgets().find((w) => w.id === id)
+  // 插件部件是独立卡片：名称/布局/移除都由插件自己的菜单管理，不套宿主设置面板
+  if (!cfg || pluginIdOfType(cfg.type)) return
   targetId = id
   const win = ensurePanelWindow()
   const point = { x: Math.round(Number(anchorX) || 0), y: Math.round(Number(anchorY) || 0) }

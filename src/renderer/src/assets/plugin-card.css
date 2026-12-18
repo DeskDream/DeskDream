@@ -67,14 +67,16 @@
 /* ===== 代码型插件（L3）：iframe 沙箱 ===== */
 
 /* 卡片内容区高度由外壳决定，iframe 必须自己撑满 —— 
-   插件作者写 px 高会在 2x1 与 1x1 之间错位，所以这里不给固定尺寸 */
+   插件作者写 px 高会在 2x1 与 1x1 之间错位，所以这里不给固定尺寸。
+   圆角交给宿主 .widget（22px）统一裁切：这里再叠一层 10px 内圆角会在
+   不透明插件卡面的四角露出两层圆角错位；详情面板自己另设 12px 圆角 */
 .plugin-frame-wrap {
   position: relative;
   flex: 1;
   min-width: 0;
   height: 100%;
   display: flex;
-  border-radius: 10px;
+  border-radius: 0;
   overflow: hidden;
 }
 

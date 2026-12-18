@@ -1111,6 +1111,8 @@ export interface PluginPublicInfo {
   code?: boolean
   /** 代码型插件的入口（相对路径，渲染端自己拼 dd-plugin URL） */
   entry?: string
+  /** 仅部件：去掉宿主卡片默认底/描边，由插件自绘卡面 */
+  frameless?: boolean
 }
 
 export async function publicPluginList(): Promise<PluginPublicInfo[]> {
@@ -1130,6 +1132,7 @@ export async function publicPluginList(): Promise<PluginPublicInfo[]> {
       ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
       preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
       ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {}),
+      ...(p.manifest.frameless ? { frameless: true } : {}),
       // 代码型插件的判定只在这里做一次：渲染端与商店都按同一个结论走
       ...(isCodePlugin(p.manifest.kind, p.manifest.entry)
         ? { code: true, entry: p.manifest.entry! }

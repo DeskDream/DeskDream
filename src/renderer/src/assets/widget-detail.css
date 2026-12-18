@@ -2,6 +2,7 @@
    与设置面板同一套深色玻璃材质：两个面板会并排出现，观感必须一致。 */
 
 .wdt-page {
+  position: relative;
   width: 100vw;
   height: 100vh;
   padding: 0;
@@ -33,6 +34,9 @@
   padding: 14px 14px 12px 16px;
   border-bottom: 1px solid rgb(var(--glass) / 0.06);
   flex-shrink: 0;
+  /* 无边框窗口：标题栏作为拖拽区，按钮单独排除 */
+  -webkit-app-region: drag;
+  cursor: grab;
 }
 
 .wdt-ico {
@@ -79,6 +83,7 @@
   color: rgb(var(--fg) / 0.6);
   background: rgb(var(--glass) / 0.06);
   transition: all 0.14s;
+  -webkit-app-region: no-drag;
 }
 
 .wdt-head-btn:hover {
@@ -1233,12 +1238,25 @@
   background: rgb(var(--danger-deep-rgb) / 0.14);
 }
 
-/* 插件部件的详情正文：PluginFrame 撑满面板内容区（.wdt-body 是滚动容器，插件自己决定要不要滚） */
+/* 插件部件的详情正文：填满窗口可用区域（窗口可拖拽缩放，插件内部自己滚动） */
+.wdt-body:has(.wdt-plugin-detail) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.wdt-inner:has(> .wdt-plugin-detail) {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
 .wdt-plugin-detail {
   position: relative;
+  flex: 1;
   width: 100%;
-  height: 100%;
-  min-height: 260px;
+  height: auto;
+  min-height: 0;
   display: flex;
 }
 
@@ -1260,4 +1278,80 @@
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+/* 插件详情右下角缩放手柄 */
+.wdt-resize {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 18px;
+  height: 18px;
+  z-index: 6;
+  cursor: nwse-resize;
+  -webkit-app-region: no-drag;
+  border-right: 2px solid rgb(var(--fg) / 0.28);
+  border-bottom: 2px solid rgb(var(--fg) / 0.28);
+  border-radius: 0 0 9px 0;
+  opacity: 0.75;
+  transition: opacity 0.14s;
+}
+
+.wdt-resize:hover {
+  opacity: 1;
+  border-color: rgb(var(--fg) / 0.55);
+}
+
+/* 插件详情窗口四边 / 四角的拖拽缩放热区（无边框窗没有系统边框，靠它实现拖边放大） */
+.wdt-edge {
+  position: absolute;
+  z-index: 5;
+  -webkit-app-region: no-drag;
+}
+.wdt-edge-t,
+.wdt-edge-b {
+  left: 10px;
+  right: 10px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.wdt-edge-t {
+  top: 0;
+}
+.wdt-edge-b {
+  bottom: 0;
+}
+.wdt-edge-l,
+.wdt-edge-r {
+  top: 10px;
+  bottom: 10px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.wdt-edge-l {
+  left: 0;
+}
+.wdt-edge-r {
+  right: 0;
+}
+.wdt-edge-tl,
+.wdt-edge-tr,
+.wdt-edge-bl {
+  width: 10px;
+  height: 10px;
+}
+.wdt-edge-tl {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.wdt-edge-tr {
+  right: 0;
+  top: 0;
+  cursor: nesw-resize;
+}
+.wdt-edge-bl {
+  left: 0;
+  bottom: 0;
+  cursor: nesw-resize;
 }

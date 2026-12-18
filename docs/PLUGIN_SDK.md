@@ -106,8 +106,10 @@ SDK 由宿主按 `/@sdk.js` 动态下发（不要自己带同名脚本，也不�
 | `dd.clipboard.write(text)` | 写剪贴板（10 万字符上限） |
 | `dd.fetchText(url)` | GET https，返回 `{ status, ok, body }`（`body` 是文本；8s 超时、512KB 上限、只读文本） |
 | `dd.exec.open(url)` | 只收 `http/https/mailto` |
-| `dd.detailOpen()` | 卡面里调用 = 让宿主打开这张卡的详情窗口（等同双击）；详情面板内是 no-op |
-| `dd.ui.capture(kinds)` | 接管宿主默认处理的界面事件，`kinds` 可传 `'contextmenu'` / `'dblclick'` 或数组。接管后右键不再弹宿主布局菜单、双击不再开详情面板，事件完全归插件自己处理（自建菜单/自定义行为）。浏览器默认右键菜单仍然不弹 |
+| `dd.detailOpen()` | 卡面里调用 = 让宿主打开这张卡的详情窗口（如自建菜单 / 双击时自行调用）；详情面板内是 no-op |
+| `dd.board.setLayout(layout)` | 切换自己这张卡的布局（如 `'2x2'`，须在 manifest.layouts 内）；宿主重载 iframe，`dd.env.layout` 变新值 |
+| `dd.board.remove()` | 把自己从桌面移除（自建菜单里的「从桌面移除」） |
+| `dd.ui.capture(kinds)` | 接管界面事件，`kinds` 可传 `'contextmenu'` / `'dblclick'` 或数组，接管后事件完全归插件自己处理（自建菜单/自定义行为）。代码型插件卡右键、双击默认都不归宿主：要菜单就 capture 后自建；要双击开详情就 capture 后自己调 `dd.detailOpen()`。浏览器默认右键菜单仍然不弹 |
 | `dd.ui.release(kinds)` | 交还宿主默认行为（参数同上） |
 | `dd.log(...args)` | 打到宿主控制台，前缀 `[plugin:<id>]` |
 
@@ -120,14 +122,16 @@ SDK 由宿主按 `/@sdk.js` 动态下发（不要自己带同名脚本，也不�
 `dd.ready()` resolve。挂载后 12 秒内没握手，宿主判 boot 失败，卡片显示「入口脚本出错」降级层
 （附「重新加载」按钮）。所以：入口脚本里避免同步死循环与顶层异常，把业务放 `main()` 里并接住错误。
 
-**布局切换**：用户给卡片换布局（右键菜单）时宿主**重载 iframe**，`dd.env.layout` 变成新值——
-等价于一次全新启动，不是 resize 事件。`render(layout)` 写成纯函数、把状态放 storage，最省心。
+**布局切换**：布局变更（插件自建菜单调用 `dd.board.setLayout`，或宿主侧改布局）时宿主**重载 iframe**，
+`dd.env.layout` 变成新值——等价于一次全新启动，不是 resize 事件。`render(layout)` 写成纯函数、把状态放 storage，最省心。
 
 **卡面尺寸**：宿主决定卡片外框，iframe 通过 CSS 撑满（见 §1 的 `height:100%`），
 **不要**在插件里写固定 px 外框，否则五档布局之间必然错位。
 
-**双击 / 右键**：iframe 会吞掉这两个事件。SDK 已自动捕获并转发给宿主（插件代码不用管）：
-双击 → 宿主打开详情窗口；右键 → 宿主弹出布局菜单。插件自己的单击交互不受影响。
+**双击 / 右键**：iframe 会吞掉这两个事件。代码型插件卡是独立卡片，这两个事件默认**都不归宿主**：
+右键没有宿主菜单（独立插件自带菜单）；双击宿主也不代开详情窗口——想双击开详情就自己
+`dd.ui.capture('dblclick')` 后调 `dd.detailOpen()`（见 §5.5）。
+插件自己的单击交互不受影响。
 
 **拖拽**：卡面上按下-移动的手势由 SDK 转发、宿主接管完成拖动；没过阈值的按下-抬起就是普通点击。
 
@@ -154,21 +158,25 @@ SDK 由宿主按 `/@sdk.js` 动态下发（不要自己带同名脚本，也不�
 
 ## 5.5 交互接管：自建右键菜单 / 自定义双击
 
-宿主默认替插件处理两个「被 iframe 吃掉」的事件：右键 → 宿主布局菜单；双击 → 打开详情面板。
-大多数插件白拿这层不用写代码。想自己定义时：
+代码型插件卡是独立卡片：宿主不套名称条 / 操作条 / 缩放手柄 / 部件设置面板，右键与双击默认都不归宿主——
+右键没有宿主菜单，双击也不会被宿主代开详情面板。想要什么行为由插件自己 capture 后实现：
 
 ```js
 await dd.ready()
-dd.ui.capture('contextmenu')            // 也可以 ['contextmenu', 'dblclick'] 一起接管
+dd.ui.capture(['contextmenu', 'dblclick'])
 
 document.addEventListener('contextmenu', (e) => {
   e.preventDefault()
-  // 在 e.clientX/e.clientY 处渲染你自己的菜单……
+  // 在 e.clientX/e.clientY 处渲染你自己的菜单：打开详情 / 切布局 / 移除自己
+  // dd.detailOpen() / dd.board.setLayout('2x2') / dd.board.remove()
+})
+document.addEventListener('dblclick', () => {
+  dd.detailOpen()                       // 想让双击打开详情，就自己调
 })
 ```
 
-接管后宿主不再收到转发；`dd.ui.release('contextmenu')` 可随时交还。
-完整示范见 `examples/plugins/sample-neon/index.html`（自建菜单：复制时间 / 换配色 / 交还宿主）。
+接管后宿主不再收到转发；`dd.ui.release('contextmenu')` 可随时交还（插件卡上交还后无菜单）。
+完整示范见 `examples/plugins/sample-neon/index.html`（复制时间 / 配色 / 布局 / 移除）与 unit-converter 的卡面右键菜单。
 
 ## 6. 调试
 

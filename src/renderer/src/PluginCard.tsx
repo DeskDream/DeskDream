@@ -351,6 +351,7 @@ interface PluginMeta {
   code: boolean
   entry?: string
   permissions?: string[]
+  frameless?: boolean
 }
 
 function usePluginMeta(pluginId: string): PluginMeta | null {
@@ -371,7 +372,8 @@ function usePluginMeta(pluginId: string): PluginMeta | null {
                   name: hit.name,
                   code: hit.code === true,
                   ...(hit.entry ? { entry: hit.entry } : {}),
-                  ...(hit.permissions ? { permissions: hit.permissions } : {})
+                  ...(hit.permissions ? { permissions: hit.permissions } : {}),
+                  ...(hit.frameless ? { frameless: true } : {})
                 }
               : null
           )
@@ -425,7 +427,7 @@ export default function PluginCard(): React.JSX.Element {
   // 代码型插件的判据只有一条：清单里 entry 是 HTML（由主进程统一算好）
   if (meta?.code && meta.entry) {
     return (
-      <Chrome id={env.id} name={meta.name}>
+      <Chrome id={env.id} name={meta.name} frameless={meta.frameless}>
         <PluginFrame
           pluginId={pluginId}
           entry={meta.entry}

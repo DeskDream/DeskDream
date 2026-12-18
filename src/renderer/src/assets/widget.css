@@ -1715,6 +1715,30 @@
   pointer-events: none;
 }
 
+/* ===== 去边框模式：插件自带完整卡面（如霓虹时钟），宿主只保留圆角裁切与名称条 ===== */
+.w-frame--frameless .widget {
+  background: transparent;
+  border: 0;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.w-frame--frameless .widget::after {
+  display: none;
+}
+
+/* ===== 独立插件卡（代码型插件）：整张卡归插件自己，不套宿主名称条 / 操作条 / 缩放手柄 / 设置面板 ===== */
+.w-frame--plugin .widget {
+  height: 100% !important;
+}
+
+.w-frame--plugin .w-label,
+.w-frame--plugin .widget-bar,
+.w-frame--plugin .widget-resize {
+  display: none !important;
+}
+
 /* 只有搜索框/联想面板/引擎菜单响应鼠标，其余空白继续穿透到桌面 */
 .w-frame--bare .search-bar,
 .w-frame--bare .search-list,

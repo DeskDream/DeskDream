@@ -731,6 +731,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
 
   'about.log.118': 'This update: (1) Fixed the island Clear-notifications button silently failing at the root - a single-frame collapse made buttons momentarily unhittable while still visible; collapse now shares a 400 ms grace period and only plays after you truly leave. (2) The launcher/Dock add-app picker now lists the full app index (Start Menu + both desktops + Store apps, 81 entries on the test machine vs 21 desktop shortcuts before) - 60 previously missing apps are back, all with icons.',
   'about.log.119': 'This update: (1) Added fully automatic updates - new versions are checked on startup and downloaded silently in the background, installing automatically when you restart the app; download progress is visible in Settings > About. (2) Fixed manual update checking - a "Go to download" button now takes you straight to the installer when a new version is found (previously it only showed a message with no download entry).',
+  'about.log.200': "This update: (1) Plugins 2.0 - plugins are now standalone cards without host title bars, action bars or settings panels; context menus, layout switching and removal from the desktop are all plugin-owned; the plugin SDK adds dd.board and dd.ui.capture, and double-click and right-click are handled by the plugin itself; the plugin detail window can be freely moved, resized and remembers its size; (2) Single-instance guarantee - only one Desk Dream can run at a time, launching again no longer opens extra copies; (3) Detail fixes - desktop-layer focus detection and plugin window experience.",
   'about.log.121': 'This update: (1) Lighter runtime - the desktop pet and starfield wallpaper pause automatically when covered, and styles load per page for lower background usage; (2) Cleaner extension structure - built-in widgets now share one registry and metadata source, so adding a widget takes a single place; (3) Download source update - the website and auto-updates now default to the Cloudflare R2 public domain, with GitHub Releases as fallback.',
   'about.log.120': 'This update: (1) Update downloads now go through a Cloudflare R2 relay - automatic updates and manual downloads no longer hit GitHub directly, with stable direct connections and resumable transfers; (2) Extra resilience: if the relay is unreachable, the updater automatically falls back to GitHub Releases.',
   'about.log.117': 'This update: fixed the island occasionally not responding to clicks — three-layer self-healing: auto reload after renderer crash, 2s heartbeat liveness detection, and a pointer-hover fallback that lifts click-through; the "Hide desktop icons" toggle is now clearer (on = hide, off = show) and restored on startup; the About page domain is updated to www.deskdream.cv with a GitHub repository entry.',
@@ -1026,6 +1027,7 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   // ===== widget detail panel =====
   'wdt.settings': 'Open settings',
   'wdt.close': 'Close',
+  'wdt.max': 'Maximize / Restore',
   'wdt.search': 'Search records…',
   'wdt.weekNo': 'Week {week}',
   'wdt.diffFuture': 'in {days} days',

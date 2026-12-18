@@ -73,6 +73,8 @@ export const IPC = {
   // desktop（分区 + 小部件整体开关，控制中心总览用）
   desktopGetSuppressed: 'desktop:get-suppressed',
   desktopSetSuppressed: 'desktop:set-suppressed',
+  /** 主进程自动恢复桌面显示（显示桌面 / 添加部件）后通知控制中心同步开关 */
+  desktopSuppressedChanged: 'desktop:suppressed-changed',
   /** Windows 桌面图标显示 / 隐藏 */
   deskIconsGet: 'desk-icons:get',
   deskIconsSet: 'desk-icons:set',
@@ -269,6 +271,8 @@ export const IPC = {
   widgetDetailClose: 'widget-detail:close',
   widgetDetailChanged: 'widget-detail:changed',
   widgetDetailMeasure: 'widget-detail:measure',
+  widgetDetailResize: 'widget-detail:resize',
+  widgetDetailToggleMax: 'widget-detail:toggle-max',
 } as const
 
 export type IpcChannel = (typeof IPC)[keyof typeof IPC]

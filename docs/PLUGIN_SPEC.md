@@ -28,6 +28,7 @@
 | `version` | 建议 | ≤ 24 字符，建议 semver（`1.2.0`） | 缺省 `1.0.0`；升级按版本比较 |
 | `entry` | 代码型插件（widget/island-panel）**必须** | 相对路径；禁止绝对路径、盘符、`..`、空段；≤ 200 字符 | 缺失或指向不存在文件 → 不装载 |
 | `layouts` | 仅 widget | `1x1` `2x1` `1x2` `2x2` `4x2` 的子集（≤ 5 项，去重）；缺省按 `1x1`/`2x1` 两档 | 非法项被剔除 |
+| `frameless` | 否（仅 widget） | 布尔值；`true` 时去掉宿主卡片的默认玻璃底、描边与内高光，由插件自绘完整卡面（代码型插件卡一律是独立卡片：不套宿主名称条 / 操作条 / 缩放手柄 / 部件设置面板，仍保留圆角裁切） | 非 `true` 按缺省带边框处理 |
 | `permissions` | 否 | `storage` `notify` `theme` `clipboard` `net` `exec` 子集 | 未知项被剔除；安装时向用户展示 |
 | `desc` | 建议 | ≤ 200 字符 | 截断 |
 | `preview` | 建议 | 相对路径，列表缩略图 | 缺失 → 商店无缩略图 |
@@ -84,7 +85,9 @@
 | `dd.clipboard.write(text)` | `Promise<void>` | 未授权 → reject |
 | `dd.fetchText(url)` | `Promise<{ status: number, ok: boolean, body: string }>` —— **不是裸字符串！** 解析 JSON 必须 `JSON.parse(r.body)` | 非 https、超时（8s）、超 512KB、未声明 net → reject |
 | `dd.exec(cmd)` | 主进程白名单命令 | 未授权 → reject |
-| `dd.detailOpen()` | 打开本卡详情窗口（等同双击） | 详情面板内 no-op |
+| `dd.detailOpen()` | 打开本卡详情窗口（需插件自行调用，如自建菜单 / 双击） | 详情面板内 no-op |
+| `dd.board.setLayout(layout)` | 切换本卡布局（`'1x1'…'4x2'`，须在 manifest.layouts 内）；只影响自己 | 无效布局 no-op |
+| `dd.board.remove()` | 把本卡从桌面移除 | 详情面板内 no-op |
 | `dd.ui.capture(kind)` / `dd.ui.release(kind)` | kind ∈ `contextmenu` \| `dblclick`；接管后宿主不再转发该事件 | — |
 | `dd.log(...args)` | 宿主控制台，前缀 `[plugin:<id>]` | — |
 
@@ -97,7 +100,7 @@
 
 开放性归开放性，以下几条是环境决定的硬约束：
 
-1. **MUST** `body { background: transparent }`——卡片底色由宿主/皮肤给，插件透明叠加。想要自己的底色就画在 body 的 `background` 上（如渐变），但**不要**写不透明纯色底导致卡片轮廓突兀时无法融合（自绘底色是 MAY，霓虹时钟就是例子）。
+1. **MUST** `body { background: transparent }`——卡片底色由宿主/皮肤给，插件透明叠加。想要自己的底色就画在 body 的 `background` 上（如渐变），但**不要**写不透明纯色底导致卡片轮廓突兀时无法融合（自绘底色是 MAY，霓虹时钟就是例子）；若希望连宿主默认边框/玻璃底也一起去掉，在清单声明 `"frameless": true`（参考 sample-neon）。
 2. **MUST NOT** 写 `color-scheme: dark/light`（CSS 或 meta）——Chromium 会给帧铺一层不透明底色，透明背景直接失效。
 3. **MUST NOT** 使用 `eval` / `new Function` / `setTimeout('字符串')`——宿主 CSP 无 `unsafe-eval`，会抛 `EvalError`。表达式计算请手写函数表（参考 unit-converter 的温度换算）。
 4. **MUST** 若使用 `hidden` 属性控制显隐，CSS 里**必须**补 `[hidden] { display: none !important }`——任何对同一元素设置的 `display`（如 `.panel { display: flex }`）都会覆盖 `hidden` 的 UA 样式，造成双布局叠加泄漏（sample-neon 踩过的坑）。
@@ -110,12 +113,13 @@
 | 事件 | 默认归属 | 插件可否接管 |
 | --- | --- | --- |
 | 拖拽移动卡片 | 宿主（SDK 捕获手势转发） | **MUST NOT** 阻止 |
-| 双击 → 详情窗口 | 宿主 | MAY `dd.ui.capture('dblclick')` 接管（接管后宿主不再开详情） |
-| 右键 → 布局菜单 | 宿主 | MAY `dd.ui.capture('contextmenu')` 接管自建菜单 |
+| 双击 | 插件（代码型插件卡宿主不处理） | MAY `dd.ui.capture('dblclick')` 自行处理；要详情由插件调 `dd.detailOpen()` |
+| 右键 → 插件自建菜单 | 插件 | **SHOULD** `dd.ui.capture('contextmenu')` 自建菜单；代码型插件卡宿主不再弹布局/设置菜单 |
 | 浏览器默认右键菜单 | 不弹出 | — |
 
-- 接管后插件**自己** `preventDefault` 并自行处理；`dd.ui.release(kind)` 交还宿主。
-- **SHOULD** 自建菜单里提供"还原宿主菜单"入口（参考 sample-neon）。
+- 代码型插件卡是独立卡片：不套宿主名称条 / 操作条 / 缩放手柄 / 部件设置面板；布局切换与移除
+  由插件自建菜单调用 `dd.board.setLayout(layout)` / `dd.board.remove()` 完成（参考 sample-neon、unit-converter）。
+- 接管后插件**自己** `preventDefault` 并自行处理；`dd.ui.release(kind)` 交还宿主（插件卡上右键交还后无菜单）。
 
 ## 7. 联网与数据
 
@@ -153,7 +157,21 @@ node scripts/lint-plugin.mjs path/to/plugin-dir --pack
 node scripts/create-plugin.mjs my-plugin-id
 ```
 
-签名发布（可选）用 `scripts/sign-plugin.mjs`。
+签名发布（可选，商店徽标从「未验证」变「已验证」）：
+
+```bash
+# 1) 首次：生成 Ed25519 密钥对（公钥需嵌进 src/main/plugin-sign.ts 的 PLUGIN_SIGN_PUBLIC_KEY）
+node scripts/sign-plugin.mjs genkeys
+# 2) 对插件目录签名（写包根 signature.json；改动任何白名单文件后必须重签）
+node scripts/sign-plugin.mjs sign path/to/plugin-dir
+# 3) 本地自检
+node scripts/sign-plugin.mjs verify path/to/plugin-dir
+# 4) 重新打包并重新导入（已装旧包不会自动带签名）
+node scripts/lint-plugin.mjs path/to/plugin-dir --pack
+```
+
+- 签的是「manifest 语义内容 + 白名单文件 sha256」：签名后再改 manifest/代码/HTML/CSS 会变「签名无效」，必须重签。
+- 官方内置包显示「官方」；第三方包只有签名且与宿主内置公钥配对才显示「已验证」。
 
 ---
 

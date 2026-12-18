@@ -4,6 +4,7 @@ import { prewarmCtxMenu, useCtxMenu, type MenuItem } from '../ContextMenu'
 import { IconClose, IconLock, IconSliders } from '../Icons'
 import { LAYOUTS, nearestLayout, type WidgetLayout, type WidgetSize } from '../../../shared/widgets'
 import { SEARCH_WIDTHS } from './searchConfig'
+import { pluginIdOfType } from '../../../shared/plugin-id'
 import type { WidgetConfig } from '../../../shared/types'
 
 /**
@@ -36,6 +37,7 @@ export function Chrome({
   name,
   focusOnTap,
   bare,
+  frameless,
   children
 }: {
   id: string
@@ -43,10 +45,14 @@ export function Chrome({
   focusOnTap?: boolean
   /** 无壳模式：不画卡片背景/边框/名称条，只保留内容本身（搜索框一类控件用） */
   bare?: boolean
+  /** 去边框模式：去掉宿主默认玻璃底/描边/内高光，由插件自绘卡面；仍保留圆角裁切与名称条 */
+  frameless?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const t = useT()
   const { size: widgetSize, layout: widgetLayout, type: widgetType } = useWidgetEnv()
+  // 代码型插件是自带界面与菜单的独立卡片：不套宿主操作条 / 缩放手柄 / 部件设置菜单
+  const isPlugin = !!pluginIdOfType(widgetType)
   const { open: openMenu, node: menuNode } = useCtxMenu()
   // 小部件外观与「通用 → 外观」完全解耦：每种部件在 widget.css「v5 单部件独立配色」
   // 里自带材质与强调色（纸卡 / 暖便签 / 石墨数据卡 / 彩卡），切主题不会把它们刷成一个色。
@@ -250,7 +256,7 @@ export function Chrome({
     <div
       className={`w-frame w-frame--${widgetSize}${widgetLayout ? ` w-frame--${widgetLayout}` : ''}${
         bare ? ' w-frame--bare' : ''
-      }${dragging ? ' w-frame--dragging' : ''}`}
+      }${frameless ? ' w-frame--frameless' : ''}${isPlugin ? ' w-frame--plugin' : ''}${dragging ? ' w-frame--dragging' : ''}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -262,6 +268,8 @@ export function Chrome({
         const t = e.target as HTMLElement
         if (t.closest('button, input, textarea, select, a, [contenteditable="true"]')) return
         if (dragMovedRef.current) return
+        // 插件卡双击默认归插件自己（独立卡片，不套宿主详情）；要用详情由插件调用 dd.detailOpen()
+        if (isPlugin) return
         if (widgetType === 'search') {
           openSettings(e)
           return
@@ -271,6 +279,8 @@ export function Chrome({
       onClickCapture={onClickCapture}
       onContextMenu={(e) => {
         e.preventDefault()
+        // 插件卡右键完全归插件自己（插件自建菜单），宿主不再弹部件布局/设置菜单
+        if (isPlugin) return
         // 搜索框是一维控件：布局菜单换成宽度档位（高度固定）
         const isSearch = widgetType === 'search'
         const layoutItems: MenuItem[] = isSearch
@@ -316,8 +326,8 @@ export function Chrome({
         >
           {children}
         </div>
-        {/* 右下角调节手柄：标准尺寸可用；迷你图块保持固定比例 */}
-        {widgetSize === 'std' && widgetType !== 'search' && (
+        {/* 右下角调节手柄：标准尺寸可用；迷你图块保持固定比例；插件卡不套宿主手柄 */}
+        {!isPlugin && widgetSize === 'std' && widgetType !== 'search' && (
           <div
             className="widget-resize"
             onPointerDown={onResizePointerDown}
@@ -344,22 +354,25 @@ export function Chrome({
           </div>
         )}
       </div>
-      {/* 悬停操作条落在卡下名称条里：不遮挡卡内控件；顺序与分区一致：设置 → 固定 → 关闭 */}
-      <div className="widget-bar" title={locked ? t('widget.bar.locked') : t('widget.bar.drag')}>
-        <button className="widget-pin" onClick={openSettings} title={t('widget.pin.title')}>
-          <IconSliders size={13} />
-        </button>
-        <button
-          className={`widget-pin widget-lock${locked ? ' on' : ''}`}
-          onClick={toggleLocked}
-          title={locked ? t('widget.lock.on') : t('widget.lock.off')}
-        >
-          <IconLock size={12} filled={locked} />
-        </button>
-        <button className="widget-close" onClick={requestClose} title={t('widget.close.title')}>
-          <IconClose size={12} />
-        </button>
-      </div>
+      {/* 悬停操作条落在卡下名称条里：不遮挡卡内控件；顺序与分区一致：设置 → 固定 → 关闭。
+          插件卡不渲染：名称 / 布局 / 移除都归插件自己的菜单与设置页管理 */}
+      {!isPlugin && (
+        <div className="widget-bar" title={locked ? t('widget.bar.locked') : t('widget.bar.drag')}>
+          <button className="widget-pin" onClick={openSettings} title={t('widget.pin.title')}>
+            <IconSliders size={13} />
+          </button>
+          <button
+            className={`widget-pin widget-lock${locked ? ' on' : ''}`}
+            onClick={toggleLocked}
+            title={locked ? t('widget.lock.on') : t('widget.lock.off')}
+          >
+            <IconLock size={12} filled={locked} />
+          </button>
+          <button className="widget-close" onClick={requestClose} title={t('widget.close.title')}>
+            <IconClose size={12} />
+          </button>
+        </div>
+      )}
       <div className="w-label">{label}</div>
     </div>
   )

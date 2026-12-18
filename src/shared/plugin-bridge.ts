@@ -30,6 +30,8 @@ export type BridgeMethod =
   | 'exec.open'
   | 'log'
   | 'detail.open'
+  | 'board.layout'
+  | 'board.remove'
 
 export const BRIDGE_METHODS: BridgeMethod[] = [
   'storage.get',
@@ -42,7 +44,9 @@ export const BRIDGE_METHODS: BridgeMethod[] = [
   'net.fetch',
   'exec.open',
   'log',
-  'detail.open'
+  'detail.open',
+  'board.layout',
+  'board.remove'
 ]
 
 /**
@@ -61,7 +65,10 @@ export const BRIDGE_PERMISSION: Record<BridgeMethod, PluginPermission | null> = 
   'exec.open': 'exec',
   log: null,
   // 打开自己这张卡的「放大详情」：无副作用（打不开就是 no-op），不设权限门槛
-  'detail.open': null
+  'detail.open': null,
+  // 调整自己这张卡的布局 / 从桌面移除自己：只作用于本卡片，由插件自建菜单调用
+  'board.layout': null,
+  'board.remove': null
 }
 
 export function isBridgeMethod(v: unknown): v is BridgeMethod {

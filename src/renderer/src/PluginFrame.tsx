@@ -42,6 +42,7 @@ import {
   type MemReloadState
 } from '../../shared/plugin-bridge'
 import { pluginUrl } from '../../shared/plugins'
+import { isWidgetLayout } from '../../shared/widgets'
 import { useT } from './i18n'
 import type { MsgKey } from '../../shared/locales'
 
@@ -310,6 +311,18 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
       // 插件卡里的「展开看大」：等价于用户双击这张卡（没有实例 id 就视为 no-op）
       if (method === 'detail.open') {
         if (dragId) window.api.widgetDetailOpen(dragId)
+        send({ id: req.id, ok: true })
+        return
+      }
+      // 插件自建菜单里的「改布局 / 移除自己」：只作用于当前这张卡
+      if (method === 'board.layout') {
+        const layout = (req.params as { layout?: unknown } | undefined)?.layout
+        if (dragId && isWidgetLayout(layout)) void window.api.widgetSetLayout(dragId, layout)
+        send({ id: req.id, ok: true })
+        return
+      }
+      if (method === 'board.remove') {
+        if (dragId) void window.api.removeWidget(dragId)
         send({ id: req.id, ok: true })
         return
       }

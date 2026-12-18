@@ -697,3 +697,15 @@ export function IconInfo(p: IconProps): React.JSX.Element {
     </Svg>
   )
 }
+
+/** 放大 / 还原（详情面板一键放大） */
+export function IconExpand(p: IconProps): React.JSX.Element {
+  return (
+    <Svg {...p}>
+      <path d="M15 3h6v6" />
+      <path d="M9 21H3v-6" />
+      <path d="M21 3l-7 7" />
+      <path d="M3 21l7-7" />
+    </Svg>
+  )
+}

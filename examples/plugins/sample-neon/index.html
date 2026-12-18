@@ -4,11 +4,10 @@
   <meta charset="utf-8" />
   <title>霓虹时钟</title>
   <!--
-    开放性示范：这份样式刻意与宿主官方部件完全不同 ——
-    · 不调用 dd.theme.get()，配色完全自己定（霓虹暗色，宿主切浅色主题它也不变）
-    · 排版自定：大字霓虹发光 + SVG 进度环
-    · 右键菜单自建：dd.ui.capture('contextmenu') 接管，宿主默认布局菜单不再弹
-    · 网络图片：CSP img-src 已放开 https:，CDN 图标可以直接引用
+    iTab / iOS 小组件风格的彩色材质卡示范：
+    · 不调用 dd.theme.get()，配色与材质完全自定（三套渐变材质，跟随右键菜单切换）
+    · 排版自定：iOS 大数字时间 + 柔和进度环 + 玻璃胶囊日期
+    · 右键菜单自建：dd.ui.capture('contextmenu') 接管（复制时间 / 配色 / 布局 / 移除自己）
   -->
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -16,76 +15,161 @@
        必须显式补一条，否则 2x2 面板会泄漏到 1x1 卡面上叠加渲染 */
     [hidden] { display: none !important; }
     html, body { height: 100%; background: transparent; overflow: hidden; }
+    :root {
+      --a: #7c9bff;
+      --b: #c084fc;
+      --bg1: #1b2266;
+      --bg2: #3b2a9e;
+      --bg3: #7c3aed;
+    }
     body {
-      /* 自己的霓虹暗底，与宿主主题无关 */
-      background: radial-gradient(120% 120% at 30% 20%, #17103a 0%, #0a081d 55%, #05040f 100%);
-      color: #e8f6ff;
-      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #fff;
+      font-family: system-ui, -apple-system, "SF Pro Display", "Segoe UI", sans-serif;
       user-select: none;
+      -webkit-font-smoothing: antialiased;
       display: grid;
       place-items: center;
+      background:
+        radial-gradient(90% 80% at 15% 5%, color-mix(in srgb, var(--b) 42%, transparent) 0%, transparent 60%),
+        radial-gradient(85% 80% at 95% 100%, color-mix(in srgb, var(--a) 38%, transparent) 0%, transparent 62%),
+        linear-gradient(150deg, var(--bg1) 0%, var(--bg2) 55%, var(--bg3) 100%);
+    }
+    /* 卡面内高光（与宿主 22px 圆角工艺一致，不靠外投影） */
+    body::after {
+      content: ''; position: fixed; inset: 0; pointer-events: none;
+      border-radius: inherit;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -1px 0 rgba(0, 0, 0, .16);
     }
 
-    /* ===== 卡面（1x1）：进度环 + 极简时分 ===== */
-    .ring-wrap { position: relative; width: 82%; aspect-ratio: 1; }
-    svg.ring { width: 100%; height: 100%; transform: rotate(-90deg); }
-    .ring circle.track { fill: none; stroke: rgba(120, 90, 255, .18); stroke-width: 5; }
+    /* ===== 1x1 卡面：进度环 + iOS 时间 ===== */
+    .ring-wrap { position: relative; width: 78%; aspect-ratio: 1; container-type: inline-size; }
+    svg.ring { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+    .ring circle.track { fill: none; stroke: rgba(255, 255, 255, .18); stroke-width: 5; }
     .ring circle.bar {
       fill: none; stroke: url(#neonGrad); stroke-width: 5; stroke-linecap: round;
-      filter: drop-shadow(0 0 4px rgba(0, 229, 255, .8));
       transition: stroke-dashoffset .5s cubic-bezier(.4, 0, .2, 1);
     }
-    .ring-center {
-      position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
-    }
+    .ring-center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
     .t-hm {
-      font-size: clamp(15px, 26cqw, 30px);
-      font-weight: 700; letter-spacing: 1px; line-height: 1.05;
-      color: #d7fbff;
-      text-shadow: 0 0 6px rgba(0, 229, 255, .9), 0 0 18px rgba(0, 229, 255, .35);
-      font-variant-numeric: tabular-nums;
+      font-size: clamp(20px, 27cqw, 34px);
+      font-weight: 800; letter-spacing: -.5px; line-height: 1;
+      color: #fff; font-variant-numeric: tabular-nums;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, .25);
     }
-    .t-sec { font-size: clamp(9px, 12cqw, 13px); color: #9d8cff; letter-spacing: 3px; margin-top: 3px; }
-    .ring-wrap, .panel { container-type: inline-size; }
+    .t-sec {
+      display: inline-block; margin-top: 5px; padding: 2px 8px;
+      font-size: clamp(9px, 10cqw, 12px); font-weight: 600;
+      color: rgba(255, 255, 255, .88); letter-spacing: 1px;
+      background: rgba(255, 255, 255, .16); border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
 
-    /* ===== 详情/大卡（2x2）：自排版 ===== */
-    .panel { width: 100%; height: 100%; padding: 12cqw 5cqw; display: flex; flex-direction: column; }
-    .p-head { display: flex; align-items: center; gap: 8px; }
-    .p-head img.net-icon { width: 22px; height: 22px; }  /* 网络图片：CDN 直引 */
-    .p-head .fallback { width: 22px; height: 22px; display: none; place-items: center; background: rgba(120,90,255,.2); border-radius: 6px; font-size: 12px; }
+    /* ===== 大卡（2x1 / 1x2 / 2x2 / 4x2）：容器查询自适应排版 ===== */
+    .panel {
+      width: 100%; height: 100%; padding: 14px 16px;
+      display: flex; flex-direction: column;
+      container-type: size;
+    }
+    .p-head { display: flex; align-items: center; gap: 7px; }
+    .p-badge {
+      width: 22px; height: 22px; flex: none; display: grid; place-items: center;
+      border-radius: 7px; background: rgba(255, 255, 255, .18);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    }
+    .p-badge svg { width: 13px; height: 13px; color: #fff; }
     .p-title {
-      font-size: 11px; letter-spacing: 5px; color: #9d8cff; text-transform: uppercase;
+      font-size: 10.5px; font-weight: 600; letter-spacing: 1.5px;
+      color: rgba(255, 255, 255, .78); text-transform: uppercase;
     }
     .p-time {
       margin: auto 0;
-      font-size: clamp(34px, 22cqw, 72px); font-weight: 800; line-height: 1;
-      color: #d7fbff; font-variant-numeric: tabular-nums;
-      text-shadow: 0 0 8px rgba(0, 229, 255, .9), 0 0 30px rgba(255, 79, 216, .35);
+      display: flex; align-items: baseline; gap: 6px;
+      font-size: clamp(26px, min(22cqw, 34cqh), 72px);
+      font-weight: 800; line-height: 1; letter-spacing: -1.5px;
+      color: #fff; font-variant-numeric: tabular-nums;
+      text-shadow: 0 4px 18px rgba(0, 0, 0, .22);
     }
-    .p-time .ampm { font-size: .28em; color: #ff4fd8; vertical-align: super; letter-spacing: 2px; margin-left: 6px; }
-    .p-foot { display: flex; justify-content: space-between; font-size: 10px; color: #6f6aa8; letter-spacing: 1px; }
-    .p-date { color: #b9a8ff; }
+    .p-time .ampm {
+      font-size: .24em; font-weight: 700; letter-spacing: .5px;
+      color: #fff; padding: .28em .6em; border-radius: 999px;
+      background: rgba(255, 255, 255, .2);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      align-self: center;
+    }
+    .p-foot { display: flex; align-items: center; gap: 7px; }
+    .p-pill {
+      font-size: 10.5px; font-weight: 600; letter-spacing: .3px;
+      color: rgba(255, 255, 255, .92);
+      padding: 4px 9px; border-radius: 999px;
+      background: rgba(255, 255, 255, .16);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22);
+      backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      white-space: nowrap;
+    }
+    @container (max-width: 190px) {
+      .panel { padding: 12px 12px; }
+      .p-title { display: none; }
+      .p-foot { flex-direction: column; align-items: flex-start; gap: 4px; }
+    }
+    @container (max-height: 180px) {
+      .panel { padding: 10px 14px; }
+      .p-time { margin: auto 0; }
+      .p-foot { display: none; }
+    }
 
-    /* ===== 自建右键菜单（完全插件自己的交互） ===== */
+    /* ===== 自建右键菜单（iOS 玻璃菜单，紧凑布局适配 1x1 卡面） ===== */
     #ownMenu {
       position: fixed; display: none; z-index: 9;
-      background: rgba(20, 14, 48, .96); border: 1px solid rgba(157, 140, 255, .5);
-      border-radius: 8px; padding: 4px; min-width: 120px;
-      box-shadow: 0 6px 24px rgba(0, 0, 0, .55), 0 0 10px rgba(157, 140, 255, .25);
-      backdrop-filter: blur(6px);
+      min-width: 126px; max-width: calc(100vw - 8px);
+      padding: 4px; color: #fff; overflow: hidden;
+      background: rgba(24, 24, 44, .74);
+      border: 1px solid rgba(255, 255, 255, .18);
+      border-radius: 13px;
+      box-shadow: 0 12px 30px rgba(8, 8, 24, .45), inset 0 1px 0 rgba(255, 255, 255, .16);
+      backdrop-filter: blur(22px) saturate(1.5); -webkit-backdrop-filter: blur(22px) saturate(1.5);
+      animation: menuIn .13s cubic-bezier(.2, .8, .2, 1);
     }
-    #ownMenu button {
-      display: block; width: 100%; border: 0; background: none; cursor: pointer;
-      color: #d7e4ff; font-size: 12px; text-align: left;
-      padding: 6px 10px; border-radius: 5px; font-family: inherit;
+    @keyframes menuIn { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
+    #ownMenu .mi {
+      display: flex; align-items: center; gap: 6px;
+      width: 100%; border: 0; border-radius: 9px; background: none; cursor: pointer;
+      color: #fff; font-size: 11.5px; font-weight: 500; line-height: 1;
+      padding: 7px 8px; font-family: inherit; text-align: left;
+      transition: background .12s;
     }
-    #ownMenu button:hover { background: rgba(157, 140, 255, .22); color: #fff; }
-    #ownMenu .sep { height: 1px; margin: 4px 6px; background: rgba(157, 140, 255, .3); }
-    #ownMenu .on::after { content: ' ✓'; color: #00e5ff; }
+    #ownMenu .mi svg { width: 12px; height: 12px; flex: none; opacity: .82; }
+    #ownMenu .mi:hover { background: rgba(255, 255, 255, .16); }
+    #ownMenu .mi:active { background: rgba(255, 255, 255, .24); }
+    #ownMenu .mi.muted { color: rgba(255, 255, 255, .68); }
+    #ownMenu .sep { height: 1px; margin: 3px 6px; background: rgba(255, 255, 255, .13); }
+    #ownMenu .swatches { display: flex; align-items: center; gap: 6px; padding: 4px 8px 5px; }
+    #ownMenu .slabel { font-size: 10px; font-weight: 600; color: rgba(255, 255, 255, .62); margin-right: 2px; white-space: nowrap; }
+    #ownMenu .swatch {
+      width: 18px; height: 18px; flex: none; padding: 0; cursor: pointer;
+      border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .32);
+      transition: transform .12s, border-color .12s;
+    }
+    #ownMenu .swatch:hover { transform: scale(1.13); }
+    #ownMenu .swatch.on { border-color: rgba(255, 255, 255, .95); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .28); }
+    #ownMenu .pill {
+      height: 18px; min-width: 30px; padding: 0 7px; flex: none; cursor: pointer;
+      border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, .28);
+      background: none; color: rgba(255, 255, 255, .82);
+      font-size: 10px; font-weight: 600; line-height: 1; font-family: inherit;
+      transition: background .12s, border-color .12s;
+    }
+    #ownMenu .pill:hover { background: rgba(255, 255, 255, .16); }
+    #ownMenu .pill.on { border-color: rgba(255, 255, 255, .95); background: rgba(255, 255, 255, .18); color: #fff; }
+    #ownMenu .mi.danger { color: #ff9aa8; }
+    #ownMenu .mi.danger:hover { background: rgba(255, 99, 120, .22); }
     #toast {
-      position: fixed; left: 50%; bottom: 10%; transform: translateX(-50%);
-      background: rgba(0, 229, 255, .16); color: #aef4ff; border: 1px solid rgba(0, 229, 255, .5);
-      padding: 4px 12px; border-radius: 999px; font-size: 11px;
+      position: fixed; left: 50%; bottom: 12%; transform: translateX(-50%);
+      background: rgba(255, 255, 255, .2); color: #fff;
+      border: 1px solid rgba(255, 255, 255, .22);
+      padding: 5px 14px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
       opacity: 0; transition: opacity .25s; pointer-events: none;
     }
     #toast.show { opacity: 1; }
@@ -97,7 +181,7 @@
     <svg class="ring" viewBox="0 0 100 100">
       <defs>
         <linearGradient id="neonGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stop-color="#00e5ff" /><stop offset="1" stop-color="#ff4fd8" />
+          <stop offset="0" stop-color="#7c9bff" /><stop offset="1" stop-color="#c084fc" />
         </linearGradient>
       </defs>
       <circle class="track" cx="50" cy="50" r="45" />
@@ -111,19 +195,20 @@
     </div>
   </div>
 
-  <!-- 2x2 大卡 -->
+  <!-- 大卡面板 -->
   <div class="panel" id="v22" hidden>
     <div class="p-head">
-      <!-- 网络图片：CSP img-src https: 放开后 CDN 图标可以直接用；加载失败自动换占位 -->
-      <img class="net-icon" alt="" src="https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/1f31f.svg"
-           onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />
-      <span class="fallback">★</span>
-      <span class="p-title">Neon Clock</span>
+      <span class="p-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+        </svg>
+      </span>
+      <span class="p-title">Clock</span>
     </div>
     <div class="p-time"><span id="hm22">--:--</span><span class="ampm" id="ampm22"></span></div>
     <div class="p-foot">
-      <span class="p-date" id="date22">—</span>
-      <span id="wk22">—</span>
+      <span class="p-pill" id="date22">—</span>
+      <span class="p-pill" id="wk22">—</span>
     </div>
   </div>
 
@@ -135,9 +220,9 @@
   <script>
     const THEME_KEY = 'neon-accent'
     const THEMES = {
-      cyan: ['#00e5ff', '#ff4fd8'],
-      gold: ['#ffd166', '#ff8f3f'],
-      lime: ['#a8ff60', '#00e5ff']
+      cyan: { label: '星夜', a: '#7c9bff', b: '#c084fc', bg: ['#1b2266', '#3b2a9e', '#7c3aed'] },
+      gold: { label: '日落', a: '#ffd08a', b: '#ff8fab', bg: ['#5b2440', '#9d3c4f', '#e0663a'] },
+      lime: { label: '薄荷', a: '#6ee7d8', b: '#86efac', bg: ['#0f3d4a', '#0f766e', '#2563eb'] }
     }
     let theme = 'cyan'
 
@@ -162,15 +247,16 @@
     }
 
     function applyTheme() {
-      const [a, b] = THEMES[theme] || THEMES.cyan
+      const t = THEMES[theme] || THEMES.cyan
+      const root = document.documentElement.style
+      root.setProperty('--a', t.a)
+      root.setProperty('--b', t.b)
+      root.setProperty('--bg1', t.bg[0])
+      root.setProperty('--bg2', t.bg[1])
+      root.setProperty('--bg3', t.bg[2])
       const grad = document.querySelectorAll('#neonGrad stop')
-      if (grad[0]) grad[0].setAttribute('stop-color', a)
-      if (grad[1]) grad[1].setAttribute('stop-color', b)
-      const style = document.createElement('style')
-      style.textContent =
-        `.t-hm,.p-time{color:#fff;text-shadow:0 0 6px ${a}e6,0 0 18px ${b}59}` +
-        `.t-sec,.p-title{color:${b}}`
-      document.head.appendChild(style)
+      if (grad[0]) grad[0].setAttribute('stop-color', t.a)
+      if (grad[1]) grad[1].setAttribute('stop-color', t.b)
     }
 
     const WK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -191,35 +277,88 @@
     }
 
     // ===== 自建右键菜单：接管宿主默认行为 =====
-    // dd.ui.capture('contextmenu') 之后，宿主布局菜单不再弹，右键完全归本插件
+    // dd.ui.capture('contextmenu') 之后，右键完全归本插件：布局与移除走 dd.board
+    const ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+    const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'
+    const LAYOUTS = [['1x1', '1×1'], ['2x2', '2×2']]
     function setupOwnMenu() {
       dd.ui.capture('contextmenu')
       const menu = document.getElementById('ownMenu')
+      const hide = () => { menu.style.display = 'none' }
+      const addItem = (label, icon, fn, cls) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = 'mi' + (cls ? ' ' + cls : '')
+        b.innerHTML = icon
+        b.appendChild(document.createTextNode(label))
+        b.addEventListener('click', () => { hide(); fn() })
+        menu.appendChild(b)
+      }
+      const addSep = () => {
+        const sep = document.createElement('div')
+        sep.className = 'sep'
+        menu.appendChild(sep)
+      }
       document.addEventListener('contextmenu', (e) => {
         e.preventDefault()
+        if (menu.contains(e.target)) return
         menu.innerHTML = ''
-        for (const item of [
-          ['复制时间', copyTime],
-          ...Object.keys(THEMES).map((k) => [`配色 · ${k}`, () => pickTheme(k), k === theme]),
-          null,
-          ['还原宿主右键菜单', () => { dd.ui.release('contextmenu'); menu.style.display = 'none' }]
-        ]) {
-          // null = 分隔线；先判空再解构（null 解构会 TypeError）
-          if (!item) { const sep = document.createElement('div'); sep.className = 'sep'; menu.appendChild(sep); continue }
-          const [label, fn, on] = item
-          const b = document.createElement('button')
-          b.textContent = label
-          if (on) b.classList.add('on')
-          b.onclick = () => { menu.style.display = 'none'; fn() }
-          menu.appendChild(b)
+        addItem('复制时间', ICON_COPY, copyTime)
+        addSep()
+        const row = document.createElement('div')
+        row.className = 'swatches'
+        const lab = document.createElement('span')
+        lab.className = 'slabel'
+        lab.textContent = '配色'
+        row.appendChild(lab)
+        for (const k of Object.keys(THEMES)) {
+          const t = THEMES[k]
+          const sw = document.createElement('button')
+          sw.type = 'button'
+          sw.className = 'swatch' + (k === theme ? ' on' : '')
+          sw.title = t.label
+          sw.setAttribute('aria-label', `${t.label}配色`)
+          sw.style.background = `linear-gradient(135deg, ${t.a}, ${t.b})`
+          sw.addEventListener('click', () => { hide(); pickTheme(k) })
+          row.appendChild(sw)
+        }
+        menu.appendChild(row)
+        // 详情面板（layout=null）只展示内容：布局与移除只属于桌面卡片
+        const cur = dd.env.layout
+        if (cur) {
+          addSep()
+          const lrow = document.createElement('div')
+          lrow.className = 'swatches'
+          const llab = document.createElement('span')
+          llab.className = 'slabel'
+          llab.textContent = '布局'
+          lrow.appendChild(llab)
+          for (const [k, text] of LAYOUTS) {
+            const b = document.createElement('button')
+            b.type = 'button'
+            b.className = 'pill' + (k === cur ? ' on' : '')
+            b.textContent = text
+            b.addEventListener('click', () => { hide(); if (k !== cur) dd?.board?.setLayout?.(k) })
+            lrow.appendChild(b)
+          }
+          menu.appendChild(lrow)
+          addSep()
+          addItem('从桌面移除', ICON_TRASH, () => { dd?.board?.remove?.() }, 'danger')
         }
         menu.style.display = 'block'
-        // 贴着光标，别超出卡面
+        // 贴着光标弹出，钳制在卡面内（1x1 小卡也不会被裁掉）
         const pad = 4
-        menu.style.left = Math.min(e.clientX, innerWidth - menu.offsetWidth - pad) + 'px'
-        menu.style.top = Math.min(e.clientY, innerHeight - menu.offsetHeight - pad) + 'px'
+        const mw = menu.offsetWidth
+        const mh = menu.offsetHeight
+        const left = Math.max(pad, Math.min(e.clientX, innerWidth - mw - pad))
+        const top = Math.max(pad, Math.min(e.clientY, innerHeight - mh - pad))
+        menu.style.left = left + 'px'
+        menu.style.top = top + 'px'
       })
-      document.addEventListener('click', () => { menu.style.display = 'none' })
+      document.addEventListener('pointerdown', (e) => { if (!menu.contains(e.target)) hide() }, true)
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide() })
+      window.addEventListener('blur', hide)
+      window.addEventListener('resize', hide)
     }
 
     async function copyTime() {

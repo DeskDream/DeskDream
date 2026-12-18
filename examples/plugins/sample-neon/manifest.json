@@ -1,11 +1,18 @@
 {
   "id": "sample-neon",
   "name": "霓虹时钟 · 开放性示范",
-  "version": "1.0.0",
+  "version": "1.0.5",
   "kind": "widget",
   "apiVersion": 1,
-  "desc": "示范插件可以完全自定义风格：霓虹渐变配色、自绘 SVG 进度环、自建右键菜单（dd.ui.capture）、网络图片（CSP img-src https:）—— 不跟随宿主主题",
+  "desc": "iTab/iOS 小组件风格示范：frameless 去掉宿主默认边框、星夜/日落/薄荷三套彩色材质、iOS 大数字排版与玻璃进度环、自建右键菜单（复制时间 / 配色 / 布局 / 移除）—— 不跟随宿主主题，不套宿主部件设置",
   "entry": "index.html",
-  "layouts": ["1x1", "2x2"],
-  "permissions": ["storage", "clipboard"]
+  "layouts": [
+    "1x1",
+    "2x2"
+  ],
+  "frameless": true,
+  "permissions": [
+    "storage",
+    "clipboard"
+  ]
 }

@@ -118,13 +118,18 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       /** 交给系统默认程序打开（只接受 http/https/mailto），不是执行任意命令 */
       open: function (url) { return call('exec.open', { target: url }) }
     },
-    /** 打开本卡片的「放大详情」面板（等同用户双击卡片） */
+    /** 打开本卡片的「放大详情」面板（插件自行调用，如自建菜单 / 双击） */
     detailOpen: function () { return call('detail.open').catch(function () {}) },
+    /** 本卡片自身的布局 / 移除：供插件自建菜单调用，只影响自己 */
+    board: {
+      setLayout: function (layout) { return call('board.layout', { layout: layout }).catch(function () {}) },
+      remove: function () { return call('board.remove').catch(function () {}) }
+    },
     ui: {
       /**
-       * 接管宿主默认处理的界面事件：'contextmenu'（右键 → 宿主布局菜单）、
-       * 'dblclick'（双击 → 宿主打开详情面板）。接管后这些事件不再转发宿主，
-       * 插件自己 addEventListener 处理即可——比如自建右键菜单、双击播放动画。
+       * 接管界面事件：'contextmenu'（右键 → 插件自建菜单，宿主不提供菜单）、
+       * 'dblclick'（双击 → 插件自己处理，宿主不代开详情）。接管后这些事件不再转发宿主，
+       * 插件自己 addEventListener 处理即可——比如自建右键菜单、双击播放动画或调 dd.detailOpen()。
        * 可传数组一次接管多个；浏览器默认右键菜单仍然不弹，无需自己 preventDefault。
        */
       capture: function (kinds) {

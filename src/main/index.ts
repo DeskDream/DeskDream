@@ -1,4 +1,5 @@
 import { IPC } from '../shared/ipc'
+import koffi from 'koffi'
 import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, powerMonitor, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
@@ -60,6 +61,7 @@ import {
   clearLayeredStyle,
   refreshDesktopWallpaper,
   hwndState,
+  isDesktopForeground,
   placeAboveDesktopLayer,
   registerDesktopWindow,
   setNoActivate
@@ -88,10 +90,39 @@ protocol.registerSchemesAsPrivileged([petModelScheme, wallpaperScheme, pluginSch
 // Windows 用 AppUserModelID 归类任务栏按钮与通知；与安装器快捷方式使用同一个 appId
 app.setAppUserModelId('com.deskdream.app')
 
+// Electron 的单实例锁按 userData 目录划分：换 --user-data-dir 就能再开一份。
+// 再加一把系统级命名互斥量，保证同一登录会话里整个软件只跑一份
+let globalInstanceMutex: unknown = null
+function acquireGlobalInstanceLock(): boolean {
+  try {
+    const kernel32 = koffi.load('kernel32.dll')
+    const CreateMutexW = kernel32.func('__stdcall', 'CreateMutexW', 'uintptr_t', ['void *', 'int', 'str16'])
+    const GetLastError = kernel32.func('__stdcall', 'GetLastError', 'uint32', [])
+    const CloseHandle = kernel32.func('__stdcall', 'CloseHandle', 'int32', ['uintptr_t'])
+    const h = CreateMutexW(null, 0, 'Local\\DeskDream-Desktop-SingleInstance')
+    if (!h) return true
+    if (GetLastError() === 183) {
+      try {
+        CloseHandle(h)
+      } catch {
+        /* 退出在即 */
+      }
+      return false
+    }
+    globalInstanceMutex = h
+    return globalInstanceMutex !== null
+  } catch {
+    return true
+  }
+}
+
 // 系统右键「添加到分区」需要单实例锁：第二个实例退出并把 --dd-add 参数转交首实例。
 // 注意：app.quit() 在 ready 前调用时 whenReady 仍会触发，必须用标志挡住初始化
 let shouldQuit = false
 if (!app.requestSingleInstanceLock()) {
+  shouldQuit = true
+  app.quit()
+} else if (!acquireGlobalInstanceLock()) {
   shouldQuit = true
   app.quit()
 }
@@ -182,6 +213,24 @@ function restoreDesktopUI(): void {
   }
   showAllFences()
   showAllWidgets()
+}
+
+/** 通知控制中心同步总览「桌面」开关（主进程自动恢复显示后调用） */
+function broadcastDesktopSuppressed(): void {
+  const win = settingsWindow
+  if (win && !win.isDestroyed()) sendWhenReady(win, IPC.desktopSuppressedChanged, desktopSuppressed)
+}
+
+/** 桌面显示被抑制（总览「桌面」关 / 仅启动台模式）时，用户明确要求显示桌面：
+ *  显示桌面（Win+D）或从商店添加部件 → 整体恢复，保证「点了必有反应」 */
+function restoreSuppressedDesktop(): void {
+  if (desktopSuppressed) {
+    desktopSuppressed = false
+    showAllFences()
+    showAllWidgets()
+    broadcastDesktopSuppressed()
+  }
+  if (suppressDesktopUI) restoreDesktopUI()
 }
 
 // 应用图标：build/icon.ico（16-256 全尺寸），窗口类图标 + 托盘共用
@@ -817,6 +866,12 @@ function buildTrayMenu(): Menu {
       label: mt('tray.showDesktopFromLauncher'),
       click: () => restoreDesktopUI()
     })
+  } else if (desktopSuppressed) {
+    // 总览「桌面」开关关掉后，托盘也留一条恢复入口
+    items.push({
+      label: mt('tray.showDesktop'),
+      click: () => restoreSuppressedDesktop()
+    })
   }
   // 窗口入口收敛为控制中心；编辑 Dock、新建分区等操作都在控制中心里
   items.push(
@@ -1201,6 +1256,12 @@ app.whenReady().then(async () => {
   let lastHardRebuild = 0
   let tick = 0
   setInterval(() => {
+    // 总览「桌面」开关关掉后，用户按 Win+D / 任务栏「显示桌面」（前台回到桌面层）→ 自动恢复显示，
+    // 否则抑制期间看门狗全在休眠，点了显示桌面也没任何反应。
+    // 仅对总览开关生效：开机「仅启动台」模式是用户的启动偏好，不能被桌面点击意外解除
+    if (desktopSuppressed && isDesktopForeground()) {
+      restoreSuppressedDesktop()
+    }
     // 桌宠同样在桌面层：非置顶形态（desktop/ball/edge 且未开启置顶）显示桌面后
     // 会被壁纸层盖住，跟随/置顶形态保持系统置顶、不参与 z 序纠正
     const pet = petWindow
@@ -1745,6 +1806,7 @@ app.whenReady().then(async () => {
       showAllFences()
       showAllWidgets()
     }
+    broadcastDesktopSuppressed()
     return true
   })
   // 控制中心总览「隐藏桌面图标」开关：隐藏 / 显示系统桌面图标；选择持久化，开机按记录恢复
@@ -1802,10 +1864,16 @@ app.whenReady().then(async () => {
     if (typeof type !== 'string') return undefined
     const l = isWidgetLayout(layout) ? layout : undefined
     // 插件部件（plugin:<id>）：存在性与启用状态由 addWidget 内部复核，这里只放行格式
-    if (pluginIdOfType(type)) return addWidget(type as `plugin:${string}`, l)
+    const add = async (t: Parameters<typeof addWidget>[0]) => {
+      const cfg = await addWidget(t, l)
+      // 桌面正处于隐藏状态时添加：顺手恢复显示，否则加完看不到任何变化
+      if (cfg) restoreSuppressedDesktop()
+      return cfg
+    }
+    if (pluginIdOfType(type)) return add(type as `plugin:${string}`)
     // 按内置目录校验，新增内置类型（天气/监控/倒计时…）无需再改这里
     const hit = BUILTIN_WIDGETS.find((w) => w.type === type)
-    if (hit) return addWidget(hit.type, l)
+    if (hit) return add(hit.type)
     return undefined
   })
   ipcMain.handle(IPC.widgetSetLayout, (_e, id: string, layout: string) => {

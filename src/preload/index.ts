@@ -72,6 +72,11 @@ const api = {
   getDesktopSuppressed: (): Promise<boolean> => ipcRenderer.invoke(IPC.desktopGetSuppressed),
   setDesktopSuppressed: (on: boolean): Promise<boolean> =>
     ipcRenderer.invoke(IPC.desktopSetSuppressed, !!on),
+  onDesktopSuppressedChanged: (cb: (suppressed: boolean) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, suppressed: boolean): void => cb(suppressed)
+    ipcRenderer.on(IPC.desktopSuppressedChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.desktopSuppressedChanged, listener)
+  },
   /** 控制中心总览「桌面图标」开关：隐藏 / 显示系统桌面图标（null = 无法操作） */
   getDesktopIconsVisible: (): Promise<boolean | null> => ipcRenderer.invoke(IPC.deskIconsGet),
   setDesktopIconsVisible: (visible: boolean): Promise<boolean> =>
@@ -358,6 +363,8 @@ const api = {
       /** 代码型插件：走 iframe 沙箱，entry 是入口 HTML 的相对路径 */
       code?: boolean
       entry?: string
+      /** 部件卡去掉宿主默认底/描边，由插件自绘卡面 */
+      frameless?: boolean
     }[]
   > => ipcRenderer.invoke(IPC.pluginList),
   /** 导入插件包（zip / rar，旧格式自动合成清单） */
@@ -717,6 +724,14 @@ const api = {
   /** 详情面板内容高度上报（窗口底部伸缩） */
   widgetDetailMeasure: (height: number): void => {
     ipcRenderer.send(IPC.widgetDetailMeasure, height)
+  },
+  /** 插件详情面板手动调整窗口尺寸（拖四边/四角；edge 为被拖的边，缺省右下角） */
+  widgetDetailResize: (width: number, height: number, edge?: string): void => {
+    ipcRenderer.send(IPC.widgetDetailResize, width, height, edge)
+  },
+  /** 插件详情面板：放大到最大 / 还原 */
+  widgetDetailToggleMax: (): void => {
+    ipcRenderer.send(IPC.widgetDetailToggleMax)
   },
   openStore: (): void => {
     ipcRenderer.send(IPC.storeOpen)

@@ -28,7 +28,7 @@ const JUNK_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 const JUNK_DIRS = new Set(['node_modules', '.git', '.svn'])
 
 // 与 shared/plugin-sdk.ts 注入的 dd.* 键一致（dd.ui 的子方法单独放行）
-const SDK_TOP_KEYS = ['version', 'ready', 'env', 'can', 'storage', 'theme', 'notify', 'clipboard', 'fetchText', 'exec', 'detailOpen', 'ui', 'log']
+const SDK_TOP_KEYS = ['version', 'ready', 'env', 'can', 'storage', 'theme', 'notify', 'clipboard', 'fetchText', 'exec', 'detailOpen', 'board', 'ui', 'log']
 
 const MAX_NAME = 60
 const MAX_DESC = 200
@@ -143,6 +143,12 @@ function checkManifest(dir, files) {
         warn('manifest.json', 'permissions 声明了 net，但该 kind 不是代码型插件（fetchText 仅代码型 iframe 可用）')
       }
     }
+  }
+
+  // frameless（仅 widget 生效）
+  if (raw.frameless !== undefined) {
+    if (typeof raw.frameless !== 'boolean') err('manifest.json', 'frameless 必须是布尔值')
+    else if (kind !== 'widget') warn('manifest.json', 'frameless 仅对 kind=widget 生效')
   }
 
   // 建议字段

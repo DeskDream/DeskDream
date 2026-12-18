@@ -26,6 +26,7 @@ import { LOCALES, type Locale, type MsgKey } from '../../shared/locales'
 import StoreView from './Store'
 import { saveConfig } from './configStore'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
+import { pluginIdOfType } from '../../shared/plugin-id'
 import {
   accelKeys,
   HOTKEY_DEFS,
@@ -624,6 +625,7 @@ export default function Settings(): React.JSX.Element {
       if (state.id) setWallLast(state.id)
     })
     const offLauncherVis = window.api.onLauncherEnabledChanged(setLauncherEnabled)
+    const offDesktopSup = window.api.onDesktopSuppressedChanged(setDesktopSuppressed)
     const onStorage = (e: StorageEvent): void => {
       if (e.key === WEB_KEY || e.key === APPS_KEY || e.key === null) {
         setWebEntries(loadWebEntries())
@@ -649,6 +651,7 @@ export default function Settings(): React.JSX.Element {
     return () => {
       offWall()
       offLauncherVis()
+      offDesktopSup()
       window.removeEventListener('storage', onStorage)
     }
   }, [])
@@ -1225,21 +1228,23 @@ export default function Settings(): React.JSX.Element {
                   <Row
                     key={w.id}
                     name={w.name}
-                    desc={`${WIDGET_LABEL[w.type] ? t(WIDGET_LABEL[w.type]) : w.type} · ${w.width ?? 0} × ${w.height ?? 0}`}
+                    desc={`${WIDGET_LABEL[w.type] ? t(WIDGET_LABEL[w.type]) : pluginIdOfType(w.type) ? t('widget.plugin') : w.type} · ${w.width ?? 0} × ${w.height ?? 0}`}
                   >
-                    <button
-                      className="settings-btn"
-                      // 锚点放在本窗右边缘外侧：设置面板贴边弹出，不会盖住这一列表
-                      onClick={() =>
-                        window.api.widgetSettingsOpen(
-                          w.id,
-                          window.screenX + window.innerWidth,
-                          window.screenY + 160
-                        )
-                      }
-                    >
-                      {t('common.settings')}
-                    </button>
+                    {!pluginIdOfType(w.type) && (
+                      <button
+                        className="settings-btn"
+                        // 锚点放在本窗右边缘外侧：设置面板贴边弹出，不会盖住这一列表
+                        onClick={() =>
+                          window.api.widgetSettingsOpen(
+                            w.id,
+                            window.screenX + window.innerWidth,
+                            window.screenY + 160
+                          )
+                        }
+                      >
+                        {t('common.settings')}
+                      </button>
+                    )}
                     <button className="settings-btn" onClick={() => window.api.widgetLocate(w.id)}>
                       {t('widget.locate')}
                     </button>
@@ -1726,6 +1731,10 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
+                  <li>
+                    <span className="about-log-ver">2.0.0</span>
+                    <span className="about-log-text">{t('about.log.200')}</span>
+                  </li>
                   <li>
                     <span className="about-log-ver">1.1.21</span>
                     <span className="about-log-text">{t('about.log.121')}</span>

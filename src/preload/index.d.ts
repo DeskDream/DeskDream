@@ -39,6 +39,7 @@ declare global {
       onLocaleChanged: (cb: (locale: string) => void) => () => void
       getDesktopSuppressed: () => Promise<boolean>
       setDesktopSuppressed: (on: boolean) => Promise<boolean>
+      onDesktopSuppressedChanged: (cb: (suppressed: boolean) => void) => () => void
       getDesktopIconsVisible: () => Promise<boolean | null>
       setDesktopIconsVisible: (visible: boolean) => Promise<boolean>
       openDockEditor: () => void
@@ -199,6 +200,8 @@ declare global {
       /** 代码型插件：走 iframe 沙箱，entry 是入口 HTML 的相对路径 */
       code?: boolean
       entry?: string
+      /** 部件卡去掉宿主默认底/描边，由插件自绘卡面 */
+      frameless?: boolean
         }[]
       >
       pluginImport: () => Promise<{
@@ -324,6 +327,8 @@ declare global {
       widgetDetailClose: () => void
       onWidgetDetailChanged: (cb: (id: string | null) => void) => () => void
       widgetDetailMeasure: (height: number) => void
+      widgetDetailResize: (width: number, height: number, edge?: string) => void
+      widgetDetailToggleMax: () => void
       openStore: () => void
       dropFilePaths: (files: File[]) => string[]
       setIslandIgnoreMouse: (ignore: boolean) => void
