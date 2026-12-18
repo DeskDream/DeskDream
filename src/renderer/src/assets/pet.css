@@ -428,3 +428,9 @@ body.pet-page {
 .pet-figure.focused .pet-bubble {
   opacity: 0.85;
 }
+
+/* 被其他窗口完全遮挡时：CSS 动画一并停住（Live2D / 3D 由渲染循环自行暂停） */
+.pet-paused .pet-figure,
+.pet-paused .pet-figure * {
+  animation-play-state: paused !important;
+}

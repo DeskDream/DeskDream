@@ -22,12 +22,14 @@ interface ThreeStageProps {
   sleeping?: boolean
   /** 额外朝向（度）：在自动纠正的基础上手动微调，0 表示用自动判断结果 */
   yaw?: number
+  /** 被其他窗口完全遮挡：暂停渲染循环，露出后恢复 */
+  paused?: boolean
   /** 首帧渲染完成回调（缩略图窗口用它等待截图） */
   onLoaded?: () => void
 }
 
 export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
-  const { url, motions, motionRef, probeRef, exprRef, gaze = true, sleeping = false, yaw = 0, onLoaded } = props
+  const { url, motions, motionRef, probeRef, exprRef, gaze = true, sleeping = false, yaw = 0, paused = false, onLoaded } = props
   const holderRef = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState(false)
   /** 逐帧读的可变状态（避免 sleep/gaze 变化重建整个 3D 场景） */
@@ -35,6 +37,9 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
   /** 手动朝向逐帧读取：改角度只更新这个 ref，不重建模型 */
   const yawRef = useRef(yaw)
   const lookRef = useRef({ x: 0, y: 0 })
+  const pausedRef = useRef(paused)
+  const rafRef = useRef(0)
+  const tickFnRef = useRef<((now: number) => void) | null>(null)
   const motionsKey = (motions ?? []).filter(Boolean).join('|')
 
   useEffect(() => {
@@ -46,13 +51,22 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
   }, [yaw])
 
   useEffect(() => {
+    pausedRef.current = paused
+    if (paused) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+    } else if (tickFnRef.current && !rafRef.current) {
+      rafRef.current = requestAnimationFrame(tickFnRef.current)
+    }
+  }, [paused])
+
+  useEffect(() => {
     const holder = holderRef.current
     if (!holder) return
     setErr(false)
     lookRef.current = { x: 0, y: 0 }
 
     let disposed = false
-    let raf = 0
     let renderer: import('three').WebGLRenderer | null = null
     let resizeObs: ResizeObserver | null = null
     let removeCursor: (() => void) | null = null
@@ -311,7 +325,7 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
         let last = performance.now()
 
         const tick = (now: number): void => {
-          if (disposed) return
+          if (disposed || pausedRef.current) return
           const dt = Math.min(0.08, (now - last) / 1000)
           last = now
           elapsed += dt
@@ -361,9 +375,10 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
             notified = true
             onLoaded?.()
           }
-          raf = requestAnimationFrame(tick)
+          rafRef.current = requestAnimationFrame(tick)
         }
-        raf = requestAnimationFrame(tick)
+        tickFnRef.current = tick
+        if (!pausedRef.current) rafRef.current = requestAnimationFrame(tick)
       } catch (e) {
         console.error('[pet] three model load failed:', e)
         if (!disposed) setErr(true)
@@ -372,7 +387,9 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
 
     return () => {
       disposed = true
-      cancelAnimationFrame(raf)
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
+      tickFnRef.current = null
       resizeObs?.disconnect()
       removeCursor?.()
       motionRef.current = null

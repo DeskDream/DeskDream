@@ -73,6 +73,7 @@ import {
   startOverlayHover
 } from './overlay-hover'
 import { loadRenderer } from './load'
+import { watchOcclusion, startOcclusionWatch } from './occlusion'
 import { loadJson, saveJson } from './json-store'
 import { configAll, configSet, initConfig } from './local-config'
 import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
@@ -151,6 +152,8 @@ let settingsWindow: BrowserWindow | null = null
 let pluginEditorWindow: BrowserWindow | null = null
 let pluginEditorId: string | null = null
 let petWindow: BrowserWindow | null = null
+/** 桌宠是否被其他应用窗口完全遮挡（遮挡时暂停渲染） */
+let petOccluded = false
 let tray: Tray | null = null
 // 启动台上有弹窗（改名/换图标、添加网页）时暂停「失焦自动收起」，
 // 否则弹窗里点「更换图标…」会打开原生文件对话框 → 启动台失焦 → 整窗被藏起
@@ -675,6 +678,31 @@ async function createPetWindow(): Promise<void> {
     /* 句柄未就绪：忽略 */
   }
 
+  // 遮挡暂停：被普通应用窗口完全盖住时通知渲染端停掉 Live2D / 3D 渲染循环
+  petOccluded = false
+  watchOcclusion('pet', {
+    getRect: () => {
+      if (!petWindow || petWindow.isDestroyed() || !petWindow.isVisible()) return null
+      return petWindow.getBounds()
+    },
+    getStopAt: () => {
+      try {
+        return petWindow && !petWindow.isDestroyed()
+          ? Number(petWindow.getNativeWindowHandle().readBigUInt64LE(0))
+          : 0
+      } catch {
+        return 0
+      }
+    },
+    onChange: (occ) => {
+      petOccluded = occ
+      if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send(IPC.petPaused, occ)
+    }
+  })
+  petWindow.webContents.on('did-finish-load', () => {
+    if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send(IPC.petPaused, petOccluded)
+  })
+
   // 灵动岛联动：推送上岛 / 复制内容时让桌宠做个反应（桌宠隐藏时不打扰）
   onIslandMood((mood) => {
     if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
@@ -729,6 +757,8 @@ function startCursorPolling(): void {
       lastCursorSent = null
     }
 
+    // 被遮挡时渲染端已停帧，视线坐标没人消费，省掉每 33ms 一次 IPC
+    if (petOccluded && petMode !== 'follow') return
     const b = win.getContentBounds()
     const x = p.x - b.x
     const y = p.y - b.y
@@ -1087,6 +1117,8 @@ app.whenReady().then(async () => {
   markStartup('windows created')
   // 全屏视线跟随：轮询光标位置推给桌宠窗口
   startCursorPolling()
+  // 遮挡检测：桌宠/壁纸被其他窗口盖住时暂停渲染
+  startOcclusionWatch()
   // 后台补齐模型缩略图（商店展示用），不阻塞启动
   void ensurePetThumbs().catch((err) => console.error('[pet-thumb] init failed:', err))
   // 初始化分区，再初始化组件板（板要同时承载分区与内置部件）；
@@ -1604,7 +1636,7 @@ app.whenReady().then(async () => {
     const workArea = screen.getPrimaryDisplay().workArea
     const { w, h } = PET_SIZE[petMode]
     const b = petWindow && !petWindow.isDestroyed() ? petWindow.getBounds() : { x: 0, y: 0 }
-    return { workArea, width: w, height: h, mode: petMode, x: b.x, y: b.y }
+    return { workArea, width: w, height: h, mode: petMode, x: b.x, y: b.y, paused: petOccluded }
   })
 
   // 启动台/Dock 编辑器「添加应用」：原生文件选择框 + 图标提取（不再全盘扫描机器应用）

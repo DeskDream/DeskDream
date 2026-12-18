@@ -41,10 +41,15 @@
       life: 0
     })
   }
+  let paused = false
+  let rafId = 0
   function frame(t) {
+    if (paused) return
     // 先把下一帧排上：任何一帧里抛错都不会让整段动画永久停住
-    requestAnimationFrame(frame)
-    const dt = Math.min(50, t - last) / 16.7
+    rafId = requestAnimationFrame(frame)
+    // 30fps 节流：壁纸在最底层，30fps 与 60fps 肉眼无差，CPU / GPU 占用减半
+    if (t - last < 30) return
+    const dt = Math.min(60, t - last) / 16.7
     last = t
     // 深空底：顶部更暗，地平线附近一点冷光
     const bg = ctx.createLinearGradient(0, 0, 0, h)
@@ -90,7 +95,22 @@
       ctx.stroke()
     }
   }
-  requestAnimationFrame(frame)
+  // 主进程遮挡/暂停控制：{__ddwp:1,paused} 时彻底停掉 rAF，恢复时重置时间基准
+  addEventListener('message', (e) => {
+    const d = e.data
+    if (!d || d.__ddwp !== 1) return
+    const p = !!d.paused
+    if (p === paused) return
+    paused = p
+    if (paused) {
+      cancelAnimationFrame(rafId)
+      rafId = 0
+    } else {
+      last = performance.now() - 16
+      rafId = requestAnimationFrame(frame)
+    }
+  })
+  rafId = requestAnimationFrame(frame)
 </script>
 </body>
 </html>

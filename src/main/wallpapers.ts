@@ -24,6 +24,7 @@ import { clearTopmostStyle, ensureMounted, hwndState, invalidateWorkerWCache, mo
 import { loadRenderer, lockThirdPartyWindow } from './load'
 import { loadJson, saveJson } from './json-store'
 import { resolvePluginFile, listPlugins, isEnabled } from './plugins'
+import { watchOcclusion } from './occlusion'
 import { t } from './i18n'
 
 // ===== 壁纸包扫描 =====
@@ -350,6 +351,8 @@ let currentId: string | null = null
 /** 最近一次使用的壁纸 id：总览「壁纸」开关关闭后重新打开时恢复（主进程事实源） */
 let lastAppliedId: string | null = null
 let paused = false
+/** 壁纸被其他应用窗口完全遮挡（遮挡时同样冻结动画/视频） */
+let wallOccluded = false
 /** 当前窗口承载的壁纸（复用时判断是否需要重新导航） */
 let wallTarget: { id: string; kind: WallpaperKind; entry: string } | null = null
 
@@ -412,6 +415,29 @@ function mountWallpaper(win: BrowserWindow): void {
   }
 }
 
+/**
+ * 把「冻结/恢复」下发到壁纸页面：CSS 动画、video/audio 直接暂停，自定义循环
+ * （内置星河等 web 壁纸）通过 postMessage({__ddwp:1,paused}) 自行停帧。
+ * 屏上窗口的 setFrameRate 不生效（只对离屏渲染有效），所以必须进页面停掉驱动源。
+ */
+function applyWallpaperRuntimeState(): void {
+  const win = wallWindow
+  if (!win || win.isDestroyed()) return
+  const frozen = paused || wallOccluded
+  const script =
+    '(function(){var p=' +
+    (frozen ? 'true' : 'false') +
+    ";try{window.postMessage({__ddwp:1,paused:p},'*')}catch(e){}" +
+    'try{document.getAnimations().forEach(function(a){try{p?a.pause():a.play()}catch(e){}})}catch(e){}' +
+    "try{document.querySelectorAll('video,audio').forEach(function(m){try{if(p){m.pause()}else{var r=m.play();if(r&&r.catch)r.catch(function(){})}}catch(e){}})}catch(e){}" +
+    '})()'
+  try {
+    win.webContents.executeJavaScript(script, true).catch(() => {})
+  } catch {
+    /* 页面正在销毁：忽略 */
+  }
+}
+
 /** 让壁纸窗口导航到指定壁纸包 */
 function navigateWall(win: BrowserWindow, target: { id: string; kind: WallpaperKind; entry: string }): void {
   // web 壁纸直接加载包入口页（first-class 文档，WebGL/参数约定原生可用）；
@@ -434,10 +460,10 @@ function showWallpaperWindow(id: string, kind: WallpaperKind, entry: string): vo
       wallTarget && wallTarget.id === id && wallTarget.kind === kind && wallTarget.entry === entry
     wallTarget = target
     if (!same) navigateWall(win, target)
-    // 窗口被复用时帧率可能还是上一次暂停态的 1fps，这里按当前状态校正。
-    // 节流必须永远关闭：壁纸窗在 z 序最底会被 Chromium 判成遮挡而冻帧（暂停用 setFrameRate 实现）
-    win.webContents.setFrameRate(paused ? 1 : 30)
+    // 节流必须永远关闭：壁纸窗在 z 序最底会被 Chromium 判成遮挡而冻帧
     win.webContents.setBackgroundThrottling(false)
+    // 复用窗口：按当前暂停/遮挡状态重新下发一次（新页面在 did-finish-load 里下发）
+    if (same) applyWallpaperRuntimeState()
     // 窗口保持挂载；若此前被隐藏（异常状态）则恢复显示
     if (!win.isVisible()) {
       mountWallpaper(win)
@@ -474,11 +500,12 @@ function showWallpaperWindow(id: string, kind: WallpaperKind, entry: string): vo
     }
   })
   created.webContents.setBackgroundThrottling(false)
-  created.webContents.setFrameRate(paused ? 1 : 30)
   // web 壁纸是第三方页面：只负责渲染，不允许导航或新开窗口
   lockThirdPartyWindow(created)
   wallWindow = created
   wallTarget = target
+  // 页面（含切换壁纸包后的新页面）加载完立刻按当前冻结状态下发
+  created.webContents.on('did-finish-load', () => applyWallpaperRuntimeState())
 
   created.webContents.on('console-message', (details) => {
     if (details.level === 'warning' || details.level === 'error') {
@@ -583,14 +610,11 @@ export function currentWallpaper(): { id: string | null; paused: boolean } {
   return { id: currentId, paused }
 }
 
-/** 暂停/恢复动态壁纸（省电：帧率降到 1fps；窗口保持挂载） */
+/** 暂停/恢复动态壁纸（省电：冻结页面动画与媒体；窗口保持挂载） */
 export function setWallpaperPaused(p: boolean): void {
   paused = p
   void saveState()
-  if (wallWindow && !wallWindow.isDestroyed()) {
-    wallWindow.webContents.setFrameRate(p ? 1 : 30)
-    wallWindow.webContents.setBackgroundThrottling(false)
-  }
+  applyWallpaperRuntimeState()
 }
 
 let watchdogTimer: NodeJS.Timeout | null = null
@@ -603,7 +627,6 @@ export async function initWallpapers(): Promise<void> {
     const pkg = await findPackage(currentId)
     if (pkg) {
       showWallpaperWindow(pkg.id, pkg.kind, pkg.entry)
-      if (paused) setWallpaperPaused(true)
       // 启动恢复也要广播：控制中心刷新选中态、右键钩子同步壁纸窗口句柄
       broadcastChanged()
     } else {
@@ -613,6 +636,21 @@ export async function initWallpapers(): Promise<void> {
       await saveState()
     }
   }
+  // 遮挡检测：壁纸被普通应用窗口完全盖住时冻结动画/视频（整屏矩形；子窗口不在
+  // EnumWindows 顶层列表里，不传 stopAt，所有普通窗口都视为在壁纸之上）
+  wallOccluded = false
+  watchOcclusion('wallpaper', {
+    getRect: () => {
+      if (!wallWindow || wallWindow.isDestroyed() || !wallWindow.isVisible()) return null
+      const b = screen.getPrimaryDisplay().bounds
+      return { x: b.x, y: b.y, width: b.width, height: b.height }
+    },
+    onChange: (occ) => {
+      if (wallOccluded === occ) return
+      wallOccluded = occ
+      applyWallpaperRuntimeState()
+    }
+  })
   if (watchdogTimer) clearInterval(watchdogTimer)
   if (displayListener) screen.removeListener('display-metrics-changed', displayListener)
   // 看门狗：只在真正脱离 WorkerW / 被隐藏时恢复。

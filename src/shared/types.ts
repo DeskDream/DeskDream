@@ -1,6 +1,6 @@
 /** 主进程 / preload / 渲染端共享类型 */
 
-import type { WidgetLayout } from './widgets'
+import type { BuiltinWidgetType, WidgetLayout } from './widgets'
 
 export interface AppInfo {
   id: string
@@ -55,15 +55,7 @@ export interface FenceConfig {
 export interface WidgetConfig {
   id: string // widget-xxxx
   type:
-    | 'calendar'
-    | 'memo'
-    | 'weather'
-    | 'monitor'
-    | 'countdown'
-    | 'todo'
-    | 'clipboard'
-    | 'notifications'
-    | 'search'
+    | BuiltinWidgetType
     | 'custom-html'
     /** 插件部件：`plugin:<id>`，内容由插件包的 ui.json 决定（见 shared/plugin-ui.ts） */
     | `plugin:${string}`

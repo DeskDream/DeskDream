@@ -1,12 +1,13 @@
 /**
  * 小部件清单（主进程与渲染端共用）。
  *
- * 扩展方式：新增内置部件只需
- *  1. 在 WIDGETS 里加一条元数据（名称/描述/默认布局）；
- *  2. 在渲染端 widgets/registry.tsx 注册组件；
- *  3. 写组件与样式。
- * 主进程的窗口尺寸、商店「添加」、渲染端分发都从这里读，不再分散维护。
+ * 扩展方式（新增内置部件）：
+ *  1. 在 BuiltinWidgetType 与 WIDGETS 里加类型/元数据（名称/说明/名称词条/商店文案/默认布局）；
+ *  2. 在渲染端 widgets/registry.tsx 的 BUILTIN_SPECS 登记一条（卡片 / 详情 / 编辑器 / 图标）；
+ *  3. 写组件、详情与样式（商店预览放 widgets/previews.tsx）。
+ * 主进程的窗口尺寸、商店「添加」、渲染端分发、界面名称都从这里读，不再分散维护。
  */
+import type { MsgKey } from './locales'
 
 /** 卡内呈现密度：迷你图块（一个大焦点）/ 标准大卡（完整内容） */
 export type WidgetSize = 'mini' | 'std'
@@ -57,6 +58,11 @@ export interface WidgetMeta {
   type: BuiltinWidgetType
   name: string
   desc: string
+  /** 界面显示名词条（shared/labels.ts 的 WIDGET_LABEL 由此派生） */
+  labelKey: MsgKey
+  /** 商店卡片简介 / 分类标签词条 */
+  descKey: MsgKey
+  tagKey: MsgKey
   /** 商店「添加」时的默认布局 */
   defaultLayout: WidgetLayout
 }
@@ -66,54 +72,81 @@ export const WIDGETS: WidgetMeta[] = [
     type: 'calendar',
     name: '日历',
     desc: '农历节日 · 法定假期 · 日期提醒',
+    labelKey: 'widget.kind.calendar',
+    descKey: 'store.w.calendar.desc',
+    tagKey: 'store.tag.efficiency',
     defaultLayout: '1x1'
   },
   {
     type: 'memo',
     name: '备忘录',
     desc: '随手记，自动保存',
+    labelKey: 'widget.kind.memo',
+    descKey: 'store.w.memo.desc',
+    tagKey: 'store.tag.tool',
     defaultLayout: '1x1'
   },
   {
     type: 'weather',
     name: '天气',
     desc: '实时天气 · 七日预报',
+    labelKey: 'widget.kind.weather',
+    descKey: 'store.w.weather.desc',
+    tagKey: 'store.tag.life',
     defaultLayout: '1x1'
   },
   {
     type: 'monitor',
     name: '系统监控',
     desc: 'CPU / 内存实时曲线',
+    labelKey: 'widget.kind.monitor',
+    descKey: 'store.w.monitor.desc',
+    tagKey: 'store.tag.tool',
     defaultLayout: '1x1'
   },
   {
     type: 'countdown',
     name: '倒计时',
     desc: '距离目标日期还有几天',
+    labelKey: 'widget.kind.countdown',
+    descKey: 'store.w.countdown.desc',
+    tagKey: 'store.tag.efficiency',
     defaultLayout: '1x1'
   },
   {
     type: 'todo',
     name: '待办清单',
     desc: '勾选打卡 · 可记倒数日',
+    labelKey: 'widget.kind.todo',
+    descKey: 'store.w.todo.desc',
+    tagKey: 'store.tag.efficiency',
     defaultLayout: '1x1'
   },
   {
     type: 'clipboard',
     name: '剪贴板历史',
     desc: '最近 20 条，一键再复制',
+    labelKey: 'widget.kind.clipboard',
+    descKey: 'store.w.clipboard.desc',
+    tagKey: 'store.tag.tool',
     defaultLayout: '1x1'
   },
   {
     type: 'notifications',
     name: '通知中心',
     desc: '灵动岛推送留档，最近 50 条',
+    labelKey: 'widget.kind.notifications',
+    descKey: 'store.w.notifications.desc',
+    tagKey: 'store.tag.tool',
     defaultLayout: '1x1'
   },
   {
     type: 'search',
     name: '智能搜索',
     desc: '多引擎切换 · 前缀快捷 · 历史 · 翻译',
+    labelKey: 'widget.search.title',
+    descKey: 'store.w.search.desc',
+    tagKey: 'store.tag.efficiency',
     defaultLayout: '2x1'
   }
 ]

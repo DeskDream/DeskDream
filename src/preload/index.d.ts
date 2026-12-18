@@ -106,6 +106,7 @@ declare global {
         mode: PetMode
         x: number
         y: number
+        paused: boolean
       }>
       petModels: () => Promise<
         {
@@ -244,6 +245,7 @@ declare global {
       onPetCursor: (cb: (x: number, y: number) => void) => () => void
       onPetModeChanged: (cb: (mode: PetMode) => void) => () => void
       onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
+      onPetPaused: (cb: (paused: boolean) => void) => () => void
       pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
       listDesktopApps: () => Promise<{ name: string; target: string; icon: string }[]>
       listAllApps: () => Promise<{ name: string; target: string; icon: string; id?: string }[]>

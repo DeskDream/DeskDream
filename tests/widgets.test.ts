@@ -4,12 +4,15 @@ import {
   GRID_CELL_W,
   GRID_GAP,
   LAYOUTS,
+  WIDGETS,
   WIDGET_LABEL_H,
   densityFor,
   layoutDensity,
   layoutDims,
-  nearestLayout
+  nearestLayout,
+  widgetMeta
 } from '../src/shared/widgets'
+import { WIDGET_LABEL } from '../src/shared/labels'
 
 describe('小部件布局预设', () => {
   it('布局尺寸 = 格子跨度 × 基础格 + 间距（含名称条）', () => {
@@ -45,5 +48,25 @@ describe('小部件布局预设', () => {
     expect(layoutDensity('1x2')).toBe('mini')
     expect(densityFor(140, 162)).toBe('mini')
     expect(densityFor(280, 360)).toBe('std')
+  })
+})
+
+describe('内置部件元数据与名称词条', () => {
+  it('类型不重复，且每个部件都能按类型查到', () => {
+    const types = WIDGETS.map((w) => w.type)
+    expect(new Set(types).size).toBe(types.length)
+    for (const w of WIDGETS) {
+      expect(widgetMeta(w.type)?.defaultLayout).toBe(w.defaultLayout)
+    }
+  })
+
+  it('界面名称词条与商店文案由 WIDGETS 派生，不会两边漂移', () => {
+    for (const w of WIDGETS) {
+      expect(w.labelKey).toBeTruthy()
+      expect(w.descKey).toBeTruthy()
+      expect(w.tagKey).toBeTruthy()
+      expect(WIDGET_LABEL[w.type]).toBe(w.labelKey)
+    }
+    expect(WIDGET_LABEL['custom-html']).toBeTruthy()
   })
 })

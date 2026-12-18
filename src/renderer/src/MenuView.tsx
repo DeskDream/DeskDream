@@ -15,7 +15,6 @@ import {
   IconSliders,
   IconTrash
 } from './Icons'
-import './assets/context-menu.css'
 
 interface MenuItem {
   label?: string

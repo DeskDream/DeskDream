@@ -32,10 +32,15 @@ function walk(dir, out = []) {
 }
 
 // ===== 1. 解析 IPC 常量表 =====
+// 只解析 export const IPC = { ... } as const 块：同文件里其它接口（如 UpdateState）
+// 的两空格字段同样符合「key: '值'」形态，不截断会被误认成通道
 const ipcSource = read('src/shared/ipc.ts')
+const ipcStart = ipcSource.indexOf('export const IPC')
+const ipcEnd = ipcStart >= 0 ? ipcSource.indexOf('} as const', ipcStart) : -1
+const ipcBody = ipcStart >= 0 && ipcEnd > ipcStart ? ipcSource.slice(ipcStart, ipcEnd) : ipcSource
 const channels = new Map() // key -> channel value
 const valueSeen = new Map() // channel value -> key
-for (const m of ipcSource.matchAll(/^\s{2}([A-Za-z][\w]*):\s*'([^']+)'/gm)) {
+for (const m of ipcBody.matchAll(/^\s{2}([A-Za-z][\w]*):\s*'([^']+)'/gm)) {
   const [, key, value] = m
   channels.set(key, value)
   if (valueSeen.has(value)) {

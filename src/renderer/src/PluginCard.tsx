@@ -17,7 +17,6 @@ import { pluginIdOfType } from '../../shared/plugin-id'
 import { renderTemplate, type PluginUiDoc, type UiFill, type UiInk, type UiNode } from '../../shared/plugin-ui'
 import { wmoKey } from './widgets/WeatherWidget'
 import type { WidgetWeatherLoc } from '../../shared/types'
-import './assets/plugin-card.css'
 
 /** 墨水 token → 主题变量；warn/ok 没有对应变量，用固定色（深浅主题下都可读） */
 const INK: Record<UiInk, string> = {

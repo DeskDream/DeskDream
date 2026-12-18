@@ -5,16 +5,6 @@ import { initI18n } from './i18n'
 import './assets/tokens.css'
 import './assets/main.css'
 import './assets/themes.css'
-import './assets/dock.css'
-import './assets/fence.css'
-import './assets/dock-editor.css'
-import './assets/settings.css'
-import './assets/context-menu.css'
-import './assets/widget.css'
-import './assets/store.css'
-import './assets/wallpaper.css'
-import './assets/island.css'
-import './assets/plugin-editor.css'
 
 /**
  * 渲染端页面入口。
@@ -23,7 +13,11 @@ import './assets/plugin-editor.css'
  * 让 Vite 把各页面拆成独立 chunk：Dock / 灵动岛 / 分区等常驻窗口
  * 不再加载设置页、商店、桌宠等无关代码（见 docs/DEVELOPMENT.md）。
  *
- * 新增页面：在 PAGES 里加一行映射 + 在 main/assets 里加样式即可，
+ * 样式同样按页拆：公共基础（tokens/main/themes）静态引入，其余页面样式在
+ * PAGE_STYLES 里按页登记，与组件 chunk 并行加载完再渲染（避免无关 CSS 被
+ * 每个常驻 renderer 解析）。数组顺序即原全局引入顺序，保持层叠优先级。
+ *
+ * 新增页面：在 PAGES 与 PAGE_STYLES 里各加一行即可，
  * 未登记的 page 回落到启动台（历史行为）。
  */
 type PageComponent = ComponentType
@@ -43,6 +37,32 @@ const PAGES: Record<string, () => Promise<{ default: PageComponent }>> = {
   'plugin-editor': () => import('./PluginEditor')
 }
 
+const PAGE_STYLES: Record<string, Array<() => Promise<unknown>>> = {
+  dock: [() => import('./assets/dock.css')],
+  // 分区窗口里也用到 widget.css 里的确认弹窗等共享样式
+  fence: [() => import('./assets/fence.css'), () => import('./assets/widget.css')],
+  'dock-edit': [() => import('./assets/dock-editor.css')],
+  pet: [() => import('./assets/pet.css')],
+  settings: [() => import('./assets/settings.css'), () => import('./assets/store.css')],
+  menu: [() => import('./assets/context-menu.css')],
+  widget: [() => import('./assets/widget.css'), () => import('./assets/plugin-card.css')],
+  'widget-settings': [() => import('./assets/widget.css'), () => import('./assets/widget-settings.css')],
+  'widget-detail': [
+    () => import('./assets/widget.css'),
+    () => import('./assets/widget-detail.css'),
+    () => import('./assets/plugin-card.css')
+  ],
+  // 组件板同时承载分区（fence）与内置/插件小部件
+  board: [
+    () => import('./assets/fence.css'),
+    () => import('./assets/widget.css'),
+    () => import('./assets/plugin-card.css')
+  ],
+  wallpaper: [() => import('./assets/wallpaper.css')],
+  island: [() => import('./assets/island.css'), () => import('./assets/plugin-card.css')],
+  'plugin-editor': [() => import('./assets/plugin-editor.css'), () => import('./assets/plugin-card.css')]
+}
+
 async function boot(): Promise<void> {
   const page = new URLSearchParams(window.location.search).get('page')
   if (page) document.documentElement.classList.add(`${page}-page`)
@@ -54,7 +74,13 @@ async function boot(): Promise<void> {
   let Root: PageComponent
   try {
     const loader = page ? PAGES[page] : undefined
+    // 样式按声明顺序串行加载（并发加载的完成顺序不定，会改变层叠优先级），
+    // 与组件 chunk 并行
+    const stylesPromise = (async () => {
+      for (const load of page ? (PAGE_STYLES[page] ?? []) : []) await load()
+    })()
     Root = (await (loader ? loader() : import('./App'))).default
+    await stylesPromise
   } catch (err) {
     // chunk 读取失败（磁盘/更新中断）不应留下一个全透明的空窗口
     console.error('[renderer] 页面加载失败:', page, err)

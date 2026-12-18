@@ -8,7 +8,6 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useLocale, useT } from './i18n'
 import { useSlotId, useSlotSkin, skinStyle } from './pluginSlots'
 import { PluginPanel } from './PluginCard'
-import './assets/island.css'
 import { saveConfig } from './configStore'
 import {
   IconArrowDown,

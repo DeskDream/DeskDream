@@ -10,8 +10,10 @@ import {
   IconSparkle,
   IconPlus
 } from './Icons'
-import { useLocale, useT, type MsgKey } from './i18n'
+import { useT, type MsgKey } from './i18n'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
+import { WIDGETS } from '../../shared/widgets'
+import { WidgetPreview } from './widgets/previews'
 import { PLUGIN_KIND_LABEL, PLUGIN_PERMISSION_LABEL } from '../../shared/plugins'
 import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-slots'
 import { pluginWidgetType } from '../../shared/plugin-id'
@@ -59,146 +61,6 @@ function permTitle(p: PluginEntry, t: (k: MsgKey, v?: Record<string, string>) =>
  * 应用商店：内置小部件 + Live2D 桌宠模型 + 壁纸库。
  * 内容均由应用内置或用户本地导入，用户上传与第三方内容后续走开发者中心（远期规划）。
  */
-
-const BUILTIN: { type: string; descKey: MsgKey; tagKey: MsgKey }[] = [
-  { type: 'calendar', descKey: 'store.w.calendar.desc', tagKey: 'store.tag.efficiency' },
-  { type: 'memo', descKey: 'store.w.memo.desc', tagKey: 'store.tag.tool' },
-  { type: 'weather', descKey: 'store.w.weather.desc', tagKey: 'store.tag.life' },
-  { type: 'monitor', descKey: 'store.w.monitor.desc', tagKey: 'store.tag.tool' },
-  { type: 'countdown', descKey: 'store.w.countdown.desc', tagKey: 'store.tag.efficiency' },
-  { type: 'todo', descKey: 'store.w.todo.desc', tagKey: 'store.tag.efficiency' },
-  { type: 'clipboard', descKey: 'store.w.clipboard.desc', tagKey: 'store.tag.tool' },
-  { type: 'notifications', descKey: 'store.w.notifications.desc', tagKey: 'store.tag.tool' },
-  { type: 'search', descKey: 'store.w.search.desc', tagKey: 'store.tag.efficiency' }
-]
-
-/** 商店卡片封面：每种小部件一张示意预览 */
-function WidgetPreview({ type }: { type: string }): React.JSX.Element {
-  const t = useT()
-  const locale = useLocale()
-  if (type === 'calendar') {
-    return (
-      <div className="pv-cal">
-        <div className="pv-cal-head">
-          <span>
-            {new Intl.DateTimeFormat(locale, { month: 'short' }).format(new Date(2024, 10, 1))}
-          </span>
-          <span className="pv-cal-today">27</span>
-        </div>
-        <div className="pv-cal-grid">
-          {Array.from({ length: 21 }, (_, i) => (
-            <i key={i} className={i === 18 ? 'today' : ''} />
-          ))}
-        </div>
-      </div>
-    )
-  }
-  if (type === 'weather') {
-    return (
-      <div className="pv-weather">
-        <span className="pv-weather-sun" />
-        <span className="pv-weather-cloud" />
-        <div className="pv-weather-temp">
-          18<span>°C</span>
-        </div>
-      </div>
-    )
-  }
-  if (type === 'monitor') {
-    return (
-      <div className="pv-monitor">
-        <div className="pv-monitor-bar">
-          <i style={{ width: '62%' }} />
-        </div>
-        <div className="pv-monitor-bar">
-          <i style={{ width: '45%' }} />
-        </div>
-        <div className="pv-monitor-spark">
-          {Array.from({ length: 10 }, (_, i) => (
-            <i key={i} style={{ height: `${20 + ((i * 37) % 70)}%` }} />
-          ))}
-        </div>
-      </div>
-    )
-  }
-  if (type === 'countdown') {
-    return (
-      <div className="pv-countdown">
-        <span className="pv-countdown-num">23</span>
-        <span className="pv-countdown-label">{t('store.pvNewYear')}</span>
-      </div>
-    )
-  }
-  if (type === 'todo') {
-    const rows = [
-      { done: true, width: '70%' },
-      { done: false, width: '54%' },
-      { done: true, width: '62%' },
-      { done: false, width: '40%' }
-    ]
-    return (
-      <div className="pv-todo">
-        {rows.map((r, i) => (
-          <div className="pv-todo-row" key={i}>
-            <i className={`pv-todo-check${r.done ? ' on' : ''}`} />
-            <i className="pv-todo-line" style={{ width: r.width }} />
-          </div>
-        ))}
-      </div>
-    )
-  }
-  if (type === 'clipboard') {
-    return (
-      <div className="pv-clip">
-        <div className="pv-clip-card pv-clip-card--back">
-          <i style={{ width: '58%' }} />
-        </div>
-        <div className="pv-clip-card pv-clip-card--front">
-          <i style={{ width: '72%' }} />
-          <i style={{ width: '42%' }} />
-        </div>
-      </div>
-    )
-  }
-  if (type === 'notifications') {
-    return (
-      <div className="pv-notif">
-        {[76, 58, 68].map((w, i) => (
-          <div className="pv-notif-row" key={i}>
-            <i className="pv-notif-dot" />
-            <span className="pv-notif-lines">
-              <i style={{ width: `${w}%` }} />
-              <i style={{ width: `${w - 24}%` }} />
-            </span>
-          </div>
-        ))}
-      </div>
-    )
-  }
-  if (type === 'search') {
-    return (
-      <div className="pv-search">
-        <div className="pv-search-box">
-          <i className="pv-search-dot" />
-          <span>Desk Dream</span>
-        </div>
-        <div className="pv-search-rows">
-          {[78, 62, 70].map((w, i) => (
-            <i key={i} style={{ width: `${w}%` }} />
-          ))}
-        </div>
-      </div>
-    )
-  }
-  return (
-    <div className="pv-memo">
-      <i className="w80" />
-      <i className="w60" />
-      <i className="w70" />
-      <i className="w45" />
-    </div>
-  )
-}
 
 const MODEL_KEY = 'dd-pet-model'
 
@@ -779,7 +641,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
           {tab === 'widgets' && (
             <>
               <div className="store-grid store-grid--widgets">
-                {BUILTIN.map((w) => {
+                {WIDGETS.map((w) => {
                   const isIn = installed.has(w.type)
                   return (
                     <article className={`store-wcard${isIn ? ' in' : ''}`} key={w.type}>

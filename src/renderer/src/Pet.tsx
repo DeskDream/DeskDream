@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { prewarmCtxMenu, useCtxMenu, type MenuItem } from './ContextMenu'
-import './assets/pet.css'
 import { saveConfig } from './configStore'
 import { accelKeys } from '../../shared/hotkeys'
 import type { PetMode } from '../../shared/types'
@@ -134,13 +133,25 @@ function Live2dStage(props: {
   exprRef?: React.MutableRefObject<((kind?: ExprKind) => void) | null>
   /** 是否启用全屏视线跟随（缩略图窗口关闭，保证截图稳定） */
   gaze?: boolean
+  /** 被其他窗口完全遮挡：暂停渲染循环，露出后恢复 */
+  paused?: boolean
   /** 模型加载完成回调（缩略图窗口用它等待首帧截图） */
   onLoaded?: () => void
 }): React.JSX.Element {
-  const { url, motionRef, probeRef, exprRef, gaze = true, onLoaded } = props
+  const { url, motionRef, probeRef, exprRef, gaze = true, paused = false, onLoaded } = props
   const t = useT()
   const holderRef = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState(false)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
+  const tickerRef = useRef<{ start(): void; stop(): void } | null>(null)
+
+  useEffect(() => {
+    const ticker = tickerRef.current
+    if (!ticker) return
+    if (paused) ticker.stop()
+    else ticker.start()
+  }, [paused])
 
   useEffect(() => {
     let disposed = false
@@ -198,6 +209,8 @@ function Live2dStage(props: {
         // ticker 跟着显示器跑 60~144Hz 只是在重复插值，实测空闲时单核占用能到 38%。
         // 钉在 30 后画面与素材原始节奏一致，不会看出卡顿。
         stage.ticker.maxFPS = 30
+        tickerRef.current = stage.ticker
+        if (pausedRef.current) stage.ticker.stop()
         if (disposed) {
           stage.destroy(true)
           return
@@ -378,6 +391,7 @@ function Live2dStage(props: {
       if (exprRef) exprRef.current = null
       window.removeEventListener('resize', onResize)
       for (const fn of cleanups) fn()
+      tickerRef.current = null
       model?.destroy()
       app?.destroy(true)
       model = null
@@ -606,6 +620,8 @@ function PetMain(): React.JSX.Element {
   const [bubble, setBubble] = useState<string | null>(null)
   const [squash, setSquash] = useState(false)
   const [winSize, setWinSize] = useState({ width: 320, height: 420 })
+  /** 被其他应用窗口完全遮挡：暂停渲染循环 */
+  const [paused, setPaused] = useState(false)
   /** 形态：desktop=桌面立绘 / follow=迷你跟随光标 / ball=悬浮球 / edge=边缘挂件 */
   const [form, setFormState] = useState<PetMode>('desktop')
 
@@ -681,10 +697,12 @@ function PetMain(): React.JSX.Element {
     localStorage.removeItem('dd-pet-walk')
     localStorage.removeItem('dd-pet-size')
     localStorage.removeItem('dd-pet-custom')
-    void window.api.petInfo().then(({ workArea, width, height, mode: form0, x, y }) => {
+    void window.api.petInfo().then(({ workArea, width, height, mode: form0, x, y, paused: p0 }) => {
       workAreaRef.current = workArea
       setWinSize({ width, height })
       setForm(form0)
+      // 初始化时同步一次遮挡态：页面加载早于监听注册时不会漏掉已发出的推送
+      setPaused(p0)
       // 主进程已按形态摆好窗口位置，这里只同步拖动用的基准坐标（不再覆盖位置）
       posRef.current = { x, y }
     })
@@ -694,6 +712,11 @@ function PetMain(): React.JSX.Element {
       window.clearTimeout(t)
       window.clearTimeout(t2)
     }
+  }, [])
+
+  /* ---------- 遮挡暂停：主进程检测到桌宠被完全盖住时通知 ---------- */
+  useEffect(() => {
+    return window.api.onPetPaused((p) => setPaused(p))
   }, [])
 
   /* ---------- 形态同步：主进程改完窗口尺寸/位置后换布局；窗口尺寸变化时刷新绘制区 ---------- */
@@ -1322,7 +1345,7 @@ function PetMain(): React.JSX.Element {
   }
 
   return (
-    <div className={`pet-root pet-mode-${form}`}>
+    <div className={`pet-root pet-mode-${form}${paused ? ' pet-paused' : ''}`}>
       {menuNode}
       <div
         className={`pet-figure skin-${skinMode} mode-${mode}${squash ? ' squash' : ''}${
@@ -1369,7 +1392,13 @@ function PetMain(): React.JSX.Element {
               sleeping={mode === 'sleep'}
             />
           ) : model.kind === 'live2d' ? (
-            <Live2dStage url={model.url} motionRef={motionRef} probeRef={probeRef} exprRef={exprRef} />
+            <Live2dStage
+              url={model.url}
+              motionRef={motionRef}
+              probeRef={probeRef}
+              exprRef={exprRef}
+              paused={paused}
+            />
           ) : (
             <ThreeStage
               url={model.url}
@@ -1379,6 +1408,7 @@ function PetMain(): React.JSX.Element {
               exprRef={exprRef}
               sleeping={mode === 'sleep'}
               yaw={modelYaw}
+              paused={paused}
             />
           )
         ) : (

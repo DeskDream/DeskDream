@@ -1,21 +1,15 @@
 import type { MsgKey } from './locales'
+import { WIDGETS } from './widgets'
 
 /**
  * 部件类型 / 壁纸类型 → 名称词条。
  *
  * `shared/widgets.ts` 里的 `name` 仍是中文兜底（新部件创建时的初始名、日志里都用它），
- * 界面上一律走词条，避免中英日韩混排。主进程与渲染端共用这一份，避免两边漂移。
+ * 界面上一律走词条，避免中英日韩混排。内置部件由 WIDGETS 的 labelKey 派生，只此一份；
+ * `custom-html` 不在内置清单里，单独列。
  */
 export const WIDGET_LABEL: Record<string, MsgKey> = {
-  calendar: 'widget.kind.calendar',
-  memo: 'widget.kind.memo',
-  weather: 'widget.kind.weather',
-  monitor: 'widget.kind.monitor',
-  countdown: 'widget.kind.countdown',
-  todo: 'widget.kind.todo',
-  clipboard: 'widget.kind.clipboard',
-  notifications: 'widget.kind.notifications',
-  search: 'widget.search.title',
+  ...Object.fromEntries(WIDGETS.map((w) => [w.type, w.labelKey])),
   'custom-html': 'widget.kind.customHtml'
 }
 

@@ -215,6 +215,7 @@ const api = {
     mode: PetMode
     x: number
     y: number
+    paused: boolean
   }> => ipcRenderer.invoke(IPC.petInfo),
   /** 全局光标位置（相对桌宠窗口内容区）推送，视线跟随全屏生效 */
   onPetCursor: (cb: (x: number, y: number) => void): (() => void) => {
@@ -227,6 +228,12 @@ const api = {
     const listener = (_e: Electron.IpcRendererEvent, mood: 'push' | 'clipboard'): void => cb(mood)
     ipcRenderer.on(IPC.petMood, listener)
     return () => ipcRenderer.removeListener(IPC.petMood, listener)
+  },
+  /** 桌宠被其他窗口完全遮挡：渲染端暂停逐帧渲染，露出后恢复 */
+  onPetPaused: (cb: (paused: boolean) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, paused: boolean): void => cb(paused)
+    ipcRenderer.on(IPC.petPaused, listener)
+    return () => ipcRenderer.removeListener(IPC.petPaused, listener)
   },
   /** 形态切换推送（主进程改窗口尺寸/位置后通知渲染端换布局） */
   onPetModeChanged: (cb: (mode: PetMode) => void): (() => void) => {

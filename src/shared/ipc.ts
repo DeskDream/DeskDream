@@ -149,6 +149,7 @@ export const IPC = {
   petModeChanged: 'pet:mode-changed',
   petMood: 'pet:mood',
   petMove: 'pet:move',
+  petPaused: 'pet:paused',
   petSetMode: 'pet:set-mode',
   petSetOntop: 'pet:set-ontop',
   petSetVisible: 'pet:set-visible',

@@ -40,7 +40,12 @@ npm run verify     # typecheck + lint + IPC 契约 + 单测，提交前跑
 
 `main.tsx` 的 `PAGES` 用 `() => import('./X')`，Vite 会为每个页面生成独立 chunk。**每个常驻窗口只加载自己那一页 + 共享 chunk**，不要再把页面组件改成顶层静态 import，否则所有窗口又会背上整包。
 
-CSS 目前仍由 `main.tsx` 统一引入（约 225KB），尚未按页拆分；拆分前要确认共享样式（`context-menu.css`、`widget.css` 里的分区样式）的依赖关系。
+样式同样按页拆分：`main.tsx` 只静态引入公共基础 `tokens.css / main.css / themes.css`，其余样式在 `PAGE_STYLES` 里按页登记，页面启动时与组件 chunk 并行加载（按声明顺序串行 `await`，保持层叠优先级），加载完才渲染。**不要再在组件里单独 `import './assets/xxx.css'`**，统一登记到 `PAGE_STYLES`，否则同一份 CSS 会同时进入页面 chunk 与共享 chunk。容易漏的依赖：
+
+- `fence` 页也用到 `widget.css` 里的确认弹窗等共享样式；
+- `board` 页同时承载分区与内置/插件小部件，需要 `fence.css + widget.css + plugin-card.css`；
+- `island / widget / widget-detail / plugin-editor` 都渲染 `PluginCard`，需要 `plugin-card.css`；
+- `settings` 内嵌商店页，需要 `store.css`；右键菜单只在独立的 `menu` 页，只有它需要 `context-menu.css`。
 
 ### 2.3 覆盖层与光标仲裁
 
@@ -86,6 +91,16 @@ Dock / 桌宠 / 灵动岛是「整窗透明 + `setIgnoreMouseEvents(forward)`」
 - 顶层窗口 z 序受系统钳制，不要试图用 `HWND_BOTTOM` 把窗口塞到图标下面；
 - 组件板实际停在图标宿主 WorkerW 的紧上方（否则收不到鼠标事件），空白处靠主进程关掉穿透放行。
 
+### 2.5 遮挡暂停与资源预算
+
+桌宠与动态壁纸位于普通窗口之下：用户最大化浏览器或办公时它们完全不可见，但 Live2D 桌宠与动态壁纸仍在逐帧渲染（实测空闲时桌宠约占 20% 单核、星河壁纸约 7% 单核 + GPU）。`src/main/occlusion.ts` 每 400ms 按 z 序做矩形覆盖判定：从最上层往下，用其他进程的可见普通窗口（跳过自身 pid、Progman/WorkerW、cloaked、toolwindow/noactivate/transparent；任务栏算覆盖）做矩形差集，目标矩形被完全盖住才算遮挡（只露出一部分仍继续渲染）。目标矩形会先裁到所在显示器的物理范围，并换算成物理像素与 `GetWindowRect` 对齐。
+
+- **桌宠**：主进程通过 `petPaused` 推送遮挡状态（初始态随 `petInfo()` 返回值同步，避免页面加载早于监听注册漏消息）。渲染端 `Pet.tsx` 收到后：Live2D `app.ticker.stop()/start()`，ThreeStage 取消/重启 rAF，图片桌宠用 `.pet-paused` 停掉 CSS 动画；遮挡期间主进程也不再推送 36ms 一次的光标位置 IPC（跟随形态除外）。
+- **壁纸**：`setFrameRate` 只对离屏渲染有效，屏上窗口必须进页面停掉驱动源：`wallpapers.ts` 的 `applyWallpaperRuntimeState()` 注入脚本暂停 `document.getAnimations()` 与 `video/audio`，并 `postMessage({ __ddwp: 1, paused })` 通知 web 壁纸；`did-finish-load` 后会重发。内置星河壁纸监听该消息并彻底停掉 rAF，同时做了 30fps 节流（与 60fps 肉眼无差，占用减半）。第三方 web 壁纸若有自绘循环，建议同样监听 `message` 的 `__ddwp` 协议。
+- **验证**：`DD_NO_OCCLUSION=1` 可关闭遮挡判定做 A/B；主进程日志会打印 `[occlusion] pet/wallpaper covered|visible`。实测桌面被最大化 Chrome 遮挡时，10s 内桌宠 renderer task 从约 2100ms 降到约 100ms、星河壁纸从约 690ms 降到 0ms；未被遮挡时星河壁纸 30fps 下约 320ms（原约 690ms）。
+
+写新的常驻渲染逻辑时守住这几条：常驻页面不要无条件跑 rAF / 高频定时器；长循环要有明确的停止条件；需要「不可见即暂停」的叠层在 `occlusion.ts` 注册 watcher；新增推送类 IPC 时考虑监听注册晚于首发的竞态（像 `petInfo().paused` 一样提供可查询的初始态）。
+
 ## 3. 目录职责
 
 ```
@@ -118,26 +133,26 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 1. 在 `src/renderer/src/` 建组件，`export default`；
 2. 在 `main.tsx` 的 `PAGES` 加一行 `xxx: () => import('./Xxx')`；
 3. 在 `src/main/index.ts`（或对应领域模块）创建 `BrowserWindow` 并 `loadRenderer(win, { page: 'xxx' })`；
-4. 样式：新建 `assets/xxx.css`，在 `main.tsx` 引入（或在页面组件内 import，参考 `Pet.tsx`）；
+4. 样式：新建 `assets/xxx.css`，在 `main.tsx` 的 `PAGE_STYLES` 里登记（不要在页面组件里单独 import）；
 5. 需要新数据通道时按第 4 节改四处，并跑 `npm run check:ipc`。
 
-## 6. 新增一个内置小部件（当前要改 6 处）
+## 6. 新增一个内置小部件（元数据 + 单条注册）
 
-以新增 `foo` 为例：
+内置部件的「登记面」已收口，不再在各页面各写一份类型映射。以新增 `foo` 为例：
 
-1. `src/shared/widgets.ts`：`BuiltinWidgetType` 加 `'foo'`，`WIDGETS` 加元数据（名称/描述/默认布局）；
-2. `src/shared/types.ts`：`WidgetConfig['type']` 联合加 `'foo'`；`src/main/widgets.ts` 的 `WidgetDef['type']` 同样加；
-3. `src/renderer/src/widgets/FooWidget.tsx`：组件实现；
-4. `src/renderer/src/WidgetView.tsx`：`REGISTRY` 注册；
-5. `src/renderer/src/Store.tsx`：`BUILTIN` 卡片 + `WidgetPreview` 预览图；
-6. `src/renderer/src/Settings.tsx`：`WIDGET_LABEL` 中文名。
+1. `src/shared/widgets.ts`：`BuiltinWidgetType` 加 `'foo'`，`WIDGETS` 加元数据（名称/描述/`labelKey` 名称词条/商店 `descKey`、`tagKey`/默认布局）；
+2. `src/renderer/src/widgets/FooWidget.tsx`：卡片实现（迷你 / 标准两档）；
+3. `src/renderer/src/widgets/detail/FooDetail.tsx`：放大详情正文（可选，接收 `{ id }`）；
+4. `src/renderer/src/widgets/editors.tsx`：设置面板内容区编辑器（可选），并加入文件末尾的 `WIDGET_EDITORS`；
+5. `src/renderer/src/widgets/registry.tsx`：在 `BUILTIN_SPECS.foo` 登记一条（卡片 / 详情 / 编辑器 / 图标）；缺字段会被 `Record<BuiltinWidgetType, …>` 类型检查拦下；
+6. 在 `assets/widget.css` 补卡片与预览样式（预览组件放 `widgets/previews.tsx` 的 `PREVIEWS`，可选，缺省回退备忘录）。
 
-另外在 `assets/widget.css` 补样式。尺寸统一走 `shared/widgets.ts` 的 `WIDGETS` 与 `LAYOUTS`，不要在窗口创建处写死。
+`WidgetConfig['type']` 由 `BuiltinWidgetType` 派生，主进程 `WidgetDef['type']` 也直接用它；界面名称词条与商店文案都由 `WIDGETS` 派生（`shared/labels.ts` 的 `WIDGET_LABEL`），无需另外登记。卡片页（`WidgetView.tsx`）、详情面板（`WidgetDetail.tsx`）、设置面板（`WidgetSettings.tsx`）都从注册表取，商店（`Store.tsx`）直接读 `WIDGETS` + 预览表，不需要改。尺寸统一走 `shared/widgets.ts` 的 `WIDGETS` 与 `LAYOUTS`，不要在窗口创建处写死。
 
 **卡片 / 详情 / 设置三层分工**（双击卡片或点迷你卡 → `widget-detail`）：
 - 卡片（`FooWidget.tsx`）：迷你/标准两档，只放最关键的信息；
 - 详情（`widgets/detail/FooDetail.tsx`）：该部件的「放大视图」——全量数据、更细的字段、直接操作；
-- 设置（`WidgetSettings.tsx` 的 `FooEditor`）：内容相关的偏好 + 改名、固定、移除。
+- 设置（`widgets/editors.tsx` 的 `FooEditor`）：内容相关的偏好；改名、固定、移除由 `WidgetSettings.tsx` 统一外壳负责。
   内容区每次「重新打开」会按 `openSeq` 重挂载，读到的都是最新落盘数据——别把数据缓存在
   面板外层，否则同一部件改完再打开会看到旧值。
 
@@ -146,7 +161,7 @@ tests/           Vitest（只测 shared / 纯逻辑 / store 类模块）
 `src/renderer/src/widgets/searchConfig.ts`，卡片与设置面板读同一份，跨窗口用 `storage`
 事件同步；不要在两个文件里各写一份引擎表。
 
-新部件若不写 `FooDetail`，双击会落到空面板，记得在 `WidgetDetail.tsx` 的 `Body` 里接上。
+新部件若不写 `FooDetail`，详情面板会按未知类型显示空提示；不写编辑器则设置面板显示「暂无内容」。
 详情面板的高度由内容决定（渲染端 `widgetDetailMeasure` 上报），内容高的部件请自己保证
 `.wdt-body` 内可以滚动。
 
@@ -166,8 +181,9 @@ MyMemory 翻译（都是免费无 Key 的公开接口），渲染端不直连（
 在这里加一块，定义自己的令牌与内层配色；不要复用别的部件的变量组，也不要去 `themes.css`
 挂主题类——那会让所有卡片被刷成同一个颜色。
 
-> 这 6 处是当前的结构债。第三方插件已经走 6.5 的「清单 + 声明式 JSON」协议，内置部件仍是
-> 6 处硬编码 —— 迁移时**保持 `type` 字符串稳定**（`WidgetConfig.type` 是全链路分派键）。
+> 第三方插件已经走 6.5 的「清单 + 声明式 JSON」协议；内置部件保持单一注册表
+> （`widgets/registry.tsx`）+ 共享元数据（`shared/widgets.ts`）—— 迁移时**保持 `type` 字符串稳定**
+> （`WidgetConfig.type` 是全链路分派键）。
 
 ## 6.5 插件协议（第三方内容）
 
