@@ -486,6 +486,9 @@ t('widget.notif.count', { count: 3 })
 
 ## 9. 构建与打包
 
+- **版本与更新日志唯一数据源：仓库根目录 `release.json`**（`version` + 按语言分列的 `changelog`，允许少量 HTML，客户端展示时自动去标签）；关于页、`package.json`、官网页面与 `/version.json` 兜底值都由它派生；
+- `npm run release:sync` 把 `release.json` 同步到 `package.json` 的 `version` 与 `../deskdream-cf-worker/build/release.json`；`npm run build` 前自动执行，`npm run verify` 用 `release:check` 校验一致性；
+- 发版顺序：改 `release.json`（新增首条日志并把 `version` 改为新版本）→ `npm run release:sync` → `npm run verify` → `npm run dist` → 官网 `node build/build.mjs` 并部署 → 用 `/__update` 写入 KV 的 `version`；
 - `npm run build` → `out/`（main / preload / renderer）；
 - `npm run pack` → `release/win-unpacked/`，`npm run dist` → NSIS 安装包；
 - **依赖分层**：只有 `koffi` 留在 `dependencies`（主进程运行时 FFI）；React / Pixi / three / solarlunar 等由 Vite 打进 `out/`，放 `devDependencies`，否则 electron-builder 会把它们再塞进 `app.asar`；

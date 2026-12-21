@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "version": "2.0.0",
+  "changelog": [
+    {
+      "version": "2.0.0",
+      "zh-CN": "本次更新：① 插件 2.0——插件成为独立卡片，不再套用宿主的名称条、操作条与设置面板，右键菜单、布局切换、从桌面移除全部由插件自建；插件 SDK 新增 dd.board 与 dd.ui.capture，双击与右键默认归插件自己处理；插件放大详情窗口可自由拖动、缩放并记住尺寸；② 单实例保障——系统内只允许运行一份 Desk Dream，重复启动不再多开；③ 细节修复——桌面层焦点判断与插件窗口体验优化。",
+      "zh-TW": "本次更新：① 外掛 2.0——外掛成為獨立卡片，不再套用宿主的標題列、操作列與設定面板，右鍵選單、版面切換、從桌面移除全部由外掛自建；外掛 SDK 新增 dd.board 與 dd.ui.capture，雙擊與右鍵預設由外掛自行處理；外掛放大詳情視窗可自由拖曳、縮放並記住尺寸；② 單一實例保障——系統內只允許執行一份 Desk Dream，重複啟動不再多開；③ 細節修復——桌面層焦點判斷與外掛視窗體驗最佳化。",
+      "en-US": "This update: (1) Plugins 2.0 - plugins are now standalone cards without host title bars, action bars or settings panels; context menus, layout switching and removal from the desktop are all plugin-owned; the plugin SDK adds dd.board and dd.ui.capture, and double-click and right-click are handled by the plugin itself; the plugin detail window can be freely moved, resized and remembers its size; (2) Single-instance guarantee - only one Desk Dream can run at a time, launching again no longer opens extra copies; (3) Detail fixes - desktop-layer focus detection and plugin window experience.",
+      "ja-JP": "今回の更新: ① プラグイン 2.0 - プラグインが独立したカードになり、ホストのタイトルバー・操作バー・設定パネルを適用しなくなりました。右クリックメニュー、レイアウト切替、デスクトップからの削除はすべてプラグイン側で実装。プラグイン SDK に dd.board と dd.ui.capture を追加し、ダブルクリックと右クリックはプラグイン自身が処理。プラグインの拡大詳細ウィンドウは自由に移動・サイズ変更でき、サイズを記憶します。② 単一インスタンス保証 - システム内で Desk Dream は 1 つだけ起動でき、重複起動で複数開かなくなりました。③ 細部修正 - デスクトップ層のフォーカス判定とプラグインウィンドウの体験を改善。",
+      "ko-KR": "이번 업데이트: ① 플러그인 2.0 - 플러그인이 독립 카드가 되어 호스트의 제목 표시줄, 작업 표시줄, 설정 패널을 적용하지 않습니다. 오른쪽 클릭 메뉴, 레이아웃 전환, 데스크톱에서 제거는 모두 플러그인이 직접 구현합니다. 플러그인 SDK에 dd.board와 dd.ui.capture를 추가했고 더블클릭과 오른쪽 클릭은 플러그인이 직접 처리합니다. 플러그인 확대 상세 창은 자유롭게 이동·크기 조절할 수 있으며 크기를 기억합니다. ② 단일 인스턴스 보장 - 시스템에서 Desk Dream은 하나만 실행되며 중복 실행해도 여러 개가 열리지 않습니다. ③ 세부 수정 - 데스크톱 레이어 포커스 판단과 플러그인 창 경험을 개선했습니다."
+    },
+    {
+      "version": "1.1.21",
+      "zh-CN": "本次更新：① 运行时减重——桌宠与星空壁纸在遮挡时自动暂停，界面样式按页加载，后台占用更低；② 开发结构收口——内置小部件改为单一注册表与共享元数据，扩展更省心；③ 下载源优化——官网与自动更新默认走 Cloudflare R2 公开域名，GitHub Releases 作为备用。",
+      "zh-TW": "本次更新：① 執行時減重——桌寵與星空桌布在遮擋時自動暫停，介面樣式按頁載入，背景佔用更低；② 開發結構收攏——內建小工具改為單一註冊表與共享中繼資料，擴充更省心；③ 下載來源優化——官網與自動更新預設走 Cloudflare R2 公開網域，GitHub Releases 作為備用。",
+      "en-US": "This update: (1) Lighter runtime - the desktop pet and starfield wallpaper pause automatically when covered, and styles load per page for lower background usage; (2) Cleaner extension structure - built-in widgets now share one registry and metadata source, so adding a widget takes a single place; (3) Download source update - the website and auto-updates now default to the Cloudflare R2 public domain, with GitHub Releases as fallback.",
+      "ja-JP": "今回の更新: ① ランタイム軽量化 - デスクトップペットとスターフィールド壁紙は隠れている間自動一時停止し、スタイルはページ単位で読み込むためバックグラウンド負荷が低下。② 拡張構造の整理 - 内蔵ウィジェットは単一レジストリと共有メタデータに統一し、追加が簡単に。③ ダウンロード元の最適化 - 公式サイトと自動更新は Cloudflare R2 の公開ドメインを既定にし、GitHub Releases を予備に。",
+      "ko-KR": "이번 업데이트: ① 런타임 경량화 - 데스크톱 펫과 별빛 배경화면은 가려질 때 자동으로 일시정지되고, 스타일은 페이지별로 로드되어 백그라운드 사용량이 줄어듭니다. ② 확장 구조 정리 - 내장 위젯이 단일 레지스트리와 공유 메타데이터로 통합되어 추가가 간단해집니다. ③ 다운로드 소스 최적화 - 공식 사이트와 자동 업데이트는 Cloudflare R2 공개 도메인을 기본으로, GitHub Releases를 예비로 사용합니다."
+    },
+    {
+      "version": "1.1.20",
+      "zh-CN": "本次更新：① 更新下载改走 Cloudflare R2 中转——自动更新与手动下载不再直连 GitHub，国内直连稳定且支持断点续传，速度更快；② 自动更新源多一重保障：中转源不可用时自动降级 GitHub Releases 官方源，双保险。",
+      "zh-TW": "本次更新：① 更新下載改走 Cloudflare R2 中轉——自動更新與手動下載不再直連 GitHub，國內（中國大陸）直連穩定且支援斷點續傳，速度更快；② 自動更新源多一重保障：中轉源不可用時自動降級 GitHub Releases 官方源，雙保險。",
+      "en-US": "This update: (1) Update downloads now go through a Cloudflare R2 relay - automatic updates and manual downloads no longer hit GitHub directly, with stable direct connections and resumable transfers; (2) Extra resilience: if the relay is unreachable, the updater automatically falls back to GitHub Releases.",
+      "ja-JP": "今回の更新: ① アップデートのダウンロードを Cloudflare R2 経由に変更 - 自動更新も手動ダウンロードも GitHub への直接接続が不要になり、レジューム機能対応で安定・高速。② フォールバック追加：中継サーバーに到達できない場合は自動的に GitHub Releases に切り替えます。",
+      "ko-KR": "이번 업데이트: ① 업데이트 다운로드가 Cloudflare R2 중계를 거치도록 변경 - 자동 업데이트와 수동 다운로드가 GitHub에 직접 연결하지 않고 안정적이며 이어받기가 가능합니다. ② 폴백 추가: 중계 서버에 접근할 수 없으면 자동으로 GitHub Releases로 전환됩니다."
+    },
+    {
+      "version": "1.1.19",
+      "zh-CN": "本次更新：① 新增全自动更新——启动后自动检查新版本并后台静默下载，重启应用即自动安装，设置 → 关于可查看下载进度；② 修复手动检查更新：发现新版本后新增「前往下载」按钮直达安装包（此前只有提示文字、没有下载入口），无需再去官网翻 Release。",
+      "zh-TW": "本次更新：① 新增全自動更新——啟動後自動檢查新版本並於背景靜默下載，重新啟動應用即自動安裝，設定 → 關於可檢視下載進度；② 修復手動檢查更新：發現新版本後新增「前往下載」按鈕直達安裝套件（此前只有提示文字、沒有下載入口），無需再到官網翻 Release。",
+      "en-US": "This update: (1) Added fully automatic updates - new versions are checked on startup and downloaded silently in the background, installing automatically when you restart the app; download progress is visible in Settings > About. (2) Fixed manual update checking - a \"Go to download\" button now takes you straight to the installer when a new version is found (previously it only showed a message with no download entry).",
+      "ja-JP": "今回の更新: ① 自動アップデート機能を追加 - 起動時に新バージョンを確認し、バックグラウンドで静かにダウンロード、アプリ再起動で自動インストール。ダウンロード進捗は設定 > バージョン情報で確認できます。② 手動アップデート確認を修正 - 新バージョン検出時に「ダウンロードへ」ボタンが表示され、インストーラーへ直接アクセスできます（以前は表示だけでダウンロード入口がなかった）。",
+      "ko-KR": "이번 업데이트: ① 자동 업데이트 추가 - 시작 시 새 버전을 확인하고 백그라운드에서 조용히 다운로드하며, 앱 재시작 시 자동 설치됩니다. 다운로드 진행률은 설정 > 정보에서 확인할 수 있습니다. ② 수동 업데이트 확인 수정 - 새 버전 발견 시 \"다운로드로 이동\" 버튼이 설치 파일로 바로 연결됩니다(이전에는 안내만 표시되고 다운로드 경로가 없었음)."
+    },
+    {
+      "version": "1.1.18",
+      "zh-CN": "本次更新：① 灵动岛「清除通知」彻底修复——展开卡单帧塌缩会让按钮瞬间不可命中（看着在、点了没反应），现与收起共用 400ms 宽限，真离开才塌缩；② 启动台 / Dock 添加应用选择器大幅扩充：数据源从桌面快捷方式（21 个）扩至全量应用索引（开始菜单 + 两层桌面 + 商店应用，81 个），缺失的 60 个应用全部找回，图标 100% 提取。",
+      "zh-TW": "本次更新：① 靈動島「清除通知」徹底修復——展開卡單幀塌縮會讓按鈕瞬間不可命中（看著在、點了沒反應），現與收起共用 400ms 寬限，真離開才塌縮；② 啟動台 / Dock 新增應用選擇器大幅擴充：資料來源從桌面捷徑（21 個）擴至全量應用索引（開始選單 + 兩層桌面 + Microsoft Store 應用，81 個），缺失的 60 個應用全部找回，圖示 100% 提取。",
+      "en-US": "This update: (1) Fixed the island Clear-notifications button silently failing at the root - a single-frame collapse made buttons momentarily unhittable while still visible; collapse now shares a 400 ms grace period and only plays after you truly leave. (2) The launcher/Dock add-app picker now lists the full app index (Start Menu + both desktops + Store apps, 81 entries on the test machine vs 21 desktop shortcuts before) - 60 previously missing apps are back, all with icons.",
+      "ja-JP": "今回の更新: ① アイランドの「通知をクリア」ボタンが反応しない問題を根本修正 - 展開カードの単フレーム収縮でボタンが一瞬クリック不可になる問題で、400 ms の猶予を共有し本当に行き過ぎたときのみ収縮。② ランチャー / Dock のアプリ追加ピッカーを大幅拡充 - データ源をデスクトップショートカット（21 個）から全量アプリインデックス（スタートメニュー + 両デスクトップ + Store アプリ、81 個）へ拡大し、欠けていた 60 個のアプリを復旧、アイコン 100% 取得。",
+      "ko-KR": "이번 업데이트: ① 아일랜드 「알림 지우기」 버튼이 반응하지 않던 문제 근본 수정 - 펼침 카드의 단일 프레임 축소로 버튼이 순간 클릭 불가 상태가 되던 문제로, 400 ms 유예를 공유하고 실제로 벗어났을 때만 축소. ② 런처 / Dock 앱 추가 선택기 대폭 확장 - 데이터 소스를 바탕 화면 바로가기(21개)에서 전체 앱 인덱스(시작 메뉴 + 두 바탕 화면 + Store 앱, 81개)로 확대하고 누락된 60개 앱을 복원, 아이콘 100% 추출."
+    },
+    {
+      "version": "1.1.17",
+      "zh-CN": "本次更新：修复灵动岛点击偶发失效——三层自愈：渲染进程崩溃后自动重载、2 秒心跳假死检测、光标悬停时自动解除鼠标穿透兜底；「隐藏桌面图标」开关语义更直观（开=隐藏、关=显示），重启后按记录恢复；关于页域名更新为 www.deskdream.cv 并新增 GitHub 开源仓库入口。",
+      "zh-TW": "本次更新：修復靈動島點擊偶發失效——三層自癒：渲染程序崩潰後自動重載、2 秒心跳假死偵測、游標懸停時自動解除滑鼠穿透兜底；「隱藏桌面圖示」開關語義更直觀（開=隱藏、關=顯示），重啟後按記錄恢復；關於頁網域更新為 www.deskdream.cv 並新增 GitHub 開源倉庫入口。",
+      "en-US": "This update: fixed the island occasionally not responding to clicks — three-layer self-healing: auto reload after renderer crash, 2s heartbeat liveness detection, and a pointer-hover fallback that lifts click-through; the \"Hide desktop icons\" toggle is now clearer (on = hide, off = show) and restored on startup; the About page domain is updated to www.deskdream.cv with a GitHub repository entry.",
+      "ja-JP": "今回の更新: アイランドがたまにクリックできない問題を修正 — 三層セルフヒーリング: レンダラークラッシュ後の自動リロード、2 秒ハートビートによる応答なし検知、カーソル重畳時のクリックスルー解除フォールバック; 「デスクトップアイコンを隠す」トグルの意味を明確化（オン=非表示、オフ=表示）、起動時に記録どおり復元; About ページのドメインを www.deskdream.cv に更新し、GitHub リポジトリを追加。",
+      "ko-KR": "이번 업데이트: 아일랜드가 간혹 클릭되지 않던 문제 수정 — 3단 자가 복구: 렌더러 크래시 후 자동 재로딩, 2 초 하트비트 무응답 감지, 커서가 올라와 있을 때 클릭 스루 자동 해제 폴백; 「바탕 화면 아이콘 숨기기」토글 의미를 명확화(켜기=숨김, 끄기=표시)하고 시작 시 기록대로 복원; 정보 페이지 도메인을 www.deskdream.cv 로 업데이트하고 GitHub 저장소 항목 추가."
+    },
+    {
+      "version": "1.1.16",
+      "zh-CN": "本次更新：性能优化——桌面组件看门狗自适应降频（静止时几乎零占用）、灵动岛光标推送去重、启动台窗口懒创建（冷启动更快）、缓存清理并行化；修复部分环境下 Dock 栏不显示的问题（异常时 8 秒内自动纠正）；全新官网上线 www.deskdream.cv",
+      "zh-TW": "本次更新：效能最佳化——桌面元件看門狗自適應降頻（靜止時幾乎零佔用）、靈動島游標推送去重、啟動台視窗懶建立（冷啟動更快）、快取清理並行化；修復部分環境下 Dock 列不顯示的問題（異常時 8 秒內自動糾正）；全新官網上線 www.deskdream.cv",
+      "en-US": "This update: performance — adaptive watchdog throttling for desktop widgets (near-zero idle usage), island cursor push dedup, lazy launcher window creation (faster cold start), parallel cache cleaning; fixed the Dock not showing in some environments (auto-recovery within 8s); brand-new website at www.deskdream.cv",
+      "ja-JP": "今回の更新: パフォーマンス向上 — デスクトップウィジェット監視の適応型間引き（静止時ほぼゼロ）、アイランドのカーソル push 重複除去、ランチャーウィンドウ遅延生成（コールドスタート高速化）、キャッシュ削除の並列化; 一部環境で Dock が表示されない問題を修正（8 秒以内に自動復旧）; 新公式サイト www.deskdream.cv 公開",
+      "ko-KR": "이번 업데이트: 성능 최적화 — 데스크톱 위젯 감시 자동 주기 조절(정지 시 거의 0), 아일랜드 커서 push 중복 제거, 런처 창 지연 생성(콜드 스타트 단축), 캐시 정리 병렬화; 일부 환경에서 Dock 이 보이지 않던 문제 수정(8 초 내 자동 복구); 새 공식 사이트 www.deskdream.cv 공개"
+    },
+    {
+      "version": "1.1.15",
+      "zh-CN": "本次更新：修复灵动岛整体点不动的问题——窗口隐藏再显示后穿透状态失同步，导致推送删不掉、媒体按钮无效，现在状态实时同步；另酷狗音乐不支持外部遥控（点按钮无效是酷狗限制），按钮改为置灰并提示。",
+      "zh-TW": "本次更新：修復靈動島整體點不動的問題——視窗隱藏再顯示後穿透狀態失同步，導致推送刪不掉、媒體按鈕無效，現在狀態即時同步；另酷狗音樂不支援外部遙控（點按鈕無效是酷狗限制），按鈕改為置灰並提示。",
+      "en-US": "This release: fixed the whole island not responding to clicks — the click-through state desynced after a hide/show cycle, so pushes couldn't be dismissed and media buttons did nothing; the state now syncs in real time. Also, KuGou cannot be controlled externally (unresponsive buttons are a KuGou limitation) — its buttons are now dimmed with a hint.",
+      "ja-JP": "今回の更新：アイランド全体がクリックできなくなる問題を修正——非表示→表示の切り替え後にクリック透過状態が同期しなくなり、通知が消せない・メディアボタンが効かない状態でした。状態はリアルタイムで同期されます。また、酷狗音楽は外部操作に対応していないため、ボタンをグレーアウトしてヒントを表示します。",
+      "ko-KR": "이번 업데이트: 아일랜드 전체가 클릭되지 않던 문제 수정 — 숨김→표시 전환 후 클릭 투과 상태가 동기화되지 않아 알림이 지워지지 않고 미디어 버튼이 작동하지 않았습니다. 이제 상태가 실시간으로 동기화됩니다. 또한 쿠거우는 외부 제어를 지원하지 않으므로 버튼을 회색으로 표시하고 안내를 추가했습니다."
+    },
+    {
+      "version": "1.1.14",
+      "zh-CN": "本次更新：灵动岛固定为「只在桌面显示」——和桌面分区、小部件一样，回到桌面出现，进入应用或全屏时整窗隐藏，不再提供开关（想常驻可用「固定显示」或 Alt+I）。",
+      "zh-TW": "本次更新：靈動島固定為「只在桌面顯示」——和桌面分區、小部件一樣，回到桌面出現，進入應用或全螢幕時整窗隱藏，不再提供開關（想常駐可用「固定顯示」或 Alt+I）。",
+      "en-US": "This release: the Dynamic Island is now desktop-only by design — just like desktop panes and widgets, it appears on the desktop and hides entirely while apps or fullscreen are up; the toggle is gone (use \"Pinned\" or Alt+I to keep it always visible).",
+      "ja-JP": "今回の更新：アイランドは常時「デスクトップのみ表示」に——デスクトップのパーティションやウィジェットと同じく、デスクトップでは表示され、アプリや全画面の間はウィンドウごと隠れます。切り替えスイッチは廃止（常に表示したいときは「ピン留め」か Alt+I）。",
+      "ko-KR": "이번 업데이트: 아일랜드가 항상 \"데스크톱에서만 표시\"로 동작 — 데스크톱 파티션과 위젯처럼 데스크톱에서 나타나고 앱이나 전체 화면 중에는 창째로 숨겨집니다. 토글은 제거되었으며(항상 표시하려면 \"고정\" 또는 Alt+I 사용)."
+    },
+    {
+      "version": "1.1.13",
+      "zh-CN": "本次更新：继续修复展开卡歌词看不清——部分封面主色偏深（深蓝、深紫等）时歌词仍是深字贴深底，现在歌词用色会自动提亮到可读亮度，任何封面都能看清，描边与进度条保持原色。",
+      "zh-TW": "本次更新：繼續修復展開卡歌詞看不清——部分封面主色偏深（深藍、深紫等）時歌詞仍是深字貼深底，現在歌詞用色會自動提亮到可讀亮度，任何封面都能看清，描邊與進度條保持原色。",
+      "en-US": "This release: further fix for unreadable lyrics in the expanded card — when an album accent leans dark (deep blue, deep purple, etc.) the lyric line could still sit dark-on-dark; the lyric color is now auto-lightened to a readable luminance for any cover, while the border and progress bar keep the original tone.",
+      "ja-JP": "今回の更新：展開カードの歌詞が読めない問題をさらに修正——濃紺・濃紫などやや暗いアクセント色のジャケットでは歌詞が暗い字のままでした。歌詞の色は自動的に読みやすい明るさまで上げるようにし、どんなジャケットでも見えるように。枠線と進行バーは元の色を保ちます。",
+      "ko-KR": "이번 업데이트: 펼침 카드의 가사가 잘 안 보이던 문제를 이어서 수정 — 짙은 파랑, 짙은 보라처럼 어두운 앨범 강조색에서는 가사가 여전히 어두운 글자였습니다. 이제 가사 색은 자동으로 읽기 좋은 밝기까지 밝혀져 어떤 앨범 커버에서도 잘 보이며, 테두리와 진행 막대는 원래 색을 유지합니다."
+    },
+    {
+      "version": "1.1.12",
+      "zh-CN": "本次更新：灵动岛交互调整——新增「只在桌面显示」，进入应用或网页全屏时整窗隐藏，不再误触；原「锁定（免打扰）」改为更直观的「固定显示」，开启后胶囊常驻不自动隐藏（Alt+I 快捷键同步改为固定/取消固定）；修复展开卡歌词因封面主色过暗而看不清的问题。",
+      "zh-TW": "本次更新：靈動島互動調整——新增「只在桌面顯示」，進入應用或網頁全螢幕時整窗隱藏，不再誤觸；原「鎖定（免打擾）」改為更直觀的「固定顯示」，開啟後膠囊常駐不自動隱藏（Alt+I 快捷鍵同步改為固定/取消固定）；修復展開卡歌詞因封面主色過暗而看不清的問題。",
+      "en-US": "This release: Dynamic Island interaction rework — new \"desktop only\" mode hides the whole window while apps or browser fullscreen are up, so no more stray clicks; the old \"Lock (do not disturb)\" became a clearer \"Pinned\" toggle that keeps the capsule always visible (Alt+I now pins/unpins); fixed lyrics in the expanded card being unreadable when the album accent color was too dark.",
+      "ja-JP": "今回の更新：アイランドの操作を見直し——「デスクトップのみ表示」を追加し、アプリやブラウザーの全画面中はウィンドウごと隠れて誤タップしなくなりました。従来の「ロック（おやすみモード）」は分かりやすい「ピン留め」に変わり、オンにすると常に表示されます（Alt+I はピン留め切替に）。アルバムのアクセント色が暗すぎたとき展開カードの歌詞が読めない問題も修正しました。",
+      "ko-KR": "이번 업데이트: 아일랜드 인터랙션 개선 — \"데스크톱에서만 표시\" 모드를 추가해 앱이나 브라우저 전체 화면 중에는 창째로 숨겨 오클릭이 없어졌습니다. 기존 \"잠금(방해 금지)\"은 더 직관적인 \"고정\"으로 바뀌어, 켜면 캡슐이 항상 표시됩니다(Alt+I는 고정 전환으로). 앨범 강조색이 너무 어두울 때 펼침 카드의 가사가 잘 안 보이던 문제도 수정했습니다."
+    },
+    {
+      "version": "1.1.11",
+      "zh-CN": "本次更新：修复酷狗音乐看不到歌词——新版酷狗不向系统共享播放信息（SMTC），灵动岛改为直接监听酷狗窗口标题识别歌曲并自动匹配歌词；播放进度从换曲时刻估算，暂停时歌词仍会走动（酷狗不提供暂停信号），其他播放器不受影响。",
+      "zh-TW": "本次更新：修復酷狗音樂看不到歌詞——新版酷狗不向系統共享播放資訊（SMTC），靈動島改為直接監聽酷狗視窗標題識別歌曲並自動匹配歌詞；播放進度從換曲時刻估算，暫停時歌詞仍會走動（酷狗不提供暫停訊號），其他播放器不受影響。",
+      "en-US": "This release: fixed missing lyrics with KuGou — the new KuGou client never registers with Windows media controls (SMTC), so the island now watches the KuGou window title to detect songs and match lyrics online; progress is estimated from track change (KuGou gives no pause signal, so lyrics keep moving while paused); other players unaffected.",
+      "ja-JP": "今回の更新：酷狗音楽で歌詞が表示されない問題を修正——新版の酷狗はシステムのメディア制御（SMTC）に登録しないため、アイランドは酷狗のウィンドウタイトルから楽曲を検出してオンラインで歌詞を一致させます。進行状況は曲替わりの時点から推定（酷狗は一時停止の信号を提供しないため、一時停止中も歌詞は進みます）。他のプレーヤーに影響はありません。",
+      "ko-KR": "이번 업데이트: 쿠거우 음악에서 가사가 표시되지 않던 문제 수정 — 신버전 쿠거우는 시스템 미디어 컨트롤(SMTC)에 등록하지 않아, 아일랜드가 쿠거우 창 제목에서 곡을 감지하고 온라인으로 가사를 매칭합니다. 진행 상황은 곡이 바뀐 시점부터 추정하며(쿠거우는 일시정지 신호를 제공하지 않아 일시정지 중에도 가사가 흐름), 다른 플레이어는 영향이 없습니다."
+    }
+  ]
+}

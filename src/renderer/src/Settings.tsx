@@ -23,6 +23,7 @@ import {
 import { useWindowDrag } from './useWindowDrag'
 import { setLocale, useLocale, useT } from './i18n'
 import { LOCALES, type Locale, type MsgKey } from '../../shared/locales'
+import { RELEASE, releaseEntryText } from '../../shared/release'
 import StoreView from './Store'
 import { saveConfig } from './configStore'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
@@ -1784,54 +1785,12 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
-                  <li>
-                    <span className="about-log-ver">2.0.0</span>
-                    <span className="about-log-text">{t('about.log.200')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.21</span>
-                    <span className="about-log-text">{t('about.log.121')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.20</span>
-                    <span className="about-log-text">{t('about.log.120')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.19</span>
-                    <span className="about-log-text">{t('about.log.119')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.18</span>
-                    <span className="about-log-text">{t('about.log.118')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.17</span>
-                    <span className="about-log-text">{t('about.log.117')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.16</span>
-                    <span className="about-log-text">{t('about.log.116')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.15</span>
-                    <span className="about-log-text">{t('about.log.1125')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.14</span>
-                    <span className="about-log-text">{t('about.log.1124')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.13</span>
-                    <span className="about-log-text">{t('about.log.1123')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.12</span>
-                    <span className="about-log-text">{t('about.log.1122')}</span>
-                  </li>
-                  <li>
-                    <span className="about-log-ver">1.1.11</span>
-                    <span className="about-log-text">{t('about.log.1121')}</span>
-                  </li>
+                  {RELEASE.changelog.map((entry) => (
+                    <li key={entry.version}>
+                      <span className="about-log-ver">{entry.version}</span>
+                      <span className="about-log-text">{releaseEntryText(entry, locale)}</span>
+                    </li>
+                  ))}
                 </ul>
               </Section>
 
