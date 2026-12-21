@@ -508,6 +508,37 @@ export default function Settings(): React.JSX.Element {
   const [shellBusy, setShellBusy] = useState(false)
   const [autoStart, setAutoStart] = useState(false)
   const [startupMode, setStartupMode] = useState<'all' | 'launcher'>('all')
+  /** 配置备份 / 恢复：进行中的操作与结果提示 */
+  const [backupBusy, setBackupBusy] = useState<'export' | 'restore' | null>(null)
+  const [backupMsg, setBackupMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
+  const onExportBackup = (): void => {
+    if (backupBusy) return
+    setBackupBusy('export')
+    setBackupMsg(null)
+    window.api
+      .backupExport()
+      .then((r) => {
+        if (r.ok) setBackupMsg({ kind: 'ok', text: t('backup.export.ok', { path: r.path ?? '' }) })
+        else if (!r.canceled) setBackupMsg({ kind: 'err', text: r.error || t('backup.export.err') })
+      })
+      .catch(() => setBackupMsg({ kind: 'err', text: t('backup.export.err') }))
+      .finally(() => setBackupBusy(null))
+  }
+
+  const onRestoreBackup = (): void => {
+    if (backupBusy) return
+    setBackupBusy('restore')
+    setBackupMsg(null)
+    window.api
+      .backupRestore()
+      .then((r) => {
+        if (r.ok) setBackupMsg({ kind: 'ok', text: t('backup.restore.ok') })
+        else if (!r.canceled) setBackupMsg({ kind: 'err', text: r.error || t('backup.restore.err.failed') })
+      })
+      .catch(() => setBackupMsg({ kind: 'err', text: t('backup.restore.err.failed') }))
+      .finally(() => setBackupBusy(null))
+  }
 
   const [webEntries, setWebEntries] = useState<WebEntry[]>(loadWebEntries)
   const [launcherApps, setLauncherApps] = useState<LauncherApp[]>(loadLauncherApps)
@@ -1640,6 +1671,28 @@ export default function Settings(): React.JSX.Element {
                     {t('general.about.open')}
                   </button>
                 </Row>
+              </Section>
+
+              <Section title={t('section.backup')}>
+                <Row name={t('backup.export.name')} desc={t('backup.export.desc')}>
+                  <button className="settings-btn" disabled={backupBusy !== null} onClick={onExportBackup}>
+                    {backupBusy === 'export' ? t('backup.export.busy') : t('backup.export.btn')}
+                  </button>
+                </Row>
+                <Row name={t('backup.restore.name')} desc={t('backup.restore.desc')}>
+                  <button className="settings-btn" disabled={backupBusy !== null} onClick={onRestoreBackup}>
+                    {backupBusy === 'restore' ? t('backup.restore.busy') : t('backup.restore.btn')}
+                  </button>
+                </Row>
+                <Row name={t('general.onboarding.name')} desc={t('general.onboarding.desc')}>
+                  <button className="settings-btn" onClick={() => window.api.openOnboarding()}>
+                    {t('general.onboarding.open')}
+                  </button>
+                </Row>
+                {backupMsg && (
+                  <div className={`settings-tip ${backupMsg.kind}`}>{backupMsg.text}</div>
+                )}
+                <div className="settings-tip">{t('backup.tip')}</div>
               </Section>
             </>
           )}

@@ -88,4 +88,17 @@ describe('local-config 落盘', () => {
     m.configSet('a:b:c', 'x')
     expect(m.configAll()).toEqual({})
   })
+
+  it('flushConfig 立即写盘，suspendConfigFlush 后不再写盘', async () => {
+    const m = await loadModule()
+    m.configSet('dd-theme', 'glass')
+    m.flushConfig()
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ 'dd-theme': 'glass' })
+
+    m.suspendConfigFlush()
+    m.configSet('dd-theme', 'neon')
+    vi.advanceTimersByTime(1000)
+    m.flushConfig()
+    expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ 'dd-theme': 'glass' })
+  })
 })

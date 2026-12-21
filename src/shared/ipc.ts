@@ -28,6 +28,12 @@ export const IPC = {
   // config
   configAll: 'config:all',
   configSet: 'config:set',
+  // backup（配置备份 / 恢复）
+  backupExport: 'backup:export',
+  backupRestore: 'backup:restore',
+  // onboarding（首次启动引导）
+  onboardingOpen: 'onboarding:open',
+  onboardingDone: 'onboarding:done',
   // clipboard
   clipboardClearHistory: 'clipboard:clear-history',
   clipboardGetHistory: 'clipboard:get-history',
@@ -289,4 +295,17 @@ export interface UpdateState {
   version: string | null
   /** 下载进度 0-100（downloading 时有值） */
   percent: number | null
+}
+
+export interface BackupResult {
+  ok: boolean
+  canceled?: boolean
+  path?: string
+  error?: string
+}
+
+export interface RestoreResult {
+  ok: boolean
+  canceled?: boolean
+  error?: string
 }

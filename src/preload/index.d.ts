@@ -21,6 +21,7 @@ import type {
   UiSaveResult
 } from '../shared/plugin-ui'
 import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
+import type { BackupResult, RestoreResult } from '../shared/ipc'
 
 declare global {
   interface Window {
@@ -47,6 +48,10 @@ declare global {
       openSettings: () => void
       configAll: () => Promise<Record<string, string>>
       configSet: (key: string, value: string) => void
+      backupExport: () => Promise<BackupResult>
+      backupRestore: () => Promise<RestoreResult>
+      openOnboarding: () => void
+      finishOnboarding: () => void
       uiWinDragStart: () => Promise<{ x: number; y: number } | null>
       uiWinDragMove: (x: number, y: number) => void
       getDockVisible: () => Promise<boolean>

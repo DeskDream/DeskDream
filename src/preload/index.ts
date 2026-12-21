@@ -1,5 +1,5 @@
 import { IPC } from '../shared/ipc'
-import type { UpdateState } from '../shared/ipc'
+import type { UpdateState, BackupResult, RestoreResult } from '../shared/ipc'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppInfo, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
@@ -95,6 +95,16 @@ const api = {
   configAll: (): Promise<Record<string, string>> => ipcRenderer.invoke(IPC.configAll),
   configSet: (key: string, value: string): void => {
     ipcRenderer.send(IPC.configSet, key, value)
+  },
+  /** 配置备份 / 恢复（原生文件对话框 + zip） */
+  backupExport: (): Promise<BackupResult> => ipcRenderer.invoke(IPC.backupExport),
+  backupRestore: (): Promise<RestoreResult> => ipcRenderer.invoke(IPC.backupRestore),
+  /** 首次启动引导：打开 / 完成 */
+  openOnboarding: (): void => {
+    ipcRenderer.send(IPC.onboardingOpen)
+  },
+  finishOnboarding: (): void => {
+    ipcRenderer.send(IPC.onboardingDone)
   },
   /** 无边框窗口标题栏拖拽（替代 app-region: drag，避免 Windows 上拖动抖动） */
   uiWinDragStart: (): Promise<{ x: number; y: number } | null> => ipcRenderer.invoke(IPC.uiwinDragStart),

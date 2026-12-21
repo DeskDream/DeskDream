@@ -14,6 +14,7 @@ let items: NotifItem[] = []
 let seq = 0
 let loaded = false
 let timer: NodeJS.Timeout | null = null
+let suspended = false
 const notifWins = new Map<BrowserWindow, WebContents>()
 
 function filePath(): string {
@@ -49,10 +50,19 @@ function flush(): void {
     clearTimeout(timer)
     timer = null
   }
+  if (suspended) return
   try {
     saveJsonSync(filePath(), items)
   } catch (err) {
     console.error('[notif] save failed:', err)
+  }
+}
+
+export function suspendNotificationFlush(): void {
+  suspended = true
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
   }
 }
 

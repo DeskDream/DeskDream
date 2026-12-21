@@ -20,6 +20,8 @@ const MAX_VALUE = 8 * 1024 * 1024
 let store: Record<string, string> = {}
 let loaded = false
 let timer: NodeJS.Timeout | null = null
+/** 恢复备份后退出前停写：内存里的旧配置不能覆盖刚恢复的文件 */
+let suspended = false
 
 function filePath(): string {
   return join(app.getPath('userData'), 'desk-config.json')
@@ -38,10 +40,23 @@ function flush(): void {
     clearTimeout(timer)
     timer = null
   }
+  if (suspended) return
   try {
     saveJsonSync(filePath(), store)
   } catch (err) {
     console.error('[config] save failed:', err)
+  }
+}
+
+export function flushConfig(): void {
+  flush()
+}
+
+export function suspendConfigFlush(): void {
+  suspended = true
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
   }
 }
 

@@ -34,7 +34,8 @@ const PAGES: Record<string, () => Promise<{ default: PageComponent }>> = {
   board: () => import('./WidgetBoard'),
   wallpaper: () => import('./Wallpaper'),
   island: () => import('./Island'),
-  'plugin-editor': () => import('./PluginEditor')
+  'plugin-editor': () => import('./PluginEditor'),
+  onboarding: () => import('./Onboarding')
 }
 
 const PAGE_STYLES: Record<string, Array<() => Promise<unknown>>> = {
@@ -60,7 +61,8 @@ const PAGE_STYLES: Record<string, Array<() => Promise<unknown>>> = {
   ],
   wallpaper: [() => import('./assets/wallpaper.css')],
   island: [() => import('./assets/island.css'), () => import('./assets/plugin-card.css')],
-  'plugin-editor': [() => import('./assets/plugin-editor.css'), () => import('./assets/plugin-card.css')]
+  'plugin-editor': [() => import('./assets/plugin-editor.css'), () => import('./assets/plugin-card.css')],
+  onboarding: [() => import('./assets/onboarding.css')]
 }
 
 async function boot(): Promise<void> {

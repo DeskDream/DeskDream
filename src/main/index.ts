@@ -1,8 +1,9 @@
-import { IPC } from '../shared/ipc'
+import { IPC, type BackupResult, type RestoreResult } from '../shared/ipc'
 import koffi from 'koffi'
 import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, powerMonitor, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
 import { join } from 'path'
 import { existsSync } from 'fs'
+import { mkdir } from 'fs/promises'
 import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopApps, listAllApps } from './apps'
 import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
 import { extractIconDataUrl } from './icons'
@@ -77,7 +78,9 @@ import {
 import { loadRenderer } from './load'
 import { watchOcclusion, startOcclusionWatch } from './occlusion'
 import { loadJson, saveJson } from './json-store'
-import { configAll, configSet, initConfig } from './local-config'
+import { configAll, configSet, flushConfig, initConfig, suspendConfigFlush } from './local-config'
+import { suspendNotificationFlush } from './notification-history'
+import { applyBackup, createBackupZip, extractBackupZip } from './backup'
 import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
 import { initUpdater } from './updater'
 import { foregroundApp } from './running'
@@ -147,9 +150,17 @@ interface DdConfig {
   startupMode: 'all' | 'launcher'
   /** 启动台功能启停：关 = Dock 不显示启动台按钮 + 全局热键失效 */
   launcherEnabled: boolean
+  /** 是否已完成首次启动引导（老用户缺省视为已完成，仅全新安装弹出） */
+  onboarded: boolean
 }
 
-let ddConfig: DdConfig = { petOnTop: false, petMode: 'desktop', startupMode: 'all', launcherEnabled: true }
+let ddConfig: DdConfig = {
+  petOnTop: false,
+  petMode: 'desktop',
+  startupMode: 'all',
+  launcherEnabled: true,
+  onboarded: false
+}
 
 function ddConfigPath(): string {
   return join(app.getPath('userData'), 'dd-config.json')
@@ -162,7 +173,9 @@ async function loadDdConfig(): Promise<void> {
       petOnTop: r.value.petOnTop === true,
       petMode: isPetMode(r.value.petMode) ? r.value.petMode : 'desktop',
       startupMode: r.value.startupMode === 'launcher' ? 'launcher' : 'all',
-      launcherEnabled: r.value.launcherEnabled !== false
+      launcherEnabled: r.value.launcherEnabled !== false,
+      // 已有配置但没有 onboarded 字段：升级用户不打扰
+      onboarded: r.value.onboarded !== false
     }
   }
 }
@@ -179,6 +192,7 @@ let launcherWindow: BrowserWindow | null = null
 let dockWindow: BrowserWindow | null = null
 let dockEditorWindow: BrowserWindow | null = null
 let settingsWindow: BrowserWindow | null = null
+let onboardingWindow: BrowserWindow | null = null
 /** 插件界面编辑器：同一时刻只编辑一个插件，换目标时复用窗口重载 */
 let pluginEditorWindow: BrowserWindow | null = null
 let pluginEditorId: string | null = null
@@ -632,6 +646,145 @@ function createSettingsWindow(tab?: 'store'): void {
     settingsWindow = null
   })
   loadRenderer(settingsWindow, tab ? { page: 'settings', tab } : { page: 'settings' })
+}
+
+/** 首次启动引导：独立小窗，完成或关闭后标记 onboarded，后续不再弹出 */
+function createOnboardingWindow(): void {
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.show()
+    onboardingWindow.focus()
+    onboardingWindow.moveTop()
+    return
+  }
+  onboardingWindow = new BrowserWindow({
+    icon: APP_ICON,
+    width: 780,
+    height: 600,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    frame: false,
+    show: false,
+    backgroundColor: '#11131b',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false
+    }
+  })
+  onboardingWindow.on('ready-to-show', () => {
+    onboardingWindow?.show()
+    onboardingWindow?.focus()
+    onboardingWindow?.moveTop()
+  })
+  onboardingWindow.on('closed', () => {
+    onboardingWindow = null
+    if (!ddConfig.onboarded) {
+      ddConfig.onboarded = true
+      void saveDdConfig()
+    }
+  })
+  loadRenderer(onboardingWindow, { page: 'onboarding' })
+}
+
+function finishOnboarding(): void {
+  if (!ddConfig.onboarded) {
+    ddConfig.onboarded = true
+    void saveDdConfig()
+  }
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) onboardingWindow.close()
+}
+
+function dateStamp(d = new Date()): string {
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
+async function exportBackup(e: Electron.IpcMainInvokeEvent): Promise<BackupResult> {
+  const win = BrowserWindow.fromWebContents(e.sender)
+  const opts: Electron.SaveDialogOptions = {
+    defaultPath: join(app.getPath('documents'), `desk-dream-backup-${dateStamp()}.zip`),
+    filters: [{ name: 'ZIP', extensions: ['zip'] }]
+  }
+  const dlg = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+  if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true }
+  let dest = dlg.filePath
+  if (!/\.zip$/i.test(dest)) dest += '.zip'
+  try {
+    // 配置写入有 300ms 防抖：导出前先把内存里的最新值落盘
+    flushConfig()
+    await saveDdConfig()
+    await createBackupZip({
+      userData: app.getPath('userData'),
+      appVersion: app.getVersion(),
+      dest
+    })
+    return { ok: true, path: dest }
+  } catch (err) {
+    console.error('[backup] export failed:', err)
+    return { ok: false, error: mt('backup.export.err') }
+  }
+}
+
+async function restoreBackup(e: Electron.IpcMainInvokeEvent): Promise<RestoreResult> {
+  const win = BrowserWindow.fromWebContents(e.sender)
+  const pickOpts: Electron.OpenDialogOptions = {
+    properties: ['openFile'],
+    filters: [{ name: 'ZIP', extensions: ['zip'] }]
+  }
+  const picked = win ? await dialog.showOpenDialog(win, pickOpts) : await dialog.showOpenDialog(pickOpts)
+  if (picked.canceled || !picked.filePaths[0]) return { ok: false, canceled: true }
+  let archive: Awaited<ReturnType<typeof extractBackupZip>>
+  try {
+    archive = await extractBackupZip(picked.filePaths[0])
+  } catch (err) {
+    console.error('[backup] invalid archive:', err)
+    return { ok: false, error: mt('backup.restore.err.invalid') }
+  }
+  try {
+    const msgOpts: Electron.MessageBoxOptions = {
+      type: 'warning',
+      title: mt('backup.restore.confirmTitle'),
+      message: mt('backup.restore.confirmTitle'),
+      detail: mt('backup.restore.confirm'),
+      buttons: [mt('backup.restore.cancel'), mt('backup.restore.confirmBtn')],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    }
+    const confirm = win ? await dialog.showMessageBox(win, msgOpts) : await dialog.showMessageBox(msgOpts)
+    if (confirm.response !== 1) return { ok: false, canceled: true }
+    const userData = app.getPath('userData')
+    // 先把内存里的最新配置落盘，再做安全备份
+    flushConfig()
+    try {
+      const safetyDir = join(userData, 'backups')
+      await mkdir(safetyDir, { recursive: true })
+      await createBackupZip({
+        userData,
+        appVersion: app.getVersion(),
+        dest: join(safetyDir, `pre-restore-${dateStamp()}.zip`)
+      })
+    } catch (err) {
+      console.error('[backup] safety backup failed:', err)
+      return { ok: false, error: mt('backup.restore.err.failed') }
+    }
+    // 退出前停掉内存态落盘，避免旧配置覆盖刚恢复的文件
+    suspendConfigFlush()
+    suspendNotificationFlush()
+    await applyBackup(archive.root, userData)
+    setTimeout(() => {
+      app.relaunch()
+      app.exit(0)
+    }, 250)
+    return { ok: true }
+  } catch (err) {
+    console.error('[backup] restore failed:', err)
+    return { ok: false, error: mt('backup.restore.err.failed') }
+  } finally {
+    await archive.cleanup()
+  }
 }
 
 /**
@@ -1169,6 +1322,7 @@ app.whenReady().then(async () => {
   if (ddConfig.launcherEnabled) createLauncherWindow(true)
   createDockWindow()
   void createPetWindow()
+  if (!ddConfig.onboarded) createOnboardingWindow()
   markStartup('windows created')
   // 全屏视线跟随：轮询光标位置推给桌宠窗口
   startCursorPolling()
@@ -1364,10 +1518,14 @@ app.whenReady().then(async () => {
   ipcMain.on(IPC.dockEditorOpen, () => createDockEditorWindow())
 
   ipcMain.on(IPC.settingsOpen, () => createSettingsWindow())
+  ipcMain.on(IPC.onboardingOpen, () => createOnboardingWindow())
+  ipcMain.on(IPC.onboardingDone, () => finishOnboarding())
 
   // 桌面配置：主进程 JSON 为事实源，渲染端 localStorage 仅作同步缓存
   ipcMain.handle(IPC.configAll, () => configAll())
   ipcMain.on(IPC.configSet, (_e, key: string, value: string) => configSet(key, value))
+  ipcMain.handle(IPC.backupExport, (e) => exportBackup(e))
+  ipcMain.handle(IPC.backupRestore, (e) => restoreBackup(e))
 
   /** 无边框窗口标题栏拖拽：避免原生 app-region: drag 在 Windows 上拖动抖动 */
   ipcMain.handle(IPC.uiwinDragStart, (e) => {

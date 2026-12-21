@@ -599,6 +599,15 @@ html.settings-page #root {
   padding: 4px 0 8px;
 }
 
+.settings-tip.ok {
+  color: var(--ok);
+  word-break: break-all;
+}
+
+.settings-tip.err {
+  color: var(--danger);
+}
+
 /* ===== 使用说明 ===== */
 
 .settings-guide {
