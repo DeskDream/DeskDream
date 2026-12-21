@@ -26,9 +26,8 @@ import { t } from './i18n'
 import {
   PLUGIN_KIND_ORDER,
   PLUGIN_PERMISSION_LABEL,
-  normalizeManifest,
-  safeRelPath,
   PLUGIN_ID_RE,
+  safeRelPath,
   type PluginKind,
   type PluginManifest,
   type PluginMedia,
@@ -44,13 +43,27 @@ import {
   MAX_REMOTE_PACKAGE_BYTES,
   normalizeCatalog,
   pluginCompatible,
+  pluginUpdateAvailable,
   type PluginCatalog,
   type PluginCatalogEntry,
   type PluginCatalogResult,
   type PluginStoreInstallResult
 } from '../shared/plugin-store'
+import {
+  evaluatePluginInstall,
+  pluginForm,
+  type PluginForm,
+  type PluginInstallSource
+} from '../shared/plugin-package'
 import { verifyPluginSignature, type PluginSigStatus } from './plugin-sign'
-import { cmpVersion } from '../shared/plugin-sign'
+import {
+  inspectPluginPackage,
+  findPackRoot,
+  measureDir,
+  MAX_PACKAGE_BYTES,
+  MAX_PACKAGE_FILES,
+  type PluginPetInfo
+} from './plugin-package'
 import type { WidgetLayout } from '../shared/widgets'
 import {
   defaultSkin,
@@ -62,11 +75,7 @@ import {
 } from '../shared/plugin-slots'
 import type { MsgKey } from '../shared/locales'
 
-export interface PluginPetInfo {
-  kind: 'live2d' | 'image' | 'mmd'
-  entry: string
-  motions: string[]
-}
+export type { PluginPetInfo }
 
 export interface PluginEntry {
   manifest: PluginManifest
@@ -226,107 +235,6 @@ function broadcastSlotChanged(): void {
 
 // ===== 扫描 =====
 
-/** 旧壁纸清单 → manifest */
-function wallManifestFromLegacy(id: string, raw: unknown): PluginManifest | null {
-  if (!raw || typeof raw !== 'object') return null
-  const m = raw as Record<string, unknown>
-  const kind = m.kind
-  const media: PluginMedia | null =
-    kind === 'static' || kind === 'video' || kind === 'web' ? kind : null
-  if (!media) return null
-  const entry = safeRelPath(m.entry) ?? (media === 'web' ? 'index.html' : null)
-  if (!entry) return null
-  const preview = safeRelPath(m.preview)
-  return normalizeManifest(
-    {
-      id,
-      name: typeof m.name === 'string' ? m.name : id,
-      version: '1.0.0',
-      kind: 'wallpaper',
-      apiVersion: 1,
-      entry,
-      desc: m.desc,
-      ...(preview ? { preview } : {}),
-      media
-    },
-    id
-  )
-}
-
-/** 逐层查找 .vmd（MMD 动作常分散在子目录） */
-async function collectVmd(dir: string, depth = 2): Promise<string[]> {
-  const out: string[] = []
-  let items: import('fs').Dirent[] = []
-  try {
-    items = await readdir(dir, { withFileTypes: true })
-  } catch {
-    return out
-  }
-  for (const it of items) {
-    const p = join(dir, it.name)
-    if (it.isFile() && it.name.toLowerCase().endsWith('.vmd')) out.push(p.slice(dir.length + 1))
-    else if (it.isDirectory() && depth > 0) out.push(...(await collectVmd(p, depth - 1)))
-  }
-  return out
-}
-
-/**
- * 无清单目录的类型探测（桌宠沿用旧约定：Live2D 有 .model3.json、MMD 有 .pmx/.pmd、
- * 图片桌宠有 pet.json）。只读一层目录，与旧扫描保持一致。
- */
-async function detectPet(
-  dir: string
-): Promise<{ pet: PluginPetInfo; name: string } | null> {
-  let files: string[] = []
-  try {
-    files = await readdir(dir)
-  } catch {
-    return null
-  }
-  const lower = files.map((f) => f.toLowerCase())
-  const l2d = files[lower.findIndex((f) => f.endsWith('.model3.json'))]
-  if (l2d) {
-    return { pet: { kind: 'live2d', entry: l2d, motions: [] }, name: l2d.replace(/\.model3\.json$/i, '') }
-  }
-  const mmdIdx = lower.findIndex((f) => f.endsWith('.pmx') || f.endsWith('.pmd'))
-  if (mmdIdx >= 0) {
-    return {
-      pet: { kind: 'mmd', entry: files[mmdIdx], motions: await collectVmd(dir) },
-      name: dir.split(/[\\/]/).pop() ?? ''
-    }
-  }
-  const petJsonIdx = lower.indexOf('pet.json')
-  if (petJsonIdx >= 0) {
-    let name = dir.split(/[\\/]/).pop() ?? ''
-    try {
-      const m = JSON.parse(await readFile(join(dir, files[petJsonIdx]), 'utf-8')) as {
-        name?: string
-      }
-      if (typeof m.name === 'string' && m.name.trim()) name = m.name.trim()
-    } catch {
-      /* 清单坏了按目录名展示 */
-    }
-    return { pet: { kind: 'image', entry: files[petJsonIdx], motions: [] }, name }
-  }
-  return null
-}
-
-function cleanName(dir: string): string {
-  return dir.replace(/[-_]+/g, ' ').trim() || dir
-}
-
-/** 清单里声明的图标 / 效果图不存在时剔除字段，避免商店卡片出现破图 */
-function withExistingMedia(root: string, m: PluginManifest): PluginManifest {
-  const out = { ...m }
-  if (out.icon && !existsSync(join(root, out.icon))) delete out.icon
-  if (out.screenshots) {
-    const list = out.screenshots.filter((s) => existsSync(join(root, s)))
-    if (list.length) out.screenshots = list
-    else delete out.screenshots
-  }
-  return out
-}
-
 /** 扫描一个根目录，识别新式清单包与旧协议包 */
 async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
   if (!existsSync(spec.path)) return []
@@ -342,84 +250,27 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
     if (!PLUGIN_ID_RE.test(id)) continue
     const dir = join(spec.path, id)
     try {
-      // 1) 新式清单
-      const manifestPath = join(dir, 'manifest.json')
-      if (existsSync(manifestPath)) {
-        const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
-        const normalized = normalizeManifest(raw, id)
-        if (!normalized) continue
-        const manifest = withExistingMedia(dir, normalized)
-        const entry = manifest.entry
-        if (entry && !existsSync(join(dir, entry))) continue
-        // 签名验证：用原始清单对象重建载荷（归一化会裁字段，签的是作者写的内容）
-        const sig = spec.builtin && !existsSync(join(dir, 'signature.json')) ? 'official' : await verifyPluginSignature(dir, raw)
-        // 新格式桌宠包：按入口扩展名反推模型类型，否则渲染端拿不到 kind/entry
-        let pet: PluginPetInfo | undefined
-        if (manifest.kind === 'pet' && entry) {
-          const low = entry.toLowerCase()
-          if (low.endsWith('.model3.json')) {
-            pet = { kind: 'live2d', entry, motions: [] }
-          } else if (low.endsWith('.pmx') || low.endsWith('.pmd')) {
-            pet = { kind: 'mmd', entry, motions: await collectVmd(dir) }
-          } else if (low.endsWith('pet.json')) {
-            pet = { kind: 'image', entry, motions: [] }
-          }
-        }
-        out.push({
-          manifest:
-            manifest.kind === 'wallpaper'
-              ? { ...manifest, media: manifest.media ?? 'static' }
-              : manifest,
-          dir,
-          builtin: spec.builtin,
-          legacy: false,
-          sig,
-          ...(manifest.kind === 'wallpaper' ? { media: manifest.media ?? 'static' } : {}),
-          ...(pet ? { pet } : {})
-        })
-        continue
-      }
-      // 2) 旧壁纸清单
-      const wallPath = join(dir, 'wallpaper.json')
-      if (existsSync(wallPath)) {
-        const raw = JSON.parse(await readFile(wallPath, 'utf-8')) as unknown
-        const manifest = wallManifestFromLegacy(id, raw)
-        if (!manifest?.entry || !existsSync(join(dir, manifest.entry))) continue
-        out.push({
-          manifest: { ...manifest, legacy: true },
-          dir,
-          builtin: spec.builtin,
-          legacy: true,
-          sig: spec.builtin ? 'official' : 'unsigned',
-          media: manifest.media ?? 'static'
-        })
-        continue
-      }
-      // 3) 旧桌宠目录
-      if (spec.legacy) {
-        const pet = await detectPet(dir)
-        if (!pet) continue
-        const manifest = normalizeManifest(
-          {
-            id,
-            name: cleanName(pet.name || id),
-            version: '1.0.0',
-            kind: 'pet',
-            apiVersion: 1,
-            entry: pet.pet.entry
-          },
-          id
-        )
-        if (!manifest || !existsSync(join(dir, pet.pet.entry))) continue
-        out.push({
-          manifest: { ...manifest, legacy: true },
-          dir,
-          builtin: spec.builtin,
-          legacy: true,
-          sig: spec.builtin ? 'official' : 'unsigned',
-          pet: pet.pet
-        })
-      }
+      const pkg = await inspectPluginPackage(dir, id, { allowLegacyPet: spec.legacy })
+      if (!pkg) continue
+      // 签名验证：用原始清单对象重建载荷（归一化会裁字段，签的是作者写的内容）
+      const sig = pkg.legacy
+        ? spec.builtin
+          ? 'official'
+          : 'unsigned'
+        : spec.builtin && !existsSync(join(dir, 'signature.json'))
+          ? 'official'
+          : await verifyPluginSignature(dir, pkg.raw)
+      out.push({
+        manifest: pkg.manifest,
+        dir,
+        builtin: spec.builtin,
+        legacy: pkg.legacy,
+        sig,
+        ...(pkg.manifest.kind === 'wallpaper'
+          ? { media: pkg.manifest.media ?? 'static' }
+          : {}),
+        ...(pkg.pet ? { pet: pkg.pet } : {})
+      })
     } catch {
       // 清单损坏或不可读：跳过该目录，不影响其余包
     }
@@ -648,11 +499,7 @@ export function describePermissions(perms: PluginPermission[] | undefined): stri
   return perms ?? []
 }
 
-// ===== 安装 / 卸载（P1：只处理资源型插件） =====
-
-/** 单个插件包解压后的体积与文件数上限：拦住误拖的巨型素材包与解压炸弹 */
-const MAX_PACKAGE_BYTES = 200 * 1024 * 1024
-const MAX_PACKAGE_FILES = 5000
+// ===== 安装 / 更新 / 卸载（统一管线） =====
 
 export interface PluginImportResult {
   ok: boolean
@@ -663,59 +510,6 @@ export interface PluginImportResult {
   error?: string
 }
 
-async function measureDir(dir: string): Promise<{ bytes: number; files: number }> {
-  let bytes = 0
-  let files = 0
-  const walk = async (d: string): Promise<void> => {
-    let items: import('fs').Dirent[] = []
-    try {
-      items = await readdir(d, { withFileTypes: true })
-    } catch {
-      return
-    }
-    for (const it of items) {
-      const p = join(d, it.name)
-      if (it.isDirectory()) await walk(p)
-      else {
-        files++
-        try {
-          bytes += (await stat(p)).size
-        } catch {
-          /* 统计失败按 0 计 */
-        }
-      }
-    }
-  }
-  await walk(dir)
-  return { bytes, files }
-}
-
-/** 在解压目录里找包根：含 manifest.json / wallpaper.json / 桌宠模型入口的那一层 */
-async function findPackRoot(dir: string, depth = 3): Promise<string | null> {
-  let items: import('fs').Dirent[] = []
-  try {
-    items = await readdir(dir, { withFileTypes: true })
-  } catch {
-    return null
-  }
-  const names = items.filter((i) => i.isFile()).map((i) => i.name.toLowerCase())
-  if (
-    names.includes('manifest.json') ||
-    names.includes('wallpaper.json') ||
-    names.includes('pet.json') ||
-    names.some((n) => n.endsWith('.model3.json') || n.endsWith('.pmx') || n.endsWith('.pmd'))
-  ) {
-    return dir
-  }
-  if (depth <= 0) return null
-  for (const it of items) {
-    if (!it.isDirectory()) continue
-    const found = await findPackRoot(join(dir, it.name), depth - 1)
-    if (found) return found
-  }
-  return null
-}
-
 /** 从展示名派生 id：小写字母数字与连字符，非 ASCII 一律回落到时间戳 */
 function slugId(name: string): string {
   const s = name
@@ -724,59 +518,6 @@ function slugId(name: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
   return s && /^[a-z0-9]/.test(s) ? s : `plugin-${Date.now().toString(36)}`
-}
-
-/** 在包根上识别类型：新式清单优先，其次旧壁纸清单，最后按桌宠目录探测 */
-async function readPackManifest(
-  root: string,
-  fallbackId: string
-): Promise<{ manifest: PluginManifest; legacy: boolean; raw?: unknown } | null> {
-  const manifestPath = join(root, 'manifest.json')
-  if (existsSync(manifestPath)) {
-    try {
-      const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
-      const normalized = normalizeManifest(raw, fallbackId)
-      if (!normalized) return null
-      // 早期只接资源型（那时还没有沙箱，装进来也跑不了）；现在代码型能跑了，
-      // 于是校验从「按类型拒绝」改成「按包内文件是否齐全」：入口 / 声明文件在，就装。
-      const manifest = withExistingMedia(root, normalized)
-      const entry = manifest.entry
-      if (entry && !existsSync(join(root, entry))) return null
-      for (const rel of [manifest.ui, manifest.skin]) {
-        if (rel && !existsSync(join(root, rel))) return null
-      }
-      return { manifest, legacy: false, raw }
-    } catch {
-      return null
-    }
-  }
-  const wallPath = join(root, 'wallpaper.json')
-  if (existsSync(wallPath)) {
-    try {
-      const raw = JSON.parse(await readFile(wallPath, 'utf-8')) as unknown
-      const manifest = wallManifestFromLegacy(fallbackId, raw)
-      if (!manifest?.entry || !existsSync(join(root, manifest.entry))) return null
-      return { manifest: { ...manifest, legacy: true }, legacy: true }
-    } catch {
-      return null
-    }
-  }
-  const pet = await detectPet(root)
-  if (pet) {
-    const manifest = normalizeManifest(
-      {
-        id: fallbackId,
-        name: cleanName(pet.name || fallbackId),
-        version: '1.0.0',
-        kind: 'pet',
-        apiVersion: 1,
-        entry: pet.pet.entry
-      },
-      fallbackId
-    )
-    if (manifest) return { manifest: { ...manifest, legacy: true }, legacy: true }
-  }
-  return null
 }
 
 /**
@@ -837,8 +578,85 @@ async function confirmInstall(
   return r.response === 0
 }
 
+/** 解压到临时目录的 x/ 子目录，避免压缩包自身文件混进包根查找 */
+async function extractPackageRoot(
+  archivePath: string,
+  tmp: string
+): Promise<{ root: string | null; exDir: string }> {
+  const exDir = join(tmp, 'x')
+  await mkdir(exDir, { recursive: true })
+  await extractArchive(archivePath, exDir)
+  return { root: await findPackRoot(exDir), exDir }
+}
+
+interface ExtractedInstallOptions {
+  source: PluginInstallSource
+  fallbackId: string
+  expectedId?: string
+  expectedVersion?: string
+}
+
 /**
- * 导入插件包：选 zip / rar → 解压到临时目录 → 找包根 → 校验 → 落到 userData/plugins/<id>。
+ * 已解压插件包的统一安装管线：本地导入与在线商店都走这里。
+ * 体积/文件数上限 → 包识别与文件校验 → 验签 → 准入策略 → 确认弹窗 → 落盘刷新。
+ * 两种来源的差异全部收在 evaluatePluginInstall 与各自的解压/下载前置步骤里。
+ */
+async function installExtractedPackage(
+  root: string,
+  opts: ExtractedInstallOptions
+): Promise<PluginImportResult> {
+  const { bytes, files } = await measureDir(root)
+  if (bytes > MAX_PACKAGE_BYTES) return { ok: false, error: t('err.pluginTooBig') }
+  if (files > MAX_PACKAGE_FILES) return { ok: false, error: t('err.pluginTooManyFiles') }
+
+  const pkg = await inspectPluginPackage(root, opts.fallbackId, { allowLegacyPet: true })
+  if (!pkg) return { ok: false, error: t('err.pluginBadManifest') }
+
+  // 签名验证（安装时刻做一次，落盘后由扫描按现状重验）
+  const sig: PluginSigStatus = pkg.raw ? await verifyPluginSignature(root, pkg.raw) : 'unsigned'
+  const existing = await getPlugin(pkg.manifest.id)
+  const decision = evaluatePluginInstall({
+    source: opts.source,
+    id: pkg.manifest.id,
+    version: pkg.manifest.version,
+    sig,
+    ...(existing ? { existingVersion: existing.manifest.version } : {}),
+    ...(opts.expectedId ? { expectedId: opts.expectedId } : {}),
+    ...(opts.expectedVersion ? { expectedVersion: opts.expectedVersion } : {})
+  })
+  if (!decision.ok) {
+    if (decision.error === 'version-mismatch') {
+      return { ok: false, error: t('plugin.store.versionMismatch') }
+    }
+    if (decision.error === 'untrusted') {
+      return { ok: false, error: t('plugin.store.untrusted') }
+    }
+    return { ok: false, error: t('plugin.store.upToDate') }
+  }
+
+  // 覆盖安装也要再确认一次：新版本可能多要了一项权限，用户授权的是「这一版」
+  if (
+    !(await confirmInstall(BrowserWindow.getFocusedWindow(), pkg.manifest, {
+      sig,
+      ...(decision.downgradeFrom ? { downgradeFrom: decision.downgradeFrom } : {})
+    }))
+  ) {
+    return { ok: false, canceled: true }
+  }
+
+  await loadState()
+  const dest = join(app.getPath('userData'), 'plugins', pkg.manifest.id)
+  await rm(dest, { recursive: true, force: true })
+  await mkdir(join(app.getPath('userData'), 'plugins'), { recursive: true })
+  await cp(root, dest, { recursive: true })
+  invalidatePluginCache()
+  cache = null
+  broadcastChanged()
+  return { ok: true, id: pkg.manifest.id }
+}
+
+/**
+ * 导入本地插件包：选 zip / rar → 解压 → 找包根 → 走统一安装管线。
  * 旧格式（壁纸包 / 桌宠模型目录）自动合成清单，用户不用懂 manifest。
  */
 export async function importPluginArchive(): Promise<PluginImportResult> {
@@ -854,48 +672,13 @@ export async function importPluginArchive(): Promise<PluginImportResult> {
 
   const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-plugin-'))
   try {
-    await extractArchive(file, tmp)
-    const root = await findPackRoot(tmp)
+    const { root, exDir } = await extractPackageRoot(file, tmp)
     if (!root) return { ok: false, error: t('err.pluginNoManifest') }
-
-    const { bytes, files } = await measureDir(root)
-    if (bytes > MAX_PACKAGE_BYTES) return { ok: false, error: t('err.pluginTooBig') }
-    if (files > MAX_PACKAGE_FILES) return { ok: false, error: t('err.pluginTooManyFiles') }
-
-    const base = root === tmp ? basename(file, extname(file)) : basename(root)
-    const detected = await readPackManifest(root, slugId(base))
-    if (!detected) return { ok: false, error: t('err.pluginBadManifest') }
-
-    // 签名验证（导入时刻做一次，落盘后由扫描按现状重验）
-    const sig = detected.raw ? await verifyPluginSignature(root, detected.raw) : 'unsigned'
-
-    // 目标 id 已存在（同一插件重装）：覆盖安装，保留启用状态与配置
-    const id = detected.manifest.id
-    // 覆盖安装也要再确认一次：新版本可能多要了一项权限，用户授权的是「这一版」
-    const existing = await getPlugin(id)
-    const downgradeFrom =
-      existing && cmpVersion(existing.manifest.version, detected.manifest.version) > 0
-        ? existing.manifest.version
-        : undefined
-    if (
-      !(await confirmInstall(BrowserWindow.getFocusedWindow(), detected.manifest, {
-        sig,
-        ...(downgradeFrom ? { downgradeFrom } : {})
-      }))
-    ) {
-      return { ok: false, canceled: true }
-    }
-    await loadState()
-    const dest = join(app.getPath('userData'), 'plugins', id)
-    await rm(dest, { recursive: true, force: true })
-    await mkdir(join(app.getPath('userData'), 'plugins'), { recursive: true })
-    await cp(root, dest, { recursive: true })
-
-    // 旧目录里的同名包会抢占优先级，重装时一并让位（内置包不可删，跳过）
-    invalidatePluginCache()
-    cache = null
-    broadcastChanged()
-    return { ok: true, id }
+    const base = root === exDir ? basename(file, extname(file)) : basename(root)
+    return await installExtractedPackage(root, {
+      source: 'local',
+      fallbackId: slugId(base)
+    })
   } catch (err) {
     return { ok: false, error: String(err).slice(0, 200) }
   } finally {
@@ -1140,6 +923,8 @@ export interface PluginPublicInfo {
   changelog?: string
   /** 部件允许的布局（编辑器据此选预览尺寸） */
   layouts?: WidgetLayout[]
+  /** 插件形态：代码型 / 声明式 / 资源型（与主进程装载判定同源） */
+  form: PluginForm
   /** 代码型插件：入口是 HTML，渲染端走 iframe 沙箱而不是声明式树 */
   code?: boolean
   /** 代码型插件的入口（相对路径，渲染端自己拼 dd-plugin URL） */
@@ -1151,32 +936,34 @@ export interface PluginPublicInfo {
 export async function publicPluginList(): Promise<PluginPublicInfo[]> {
   const all = await scanPlugins()
   return all
-    .map((p) => ({
-      id: p.manifest.id,
-      name: p.manifest.name,
-      version: p.manifest.version,
-      kind: p.manifest.kind,
-      ...(p.manifest.desc ? { desc: p.manifest.desc } : {}),
-      ...(p.media ? { media: p.media } : {}),
-      builtin: p.builtin,
-      legacy: p.legacy,
-      enabled: isEnabled(p.manifest.id),
-      sig: p.sig,
-      ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
-      preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
-      icon: p.manifest.icon ? pluginUrl(p.manifest.id, p.manifest.icon) : null,
-      screenshots: (p.manifest.screenshots ?? []).map((s) => pluginUrl(p.manifest.id, s)),
-      ...(p.manifest.author ? { author: p.manifest.author } : {}),
-      ...(p.manifest.homepage ? { homepage: p.manifest.homepage } : {}),
-      ...(p.manifest.minAppVersion ? { minAppVersion: p.manifest.minAppVersion } : {}),
-      ...(p.manifest.changelog ? { changelog: p.manifest.changelog } : {}),
-      ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {}),
-      ...(p.manifest.frameless ? { frameless: true } : {}),
-      // 代码型插件的判定只在这里做一次：渲染端与商店都按同一个结论走
-      ...(isCodePlugin(p.manifest.kind, p.manifest.entry)
-        ? { code: true, entry: p.manifest.entry! }
-        : {})
-    }))
+    .map((p) => {
+      const form = pluginForm(p.manifest.kind, p.manifest.entry)
+      return {
+        id: p.manifest.id,
+        name: p.manifest.name,
+        version: p.manifest.version,
+        kind: p.manifest.kind,
+        ...(p.manifest.desc ? { desc: p.manifest.desc } : {}),
+        ...(p.media ? { media: p.media } : {}),
+        builtin: p.builtin,
+        legacy: p.legacy,
+        enabled: isEnabled(p.manifest.id),
+        sig: p.sig,
+        ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
+        preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
+        icon: p.manifest.icon ? pluginUrl(p.manifest.id, p.manifest.icon) : null,
+        screenshots: (p.manifest.screenshots ?? []).map((s) => pluginUrl(p.manifest.id, s)),
+        ...(p.manifest.author ? { author: p.manifest.author } : {}),
+        ...(p.manifest.homepage ? { homepage: p.manifest.homepage } : {}),
+        ...(p.manifest.minAppVersion ? { minAppVersion: p.manifest.minAppVersion } : {}),
+        ...(p.manifest.changelog ? { changelog: p.manifest.changelog } : {}),
+        ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {}),
+        ...(p.manifest.frameless ? { frameless: true } : {}),
+        form,
+        // 代码型插件的判定只在这里做一次：渲染端与商店都按同一个结论走
+        ...(form === 'code' ? { code: true, entry: p.manifest.entry! } : {})
+      }
+    })
     .sort((a, b) => {
       const ka = PLUGIN_KIND_ORDER.indexOf(a.kind)
       const kb = PLUGIN_KIND_ORDER.indexOf(b.kind)
@@ -1255,7 +1042,7 @@ async function downloadPackage(
 
 /**
  * 在线安装 / 更新：强制刷新目录 → 校验宿主版本 → 下载 → 校验 SHA-256 →
- * 解压并核对清单版本 → 必须通过官方签名验证 → 复用安装确认与落盘逻辑。
+ * 解压 → 走统一安装管线（核对目录 id/version 与官方验签）。
  * 信任链：目录给哈希，哈希锁包，签名锁内容；签名未通过直接拒绝，不给「仍然安装」。
  */
 export async function installPluginFromStore(id: unknown): Promise<PluginStoreInstallResult> {
@@ -1270,7 +1057,7 @@ export async function installPluginFromStore(id: unknown): Promise<PluginStoreIn
     return { ok: false, error: t('plugin.store.needApp', { ver: entry.minAppVersion ?? '' }) }
   }
   const existing = await getPlugin(id)
-  if (existing && cmpVersion(existing.manifest.version, entry.version) >= 0) {
+  if (existing && !pluginUpdateAvailable(existing.manifest.version, entry.version)) {
     return { ok: false, error: t('plugin.store.upToDate') }
   }
 
@@ -1282,50 +1069,15 @@ export async function installPluginFromStore(id: unknown): Promise<PluginStoreIn
   const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-store-'))
   try {
     const zipPath = join(tmp, 'plugin.zip')
-    const exDir = join(tmp, 'x')
-    await mkdir(exDir, { recursive: true })
     await writeFile(zipPath, dl.data)
-    await extractArchive(zipPath, exDir)
-    const root = await findPackRoot(exDir)
+    const { root } = await extractPackageRoot(zipPath, tmp)
     if (!root) return { ok: false, error: t('err.pluginNoManifest') }
-
-    const { bytes, files } = await measureDir(root)
-    if (bytes > MAX_PACKAGE_BYTES) return { ok: false, error: t('err.pluginTooBig') }
-    if (files > MAX_PACKAGE_FILES) return { ok: false, error: t('err.pluginTooManyFiles') }
-
-    const detected = await readPackManifest(root, entry.id)
-    if (!detected) return { ok: false, error: t('err.pluginBadManifest') }
-    if (detected.manifest.id !== entry.id) {
-      return { ok: false, error: t('plugin.store.versionMismatch') }
-    }
-    if (detected.manifest.version !== entry.version) {
-      return { ok: false, error: t('plugin.store.versionMismatch') }
-    }
-    const sig = detected.raw ? await verifyPluginSignature(root, detected.raw) : 'unsigned'
-    if (sig !== 'verified') return { ok: false, error: t('plugin.store.untrusted') }
-
-    const downgradeFrom =
-      existing && cmpVersion(existing.manifest.version, detected.manifest.version) > 0
-        ? existing.manifest.version
-        : undefined
-    if (
-      !(await confirmInstall(BrowserWindow.getFocusedWindow(), detected.manifest, {
-        sig,
-        ...(downgradeFrom ? { downgradeFrom } : {})
-      }))
-    ) {
-      return { ok: false, canceled: true }
-    }
-
-    await loadState()
-    const dest = join(app.getPath('userData'), 'plugins', detected.manifest.id)
-    await rm(dest, { recursive: true, force: true })
-    await mkdir(join(app.getPath('userData'), 'plugins'), { recursive: true })
-    await cp(root, dest, { recursive: true })
-    invalidatePluginCache()
-    cache = null
-    broadcastChanged()
-    return { ok: true, id: detected.manifest.id }
+    return await installExtractedPackage(root, {
+      source: 'store',
+      fallbackId: entry.id,
+      expectedId: entry.id,
+      expectedVersion: entry.version
+    })
   } catch (err) {
     return { ok: false, error: errorText(err).slice(0, 200) }
   } finally {

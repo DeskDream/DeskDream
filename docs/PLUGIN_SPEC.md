@@ -13,6 +13,33 @@
 2. 标准约束的只有三类事情：**安全边界**（防插件互相伤害、防逃逸）、**契约一致性**（SDK 语义、生命周期）、**已知渲染陷阱**（Chromium/宿主环境的坑）。其余一切开放。
 3. 标准的机械执行者是校验器 `scripts/lint-plugin.mjs`（见 §10）。发布前跑一遍，红线问题直接拦截。
 
+### 0.1 三条插件路径怎么选
+
+| 路径 | 交付物 | 是否需要写代码 | 入口 / 工具 | 安装与更新 |
+| --- | --- | --- | --- | --- |
+| 内置小部件 | 随应用构建，不产出插件包 | 宿主源码 | `src/shared/widgets.ts` + `widgets/registry.tsx` | 随应用版本更新 |
+| 声明式插件包 | `manifest.json` + `ui.json` / `skin.json` | 否，纯 JSON | 应用内「新建」或手写，见 [PLUGIN_PACKAGE.md](./PLUGIN_PACKAGE.md) | 本地导入 / 在线商店 |
+| 代码型插件包 | `manifest.json` + `entry` HTML + SDK | 是 | `scripts/create-plugin.mjs` 生成，`lint-plugin.mjs` 校验，`sign-plugin.mjs` 签名；规范见本文与 [PLUGIN_SDK.md](./PLUGIN_SDK.md) | 本地导入 / 在线商店 |
+| 兼容资源包 | 旧 `wallpaper.json` 壁纸包 / 桌宠模型目录 | 否 | 旧目录约定不变，宿主自动合成 `manifest.json` | 仅本地导入，不进在线商店 |
+
+宿主装载时统一把包分为三种形态（`src/shared/plugin-package.ts` 的 `pluginForm`）：
+`code`（代码型）、`declarative`（声明式）、`resource`（壁纸 / 桌宠）。
+扫描与安装共用 `src/main/plugin-package.ts` 的 `inspectPluginPackage`：清单解析、入口/声明文件存在性、
+旧包识别只有这一份实现，不会出现「扫描认得、导入拒收」的漂移。
+
+安装 / 更新 / 卸载只有一条主进程管线（`src/main/plugins.ts`）：
+
+```
+本地 zip/rar ─┐
+              ├─ 解压 → findPackRoot → 体积/文件数上限 → inspectPluginPackage
+在线商店 zip ─┘   → 验签 → evaluatePluginInstall（来源策略）→ 确认弹窗 → 落盘 userData/plugins/<id>
+                 → 清缓存 + 广播（卸载走 removePlugin，同样清状态/槽位/钩子）
+```
+
+- 本地导入允许未签名包（代码型或无效签名会弹窗提示），同 id 覆盖安装，降级需确认；
+- 在线商店要求包内 `id`/`version` 与目录一致、签名必须 `verified`，已是最新或更高版本直接拒绝；
+- 两条来源的差异只在下载/解压前置步骤与 `evaluatePluginInstall` 策略，落盘与确认逻辑完全共用。
+
 ---
 
 ## 1. 清单规范（manifest.json）

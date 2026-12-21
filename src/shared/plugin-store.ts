@@ -213,3 +213,30 @@ export function pluginCompatible(minAppVersion: string | undefined, appVersion: 
   if (!minAppVersion) return true
   return cmpVersion(appVersion, minAppVersion) >= 0
 }
+
+export interface PluginCatalogState {
+  installed: boolean
+  updateAvailable: boolean
+  compatible: boolean
+  /** 商店/已装列表统一按这个结论决定是否显示安装或更新按钮 */
+  canInstall: boolean
+}
+
+/** 目录条目 × 已安装版本 × 宿主版本 → 安装/更新/兼容状态（渲染端多处展示共用） */
+export function pluginCatalogState(
+  installedVersion: string | undefined,
+  entry: Pick<PluginCatalogEntry, 'version' | 'minAppVersion'>,
+  appVersion: string
+): PluginCatalogState {
+  const installed = !!installedVersion
+  const updateAvailable = installedVersion
+    ? pluginUpdateAvailable(installedVersion, entry.version)
+    : false
+  const compatible = pluginCompatible(entry.minAppVersion, appVersion)
+  return {
+    installed,
+    updateAvailable,
+    compatible,
+    canInstall: compatible && (!installed || updateAvailable)
+  }
+}

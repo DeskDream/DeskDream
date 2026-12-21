@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_REMOTE_PACKAGE_BYTES,
   normalizeCatalog,
+  pluginCatalogState,
   pluginCompatible,
   pluginUpdateAvailable,
   safeHttpsUrl
@@ -143,5 +144,49 @@ describe('pluginCompatible', () => {
     expect(pluginCompatible('2.0.0', '2.1.0')).toBe(true)
     expect(pluginCompatible('2.1.0', '2.0.0')).toBe(false)
     expect(pluginCompatible('2.0.0', '2.0.0-beta')).toBe(false)
+  })
+})
+
+describe('pluginCatalogState', () => {
+  const entry = { version: '1.2.0', minAppVersion: '2.0.0' }
+
+  it('未安装且兼容时显示安装', () => {
+    expect(pluginCatalogState(undefined, entry, '2.0.0')).toEqual({
+      installed: false,
+      updateAvailable: false,
+      compatible: true,
+      canInstall: true
+    })
+  })
+
+  it('已安装旧版本且兼容时显示更新', () => {
+    expect(pluginCatalogState('1.1.0', entry, '2.1.0')).toEqual({
+      installed: true,
+      updateAvailable: true,
+      compatible: true,
+      canInstall: true
+    })
+  })
+
+  it('同版本或更高版本不提示更新，也不允许再安装', () => {
+    expect(pluginCatalogState('1.2.0', entry, '2.0.0')).toMatchObject({
+      installed: true,
+      updateAvailable: false,
+      canInstall: false
+    })
+    expect(pluginCatalogState('1.3.0', entry, '2.0.0')).toMatchObject({
+      installed: true,
+      updateAvailable: false,
+      canInstall: false
+    })
+  })
+
+  it('宿主版本过低时兼容与安装均为 false，但仍保留已安装/更新标记', () => {
+    expect(pluginCatalogState('1.1.0', entry, '1.9.0')).toEqual({
+      installed: true,
+      updateAvailable: true,
+      compatible: false,
+      canInstall: false
+    })
   })
 })

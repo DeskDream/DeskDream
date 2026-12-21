@@ -17,11 +17,7 @@ import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
 import { WIDGETS } from '../../shared/widgets'
 import { WidgetPreview } from './widgets/previews'
 import { PLUGIN_KIND_LABEL, PLUGIN_PERMISSION_LABEL } from '../../shared/plugins'
-import {
-  pluginCompatible,
-  pluginUpdateAvailable,
-  type PluginCatalogEntry
-} from '../../shared/plugin-store'
+import { pluginCatalogState, type PluginCatalogEntry } from '../../shared/plugin-store'
 import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-slots'
 import { pluginWidgetType } from '../../shared/plugin-id'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
@@ -57,6 +53,8 @@ type PluginEntry = {
   homepage?: string
   minAppVersion?: string
   changelog?: string
+  /** 插件形态：代码型 / 声明式 / 资源型（主进程统一判定） */
+  form?: 'code' | 'declarative' | 'resource'
   /** 代码型插件：入口是 HTML，桌面里跑在 iframe 沙箱中 */
   code?: boolean
   entry?: string
@@ -246,6 +244,17 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .catch(() => {})
   }
 
+  /** 插件增删改后统一刷新：插件列表 + 壁纸/桌宠（它们也会从插件目录识别） */
+  const syncPluginLists = (list?: PluginEntry[]): void => {
+    if (list) setPlugins(list)
+    else refreshPlugins()
+    refreshWalls()
+    void window.api
+      .petModels()
+      .then(setL2dModels)
+      .catch(() => {})
+  }
+
   /** 在线插件商店目录：force=true 跳过主进程 60 秒缓存 */
   const refreshCatalog = (force = true): void => {
     const req = ++catalogReq.current
@@ -283,12 +292,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       const list = (await window.api.plugins().catch(() => [])) as PluginEntry[]
       const name = list.find((p) => p.id === r.id)?.name ?? r.id ?? ''
       setMsg(t('plugin.installOk', { name }))
-      setPlugins(list)
-      refreshWalls()
-      void window.api
-        .petModels()
-        .then(setL2dModels)
-        .catch(() => {})
+      syncPluginLists(list)
     } finally {
       setBusy(false)
     }
@@ -296,15 +300,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
 
   const togglePlugin = async (p: PluginEntry): Promise<void> => {
     await window.api.pluginSetEnabled(p.id, !p.enabled)
-    refreshPlugins()
-    refreshWalls()
+    syncPluginLists()
   }
 
   const removePlugin = async (p: PluginEntry): Promise<void> => {
     if (!window.confirm(t('plugin.removeConfirm', { name: p.name }))) return
     await window.api.pluginRemove(p.id)
-    refreshPlugins()
-    refreshWalls()
+    syncPluginLists()
   }
 
   const sharePlugin = async (p: PluginEntry): Promise<void> => {
@@ -344,14 +346,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     })
     const offProg = window.api.onPetImportProgress(setProg)
     // 插件装/卸/启停后，壁纸与桌宠列表都可能变，一并刷新
-    const offPlugins = window.api.onPluginsChanged(() => {
-      refreshPlugins()
-      refreshWalls()
-      void window.api
-        .petModels()
-        .then(setL2dModels)
-        .catch(() => {})
-    })
+    const offPlugins = window.api.onPluginsChanged(() => syncPluginLists())
     const offSlot = window.api.onPluginSlotChanged(refreshSlots)
     return () => {
       window.removeEventListener('storage', onStorage)
@@ -501,12 +496,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
         return
       }
       const list = (await window.api.plugins().catch(() => [])) as PluginEntry[]
-      setPlugins(list)
-      refreshWalls()
-      void window.api
-        .petModels()
-        .then(setL2dModels)
-        .catch(() => {})
+      syncPluginLists(list)
       setStoreDetail(null)
       flash(
         update
@@ -1160,8 +1150,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     <div className="store-catalog-grid">
                       {catalog.map((e) => {
                         const inst = installedById.get(e.id)
-                        const update = !!inst && pluginUpdateAvailable(inst.version, e.version)
-                        const compatible = pluginCompatible(e.minAppVersion, catalogApp)
+                        const state = pluginCatalogState(inst?.version, e, catalogApp)
                         const working = installingId === e.id
                         return (
                           <article className="store-pcard" key={e.id}>
@@ -1197,18 +1186,18 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                               {e.size ? (
                                 <i className="store-plugin-tag">{formatSize(e.size)}</i>
                               ) : null}
-                              {inst && (
+                              {state.installed && (
                                 <i className="store-pcard-installed">
                                   <IconCheck size={11} /> {t('plugin.store.installed')}
                                 </i>
                               )}
-                              {update && (
+                              {state.updateAvailable && (
                                 <i className="store-pcard-update">
                                   {t('plugin.store.updateBadge', { ver: e.version })}
                                 </i>
                               )}
                             </div>
-                            {!compatible && (
+                            {!state.compatible && (
                               <div className="store-pcard-note">
                                 {t('plugin.store.needApp', { ver: e.minAppVersion ?? '' })}
                               </div>
@@ -1220,21 +1209,23 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                               >
                                 {t('plugin.store.detail')}
                               </button>
-                              {inst && !update ? (
+                              {state.installed && !state.updateAvailable ? (
                                 <span className="store-pcard-state">
                                   {t('plugin.store.installed')}
                                 </span>
                               ) : (
                                 <button
                                   className="store-btn primary"
-                                  disabled={!compatible || !!installingId}
-                                  onClick={() => void installFromCatalog(e, update)}
+                                  disabled={!state.compatible || !!installingId}
+                                  onClick={() =>
+                                    void installFromCatalog(e, state.updateAvailable)
+                                  }
                                 >
                                   {working
-                                    ? update
+                                    ? state.updateAvailable
                                       ? t('plugin.store.updating')
                                       : t('plugin.store.installing')
-                                    : update
+                                    : state.updateAvailable
                                       ? t('plugin.store.update')
                                       : t('plugin.store.install')}
                                 </button>
@@ -1260,10 +1251,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   const single = slot && slot !== 'widget' ? (slot as SingletonSlot) : null
                   const active = single ? slots[single] === p.id : false
                   const remote = catalogById.get(p.id)
-                  const hasUpdate =
-                    !!remote && pluginUpdateAvailable(p.version, remote.version)
-                  const canUpdate =
-                    hasUpdate && !!remote && pluginCompatible(remote.minAppVersion, catalogApp)
+                  const remoteState = remote
+                    ? pluginCatalogState(p.version, remote, catalogApp)
+                    : null
+                  const hasUpdate = remoteState?.updateAvailable ?? false
+                  const canUpdate = remoteState?.canInstall ?? false
                   return (
                   <div
                     className={`store-plugin${p.enabled ? '' : ' off'}`}
@@ -1329,7 +1321,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     {/* 声明式可编辑的三类：部件/岛面板进「界面」页，分区/Dock 皮肤进「皮肤」页。
                         内置包在应用目录里，改它会被下次更新覆盖，所以只开放用户包。
                         代码型插件的内容是 HTML/JS，可视化编辑器帮不上忙，不给这个入口 */}
-                    {!p.builtin && !p.code && (p.kind === 'widget' || p.kind === 'island-panel') && (
+                    {!p.builtin && p.form === 'declarative' && (p.kind === 'widget' || p.kind === 'island-panel') && (
                       <button
                         className="store-plugin-apply"
                         title={t('plugin.editUi')}
@@ -1338,7 +1330,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         {t('plugin.editUi')}
                       </button>
                     )}
-                    {!p.builtin && (p.kind === 'fence-skin' || p.kind === 'dock-icons') && (
+                    {!p.builtin && p.form === 'declarative' && (p.kind === 'fence-skin' || p.kind === 'dock-icons') && (
                       <button
                         className="store-plugin-apply"
                         title={t('plugin.editSkin')}
@@ -1403,8 +1395,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               (() => {
                 const e = catalogById.get(storeDetail.id) ?? storeDetail
                 const inst = installedById.get(e.id)
-                const update = !!inst && pluginUpdateAvailable(inst.version, e.version)
-                const compatible = pluginCompatible(e.minAppVersion, catalogApp)
+                const state = pluginCatalogState(inst?.version, e, catalogApp)
                 const working = installingId === e.id
                 const perms = e.permissions ?? []
                 return (
@@ -1531,26 +1522,28 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         <button className="store-btn ghost" onClick={() => setStoreDetail(null)}>
                           {t('plugin.store.close')}
                         </button>
-                        {!compatible && (
+                        {!state.compatible && (
                           <span className="store-pcard-note">
                             {t('plugin.store.needApp', { ver: e.minAppVersion ?? '' })}
                           </span>
                         )}
-                        {inst && !update ? (
+                        {state.installed && !state.updateAvailable ? (
                           <span className="store-pcard-state">
                             <IconCheck size={13} /> {t('plugin.store.installed')}
                           </span>
                         ) : (
                           <button
                             className="store-btn primary"
-                            disabled={!compatible || !!installingId}
-                            onClick={() => void installFromCatalog(e, update)}
+                            disabled={!state.compatible || !!installingId}
+                            onClick={() =>
+                              void installFromCatalog(e, state.updateAvailable)
+                            }
                           >
                             {working
-                              ? update
+                              ? state.updateAvailable
                                 ? t('plugin.store.updating')
                                 : t('plugin.store.installing')
-                              : update
+                              : state.updateAvailable
                                 ? t('plugin.store.update')
                                 : t('plugin.store.install')}
                           </button>

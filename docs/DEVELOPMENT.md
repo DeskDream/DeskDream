@@ -187,7 +187,7 @@ MyMemory 翻译（都是免费无 Key 的公开接口），渲染端不直连（
 
 ## 6.5 插件协议（第三方内容）
 
-内置内容与第三方插件走同一个装载器 `src/main/plugins.ts`：四个目录合并成一张表，
+内置内容与第三方插件走同一个装载器 `src/main/plugins.ts`：用户与内置目录合并成一张表，
 同一 id 先到先得（用户包覆盖内置）：
 
 ```
@@ -206,10 +206,21 @@ resources/wallpapers|pet-models/
 `safeRelPath` 防穿越）。渲染端 CSP 已放行 `dd-plugin:`（img/media/connect），新增协议时
 记得同步 `src/renderer/index.html` 的 CSP，否则图片会静默加载失败。
 
-**导入 / 安装**：`plugins:import` → 选 zip/rar → 解压到临时目录 → 找包根 → 测体积与文件数
-（200MB / 5000 个）→ 校验清单与包内文件 → 落 `userData/plugins/<id>`。**代码型插件在落盘前
-用系统模态框列出它声明的权限**（`confirmCodePlugin`）；取消则什么都不写。资源型（壁纸 / 桌宠）
-不弹窗 —— 每次都问只会训练用户盲点「确定」。覆盖安装也重问一次：用户授权的是「这一版」。
+**统一包识别**：扫描已安装目录与安装前校验解压目录都调用 `src/main/plugin-package.ts` 的
+`inspectPluginPackage`（新式 `manifest.json` → 旧 `wallpaper.json` → 桌宠目录探测），声明了
+`entry` / `ui` / `skin` 但文件缺失即视为坏包；清单解析、媒体剔除、旧包合成只有这一份实现。
+形态分类 `pluginForm`（`code` / `declarative` / `resource`）与安装准入策略
+`evaluatePluginInstall` 在 `src/shared/plugin-package.ts`，渲染端与主进程共用结论。
+
+**导入 / 更新 / 卸载只有一条管线**：`plugins:import` 选 zip/rar 解压找包根，`pluginStoreInstall`
+下载并校验 SHA-256 后解压找包根，两者都进入 `installExtractedPackage`：
+测体积与文件数（200MB / 5000 个）→ `inspectPluginPackage` → 验签 → `evaluatePluginInstall`
+（本地导入允许未签名、同版本重装与降级；在线商店要求目录 id/version 一致且签名 `verified`，
+已是最新或更高版本拒绝）→ `confirmInstall` 系统模态框确认 → 落 `userData/plugins/<id>` → 清缓存广播。
+代码型插件在落盘前必须列出它声明的权限；资源型（壁纸 / 桌宠）在无签名问题、非降级时不弹窗。
+覆盖安装也重问一次：用户授权的是「这一版」。卸载统一走 `removePlugin`（删目录、清禁用状态与槽位、
+触发 `onPluginRemoved` 钩子、清缓存广播）；渲染端「安装/更新/卸载/启停」后统一用 `syncPluginLists`
+刷新插件、壁纸与桌宠列表，目录卡片状态统一由 `pluginCatalogState` 计算。
 
 **声明式层（P2）**：插件不写代码，只交两份 JSON，宿主渲染。
 

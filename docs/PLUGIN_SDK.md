@@ -2,6 +2,8 @@
 
 > 给想在 Desk Dream 桌面上做小部件的第三方作者。宿主内部实现见
 > [DEVELOPMENT.md](./DEVELOPMENT.md) §6.5–6.7，这里只讲「怎么写」。
+> 不确定该走哪条路径？先看 [PLUGIN_SPEC.md](./PLUGIN_SPEC.md) §0.1：纯 JSON 界面用声明式插件包（[PLUGIN_PACKAGE.md](./PLUGIN_PACKAGE.md)），
+> 需要 HTML/JS 与 SDK 能力才走本文的代码型插件。
 >
 > **规范性标准**（必须/建议/红线、发布验收清单、校验工具）见 [PLUGIN_SPEC.md](./PLUGIN_SPEC.md)——
 > 本文是教程，SPEC 是合同；发布前 `node scripts/lint-plugin.mjs <目录>` 必须全绿。
