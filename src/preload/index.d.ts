@@ -20,6 +20,7 @@ import type {
   UiDraft,
   UiSaveResult
 } from '../shared/plugin-ui'
+import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
 
 declare global {
   interface Window {
@@ -196,6 +197,12 @@ declare global {
           enabled: boolean
           permissions?: string[]
           preview: string | null
+          icon: string | null
+          screenshots: string[]
+          author?: string
+          homepage?: string
+          minAppVersion?: string
+          changelog?: string
           layouts?: ('1x1' | '2x1' | '1x2' | '2x2' | '4x2')[]
       /** 代码型插件：走 iframe 沙箱，entry 是入口 HTML 的相对路径 */
       code?: boolean
@@ -204,6 +211,8 @@ declare global {
       frameless?: boolean
         }[]
       >
+      pluginStoreCatalog: (force?: boolean) => Promise<PluginCatalogResult>
+      pluginStoreInstall: (id: string) => Promise<PluginStoreInstallResult>
       pluginImport: () => Promise<{
         ok: boolean
         canceled?: boolean

@@ -91,6 +91,57 @@ describe('normalizeManifest', () => {
     expect(normalizeManifest(null, 'x')).toBeNull()
     expect(normalizeManifest('text', 'x')).toBeNull()
   })
+
+  it('归一化在线商店元数据：icon / screenshots / author / homepage / minAppVersion / changelog', () => {
+    const m = normalizeManifest(
+      {
+        ...base,
+        icon: 'icon.png',
+        screenshots: [' shot/1.png ', 'shot\\2.png', 'shot/1.png', '../evil.png', '/abs.png', 3],
+        author: '  DeskDream  ',
+        homepage: ' https://desk.zjp.cc/plugins.html ',
+        minAppVersion: '2.0.0',
+        changelog: 'x'.repeat(1500)
+      },
+      'x'
+    )
+    expect(m?.icon).toBe('icon.png')
+    expect(m?.screenshots).toEqual(['shot/1.png', 'shot/2.png'])
+    expect(m?.author).toBe('DeskDream')
+    expect(m?.homepage).toBe('https://desk.zjp.cc/plugins.html')
+    expect(m?.minAppVersion).toBe('2.0.0')
+    expect(m?.changelog.length).toBe(1000)
+  })
+
+  it('丢弃不安全的 icon / screenshots / homepage 与非法 minAppVersion', () => {
+    const m = normalizeManifest(
+      {
+        ...base,
+        icon: '../icon.png',
+        screenshots: ['../a.png', 'a/../../b.png', 'C:/x.png'],
+        homepage: 'javascript:alert(1)',
+        minAppVersion: 'next',
+        author: 'a'.repeat(80)
+      },
+      'x'
+    )
+    expect(m?.icon).toBeUndefined()
+    expect(m?.screenshots).toBeUndefined()
+    expect(m?.homepage).toBeUndefined()
+    expect(m?.minAppVersion).toBeUndefined()
+    expect(m?.author?.length).toBe(40)
+  })
+
+  it('screenshots 最多保留 6 张，去重后截断', () => {
+    const m = normalizeManifest(
+      {
+        ...base,
+        screenshots: ['1.png', '2.png', '3.png', '4.png', '5.png', '6.png', '7.png', '2.png']
+      },
+      'x'
+    )
+    expect(m?.screenshots).toEqual(['1.png', '2.png', '3.png', '4.png', '5.png', '6.png'])
+  })
 })
 
 describe('PLUGIN_ID_RE', () => {

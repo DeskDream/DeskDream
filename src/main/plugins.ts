@@ -14,8 +14,9 @@
  * 的选包 UI 与协议完全不受影响（它们继续用自己的协议与列表，只是解析文件时
  * 也会走到这里，从而认得新装在 plugins/ 下的包）。
  */
-import { app, protocol, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, net, protocol, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { existsSync } from 'fs'
+import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, dirname, extname, join, sep } from 'path'
@@ -38,6 +39,16 @@ import { starterDoc } from '../shared/plugin-ui'
 import { isCodePlugin } from '../shared/plugin-bridge'
 import { PLUGIN_SDK_PATH, PLUGIN_SDK_SOURCE } from '../shared/plugin-sdk'
 import { pluginUrl } from '../shared/plugins'
+import {
+  PLUGIN_CATALOG_URL,
+  MAX_REMOTE_PACKAGE_BYTES,
+  normalizeCatalog,
+  pluginCompatible,
+  type PluginCatalog,
+  type PluginCatalogEntry,
+  type PluginCatalogResult,
+  type PluginStoreInstallResult
+} from '../shared/plugin-store'
 import { verifyPluginSignature, type PluginSigStatus } from './plugin-sign'
 import { cmpVersion } from '../shared/plugin-sign'
 import type { WidgetLayout } from '../shared/widgets'
@@ -304,6 +315,18 @@ function cleanName(dir: string): string {
   return dir.replace(/[-_]+/g, ' ').trim() || dir
 }
 
+/** 清单里声明的图标 / 效果图不存在时剔除字段，避免商店卡片出现破图 */
+function withExistingMedia(root: string, m: PluginManifest): PluginManifest {
+  const out = { ...m }
+  if (out.icon && !existsSync(join(root, out.icon))) delete out.icon
+  if (out.screenshots) {
+    const list = out.screenshots.filter((s) => existsSync(join(root, s)))
+    if (list.length) out.screenshots = list
+    else delete out.screenshots
+  }
+  return out
+}
+
 /** 扫描一个根目录，识别新式清单包与旧协议包 */
 async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
   if (!existsSync(spec.path)) return []
@@ -323,8 +346,9 @@ async function scanRoot(spec: RootSpec): Promise<PluginEntry[]> {
       const manifestPath = join(dir, 'manifest.json')
       if (existsSync(manifestPath)) {
         const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
-        const manifest = normalizeManifest(raw, id)
-        if (!manifest) continue
+        const normalized = normalizeManifest(raw, id)
+        if (!normalized) continue
+        const manifest = withExistingMedia(dir, normalized)
         const entry = manifest.entry
         if (entry && !existsSync(join(dir, entry))) continue
         // 签名验证：用原始清单对象重建载荷（归一化会裁字段，签的是作者写的内容）
@@ -711,10 +735,11 @@ async function readPackManifest(
   if (existsSync(manifestPath)) {
     try {
       const raw = JSON.parse(await readFile(manifestPath, 'utf-8')) as unknown
-      const manifest = normalizeManifest(raw, fallbackId)
-      if (!manifest) return null
+      const normalized = normalizeManifest(raw, fallbackId)
+      if (!normalized) return null
       // 早期只接资源型（那时还没有沙箱，装进来也跑不了）；现在代码型能跑了，
       // 于是校验从「按类型拒绝」改成「按包内文件是否齐全」：入口 / 声明文件在，就装。
+      const manifest = withExistingMedia(root, normalized)
       const entry = manifest.entry
       if (entry && !existsSync(join(root, entry))) return null
       for (const rel of [manifest.ui, manifest.skin]) {
@@ -1105,6 +1130,14 @@ export interface PluginPublicInfo {
   sig: 'official' | PluginSigStatus
   permissions?: PluginPermission[]
   preview: string | null
+  /** 插件图标 URL（dd-plugin 协议；清单未声明或文件缺失时为 null） */
+  icon: string | null
+  /** 效果图 URL 列表（dd-plugin 协议） */
+  screenshots: string[]
+  author?: string
+  homepage?: string
+  minAppVersion?: string
+  changelog?: string
   /** 部件允许的布局（编辑器据此选预览尺寸） */
   layouts?: WidgetLayout[]
   /** 代码型插件：入口是 HTML，渲染端走 iframe 沙箱而不是声明式树 */
@@ -1131,6 +1164,12 @@ export async function publicPluginList(): Promise<PluginPublicInfo[]> {
       sig: p.sig,
       ...(p.manifest.permissions ? { permissions: p.manifest.permissions } : {}),
       preview: p.manifest.preview ? pluginUrl(p.manifest.id, p.manifest.preview) : null,
+      icon: p.manifest.icon ? pluginUrl(p.manifest.id, p.manifest.icon) : null,
+      screenshots: (p.manifest.screenshots ?? []).map((s) => pluginUrl(p.manifest.id, s)),
+      ...(p.manifest.author ? { author: p.manifest.author } : {}),
+      ...(p.manifest.homepage ? { homepage: p.manifest.homepage } : {}),
+      ...(p.manifest.minAppVersion ? { minAppVersion: p.manifest.minAppVersion } : {}),
+      ...(p.manifest.changelog ? { changelog: p.manifest.changelog } : {}),
       ...(p.manifest.layouts ? { layouts: p.manifest.layouts } : {}),
       ...(p.manifest.frameless ? { frameless: true } : {}),
       // 代码型插件的判定只在这里做一次：渲染端与商店都按同一个结论走
@@ -1147,9 +1186,158 @@ export async function publicPluginList(): Promise<PluginPublicInfo[]> {
     })
 }
 
+// ===== 在线插件商店 =====
+
+/** 目录缓存 60 秒：打开商店不重复拉取；安装/更新时强制刷新获取最新包地址与哈希 */
+const CATALOG_TTL_MS = 60_000
+let catalogCache: { at: number; value: PluginCatalog } | null = null
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+async function fetchCatalog(force = false): Promise<PluginCatalogResult> {
+  if (!force && catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
+    return {
+      ok: true,
+      plugins: catalogCache.value.plugins,
+      ...(catalogCache.value.updatedAt ? { updatedAt: catalogCache.value.updatedAt } : {}),
+      appVersion: app.getVersion()
+    }
+  }
+  try {
+    const res = await net.fetch(PLUGIN_CATALOG_URL, {
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      signal: AbortSignal.timeout(15_000)
+    })
+    if (!res.ok) return { ok: false, error: t('plugin.store.network') }
+    const catalog = normalizeCatalog(await res.json())
+    catalogCache = { at: Date.now(), value: catalog }
+    return {
+      ok: true,
+      plugins: catalog.plugins,
+      ...(catalog.updatedAt ? { updatedAt: catalog.updatedAt } : {}),
+      appVersion: app.getVersion()
+    }
+  } catch (err) {
+    console.warn('[plugin-store] catalog fetch failed:', errorText(err))
+    return { ok: false, error: t('plugin.store.network') }
+  }
+}
+
+async function downloadPackage(
+  url: string,
+  maxBytes: number
+): Promise<{ ok: true; data: Buffer } | { ok: false; error: string }> {
+  try {
+    const res = await net.fetch(url, { signal: AbortSignal.timeout(90_000) })
+    if (!res.ok || !res.body) return { ok: false, error: t('plugin.store.downloadFail') }
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        return { ok: false, error: t('plugin.store.packageTooBig') }
+      }
+      chunks.push(value)
+    }
+    return { ok: true, data: Buffer.concat(chunks) }
+  } catch (err) {
+    console.warn('[plugin-store] package download failed:', errorText(err))
+    return { ok: false, error: t('plugin.store.downloadFail') }
+  }
+}
+
+/**
+ * 在线安装 / 更新：强制刷新目录 → 校验宿主版本 → 下载 → 校验 SHA-256 →
+ * 解压并核对清单版本 → 必须通过官方签名验证 → 复用安装确认与落盘逻辑。
+ * 信任链：目录给哈希，哈希锁包，签名锁内容；签名未通过直接拒绝，不给「仍然安装」。
+ */
+export async function installPluginFromStore(id: unknown): Promise<PluginStoreInstallResult> {
+  if (typeof id !== 'string' || !PLUGIN_ID_RE.test(id)) {
+    return { ok: false, error: t('plugin.store.notFound') }
+  }
+  const cat = await fetchCatalog(true)
+  if (!cat.ok || !cat.plugins) return { ok: false, error: cat.error ?? t('plugin.store.network') }
+  const entry: PluginCatalogEntry | undefined = cat.plugins.find((p) => p.id === id)
+  if (!entry) return { ok: false, error: t('plugin.store.notFound') }
+  if (!pluginCompatible(entry.minAppVersion, app.getVersion())) {
+    return { ok: false, error: t('plugin.store.needApp', { ver: entry.minAppVersion ?? '' }) }
+  }
+  const existing = await getPlugin(id)
+  if (existing && cmpVersion(existing.manifest.version, entry.version) >= 0) {
+    return { ok: false, error: t('plugin.store.upToDate') }
+  }
+
+  const dl = await downloadPackage(entry.url, MAX_REMOTE_PACKAGE_BYTES)
+  if (!dl.ok) return { ok: false, error: dl.error }
+  const digest = createHash('sha256').update(dl.data).digest('hex')
+  if (digest !== entry.sha256) return { ok: false, error: t('plugin.store.shaMismatch') }
+
+  const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-store-'))
+  try {
+    const zipPath = join(tmp, 'plugin.zip')
+    const exDir = join(tmp, 'x')
+    await mkdir(exDir, { recursive: true })
+    await writeFile(zipPath, dl.data)
+    await extractArchive(zipPath, exDir)
+    const root = await findPackRoot(exDir)
+    if (!root) return { ok: false, error: t('err.pluginNoManifest') }
+
+    const { bytes, files } = await measureDir(root)
+    if (bytes > MAX_PACKAGE_BYTES) return { ok: false, error: t('err.pluginTooBig') }
+    if (files > MAX_PACKAGE_FILES) return { ok: false, error: t('err.pluginTooManyFiles') }
+
+    const detected = await readPackManifest(root, entry.id)
+    if (!detected) return { ok: false, error: t('err.pluginBadManifest') }
+    if (detected.manifest.id !== entry.id) {
+      return { ok: false, error: t('plugin.store.versionMismatch') }
+    }
+    if (detected.manifest.version !== entry.version) {
+      return { ok: false, error: t('plugin.store.versionMismatch') }
+    }
+    const sig = detected.raw ? await verifyPluginSignature(root, detected.raw) : 'unsigned'
+    if (sig !== 'verified') return { ok: false, error: t('plugin.store.untrusted') }
+
+    const downgradeFrom =
+      existing && cmpVersion(existing.manifest.version, detected.manifest.version) > 0
+        ? existing.manifest.version
+        : undefined
+    if (
+      !(await confirmInstall(BrowserWindow.getFocusedWindow(), detected.manifest, {
+        sig,
+        ...(downgradeFrom ? { downgradeFrom } : {})
+      }))
+    ) {
+      return { ok: false, canceled: true }
+    }
+
+    await loadState()
+    const dest = join(app.getPath('userData'), 'plugins', detected.manifest.id)
+    await rm(dest, { recursive: true, force: true })
+    await mkdir(join(app.getPath('userData'), 'plugins'), { recursive: true })
+    await cp(root, dest, { recursive: true })
+    invalidatePluginCache()
+    cache = null
+    broadcastChanged()
+    return { ok: true, id: detected.manifest.id }
+  } catch (err) {
+    return { ok: false, error: errorText(err).slice(0, 200) }
+  } finally {
+    await rm(tmp, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 export function initPluginIpc(): void {
   ipcMain.handle(IPC.pluginList, () => publicPluginList())
   ipcMain.handle(IPC.pluginImport, () => importPluginArchive())
+  ipcMain.handle(IPC.pluginStoreCatalog, (_e, force: unknown) => fetchCatalog(force === true))
+  ipcMain.handle(IPC.pluginStoreInstall, (_e, id: unknown) => installPluginFromStore(id))
   ipcMain.handle(IPC.pluginRemove, (_e, id: unknown) =>
     typeof id === 'string' ? removePlugin(id) : false
   )

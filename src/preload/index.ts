@@ -14,6 +14,7 @@ import type {
   UiDraft,
   UiSaveResult
 } from '../shared/plugin-ui'
+import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
 
 export type { DeclarativeSkin, DeclarativeUi, SkinDraft, SkinSaveResult, SkinTokens, UiDraft, UiSaveResult }
 
@@ -359,6 +360,12 @@ const api = {
       enabled: boolean
       permissions?: string[]
       preview: string | null
+      icon: string | null
+      screenshots: string[]
+      author?: string
+      homepage?: string
+      minAppVersion?: string
+      changelog?: string
       layouts?: ('1x1' | '2x1' | '1x2' | '2x2' | '4x2')[]
       /** 代码型插件：走 iframe 沙箱，entry 是入口 HTML 的相对路径 */
       code?: boolean
@@ -367,6 +374,12 @@ const api = {
       frameless?: boolean
     }[]
   > => ipcRenderer.invoke(IPC.pluginList),
+  /** 在线插件商店目录（/plugins.json）；force=true 跳过 60 秒缓存 */
+  pluginStoreCatalog: (force = false): Promise<PluginCatalogResult> =>
+    ipcRenderer.invoke(IPC.pluginStoreCatalog, force),
+  /** 在线安装 / 更新插件：下载 → SHA-256 → 签名 → 确认 → 落盘 */
+  pluginStoreInstall: (id: string): Promise<PluginStoreInstallResult> =>
+    ipcRenderer.invoke(IPC.pluginStoreInstall, id),
   /** 导入插件包（zip / rar，旧格式自动合成清单） */
   pluginImport: (): Promise<{ ok: boolean; canceled?: boolean; id?: string; error?: string }> =>
     ipcRenderer.invoke(IPC.pluginImport),

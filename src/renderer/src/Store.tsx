@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { saveConfig } from './configStore'
 import {
   IconCheck,
+  IconClose,
   IconGrid,
   IconImport,
   IconPuzzle,
   IconPaw,
   IconPalette,
+  IconRefresh,
   IconSparkle,
   IconPlus
 } from './Icons'
@@ -15,6 +17,11 @@ import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
 import { WIDGETS } from '../../shared/widgets'
 import { WidgetPreview } from './widgets/previews'
 import { PLUGIN_KIND_LABEL, PLUGIN_PERMISSION_LABEL } from '../../shared/plugins'
+import {
+  pluginCompatible,
+  pluginUpdateAvailable,
+  type PluginCatalogEntry
+} from '../../shared/plugin-store'
 import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-slots'
 import { pluginWidgetType } from '../../shared/plugin-id'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
@@ -44,9 +51,23 @@ type PluginEntry = {
   sig?: 'official' | 'verified' | 'unsigned' | 'invalid'
   permissions?: string[]
   preview: string | null
+  icon?: string | null
+  screenshots?: string[]
+  author?: string
+  homepage?: string
+  minAppVersion?: string
+  changelog?: string
   /** 代码型插件：入口是 HTML，桌面里跑在 iframe 沙箱中 */
   code?: boolean
   entry?: string
+}
+
+type PluginView = 'store' | 'installed'
+
+function formatSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${bytes} B`
 }
 
 /** 权限 → 展示名。与主进程的安装确认弹窗共用同一份映射（shared/plugins.ts） */
@@ -169,6 +190,16 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const [slots, setSlots] = useState<Record<string, string>>({})
   /** 商店「新建」下拉是否展开 */
   const [newOpen, setNewOpen] = useState(false)
+  /** 插件页视图：在线商店 / 已安装管理 */
+  const [pluginView, setPluginView] = useState<PluginView>('store')
+  const [catalog, setCatalog] = useState<PluginCatalogEntry[] | null>(null)
+  const [catalogApp, setCatalogApp] = useState('')
+  const [catalogErr, setCatalogErr] = useState('')
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [installingId, setInstallingId] = useState<string | null>(null)
+  const [storeDetail, setStoreDetail] = useState<PluginCatalogEntry | null>(null)
+  const catalogReq = useRef(0)
+  const catalogLoaded = useRef(false)
   const wallCatInit = useRef(false)
   const dynamicWalls = walls.filter((w) => w.kind !== 'static')
   const staticWalls = walls.filter((w) => w.kind === 'static')
@@ -213,6 +244,30 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       .plugins()
       .then((list) => setPlugins(list as PluginEntry[]))
       .catch(() => {})
+  }
+
+  /** 在线插件商店目录：force=true 跳过主进程 60 秒缓存 */
+  const refreshCatalog = (force = true): void => {
+    const req = ++catalogReq.current
+    setCatalogLoading(true)
+    setCatalogErr('')
+    void window.api
+      .pluginStoreCatalog(force)
+      .then((r) => {
+        if (req !== catalogReq.current) return
+        if (!r.ok) {
+          setCatalogErr(r.error || t('plugin.store.network'))
+          return
+        }
+        setCatalog(r.plugins ?? [])
+        setCatalogApp(r.appVersion ?? '')
+      })
+      .catch(() => {
+        if (req === catalogReq.current) setCatalogErr(t('plugin.store.network'))
+      })
+      .finally(() => {
+        if (req === catalogReq.current) setCatalogLoading(false)
+      })
   }
 
   const importPlugin = async (): Promise<void> => {
@@ -307,6 +362,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     }
   }, [])
 
+  useEffect(() => {
+    if (tab !== 'plugins' || catalogLoaded.current) return
+    catalogLoaded.current = true
+    refreshCatalog(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
   /** 错误提示 5 秒后自动消失 */
   useEffect(() => {
     if (!err) return
@@ -324,6 +386,14 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const storePlugins = useMemo(
     () => plugins.filter((p) => p.kind !== 'wallpaper' && p.kind !== 'pet'),
     [plugins]
+  )
+  const installedById = useMemo(
+    () => new Map(storePlugins.map((p) => [p.id, p] as const)),
+    [storePlugins]
+  )
+  const catalogById = useMemo(
+    () => new Map((catalog ?? []).map((e) => [e.id, e] as const)),
+    [catalog]
   )
   /** 已导入的自定义 HTML 小部件 */
   const customWidgets = useMemo(() => widgets.filter((w) => w.type === 'custom-html'), [widgets])
@@ -416,6 +486,38 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     setMsg(text)
     window.clearTimeout(msgTimer.current)
     msgTimer.current = window.setTimeout(() => setMsg(''), 2600)
+  }
+
+  /** 在线安装 / 更新：主进程负责下载、哈希、验签与落盘，这里只刷新列表与提示 */
+  const installFromCatalog = async (entry: PluginCatalogEntry, update = false): Promise<void> => {
+    if (busy || installingId) return
+    setInstallingId(entry.id)
+    setErr('')
+    try {
+      const r = await window.api.pluginStoreInstall(entry.id)
+      if (r.canceled) return
+      if (!r.ok) {
+        setErr(r.error || t('plugin.store.installFail'))
+        return
+      }
+      const list = (await window.api.plugins().catch(() => [])) as PluginEntry[]
+      setPlugins(list)
+      refreshWalls()
+      void window.api
+        .petModels()
+        .then(setL2dModels)
+        .catch(() => {})
+      setStoreDetail(null)
+      flash(
+        update
+          ? t('plugin.store.updatedOk', { name: entry.name })
+          : t('plugin.installOk', { name: entry.name })
+      )
+    } catch {
+      setErr(t('plugin.store.installFail'))
+    } finally {
+      setInstallingId(null)
+    }
   }
 
   /** 导入本地模型文件夹（Live2D / MMD） */
@@ -965,43 +1067,188 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
           {tab === 'plugins' && (
           <section className="store-plugins">
             <header className="store-plugins-head">
-              <div className="store-plugins-title">
-                <b>{t('plugin.title')}</b>
-                <span>{t('plugin.shots', { n: String(storePlugins.length) })}</span>
-              </div>
-              <div className="store-plugins-actions">
-                {/* 新建菜单：四类包——界面类交 ui.json，皮肤类交 skin.json */}
-                <div className="store-new-wrap">
-                  <button
-                    className="store-btn"
-                    disabled={busy}
-                    onClick={() => setNewOpen((v) => !v)}
-                  >
-                    <IconPlus size={14} /> {t('plugin.new')}
-                  </button>
-                  {newOpen && (
-                    <div className="store-new-menu">
-                      {NEW_KINDS.map((k) => (
-                        <button
-                          key={k.kind}
-                          disabled={busy}
-                          onClick={() => {
-                            setNewOpen(false)
-                            void newPlugin(k.kind)
-                          }}
-                        >
-                          {t(k.label)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <button className="store-btn" disabled={busy} onClick={() => void importPlugin()}>
-                  <IconImport size={14} /> {t('plugin.import')}
+              <div className="store-subtabs">
+                <button
+                  className={`store-subtab${pluginView === 'store' ? ' on' : ''}`}
+                  onClick={() => setPluginView('store')}
+                >
+                  {t('plugin.tab.store')}
+                </button>
+                <button
+                  className={`store-subtab${pluginView === 'installed' ? ' on' : ''}`}
+                  onClick={() => setPluginView('installed')}
+                >
+                  {t('plugin.tab.installed')}
+                  <i>{storePlugins.length}</i>
                 </button>
               </div>
+              <div className="store-plugins-actions">
+                {pluginView === 'store' ? (
+                  <button
+                    className="store-btn"
+                    disabled={catalogLoading || !!installingId}
+                    onClick={() => refreshCatalog(true)}
+                  >
+                    <IconRefresh size={14} /> {t('plugin.store.refresh')}
+                  </button>
+                ) : (
+                  <>
+                    {/* 新建菜单：四类包——界面类交 ui.json，皮肤类交 skin.json */}
+                    <div className="store-new-wrap">
+                      <button
+                        className="store-btn"
+                        disabled={busy}
+                        onClick={() => setNewOpen((v) => !v)}
+                      >
+                        <IconPlus size={14} /> {t('plugin.new')}
+                      </button>
+                      {newOpen && (
+                        <div className="store-new-menu">
+                          {NEW_KINDS.map((k) => (
+                            <button
+                              key={k.kind}
+                              disabled={busy}
+                              onClick={() => {
+                                setNewOpen(false)
+                                void newPlugin(k.kind)
+                              }}
+                            >
+                              {t(k.label)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      className="store-btn"
+                      disabled={busy}
+                      onClick={() => void importPlugin()}
+                    >
+                      <IconImport size={14} /> {t('plugin.import')}
+                    </button>
+                  </>
+                )}
+              </div>
             </header>
-            {storePlugins.length === 0 ? (
+            {pluginView === 'store' && (
+              <>
+                {catalogErr && !catalog && (
+                  <div className="store-empty store-store-state">
+                    <span>{catalogErr}</span>
+                    <button
+                      className="store-btn"
+                      disabled={catalogLoading}
+                      onClick={() => refreshCatalog(true)}
+                    >
+                      {t('plugin.store.refresh')}
+                    </button>
+                  </div>
+                )}
+                {!catalog && !catalogErr && (
+                  <div className="store-empty store-store-state">
+                    <span>{t('plugin.store.loading')}</span>
+                  </div>
+                )}
+                {catalog && catalog.length === 0 && (
+                  <div className="store-empty store-store-state">
+                    <span>{t('plugin.store.empty')}</span>
+                  </div>
+                )}
+                {catalog && catalog.length > 0 && (
+                  <>
+                    {catalogErr && <div className="store-store-warn">{catalogErr}</div>}
+                    <div className="store-catalog-grid">
+                      {catalog.map((e) => {
+                        const inst = installedById.get(e.id)
+                        const update = !!inst && pluginUpdateAvailable(inst.version, e.version)
+                        const compatible = pluginCompatible(e.minAppVersion, catalogApp)
+                        const working = installingId === e.id
+                        return (
+                          <article className="store-pcard" key={e.id}>
+                            <button
+                              className="store-pcard-top"
+                              onClick={() => setStoreDetail(e)}
+                              title={t('plugin.store.detail')}
+                            >
+                              <span className="store-pcard-icon">
+                                {e.icon ? (
+                                  <img src={e.icon} alt="" draggable={false} />
+                                ) : (
+                                  <IconPuzzle size={22} />
+                                )}
+                              </span>
+                              <span className="store-pcard-head">
+                                <span className="store-pcard-name">
+                                  {e.name}
+                                  {e.official && (
+                                    <i className="store-badge-official">
+                                      {t('store.badge.official')}
+                                    </i>
+                                  )}
+                                </span>
+                                <span className="store-pcard-by">
+                                  {e.author ? `${e.author} · ` : ''}v{e.version}
+                                </span>
+                              </span>
+                            </button>
+                            <p className="store-pcard-desc">{e.desc ?? ''}</p>
+                            <div className="store-pcard-tags">
+                              <i className="store-plugin-tag">{t(PLUGIN_KIND_LABEL[e.kind])}</i>
+                              {e.size ? (
+                                <i className="store-plugin-tag">{formatSize(e.size)}</i>
+                              ) : null}
+                              {inst && (
+                                <i className="store-pcard-installed">
+                                  <IconCheck size={11} /> {t('plugin.store.installed')}
+                                </i>
+                              )}
+                              {update && (
+                                <i className="store-pcard-update">
+                                  {t('plugin.store.updateBadge', { ver: e.version })}
+                                </i>
+                              )}
+                            </div>
+                            {!compatible && (
+                              <div className="store-pcard-note">
+                                {t('plugin.store.needApp', { ver: e.minAppVersion ?? '' })}
+                              </div>
+                            )}
+                            <div className="store-pcard-foot">
+                              <button
+                                className="store-btn ghost"
+                                onClick={() => setStoreDetail(e)}
+                              >
+                                {t('plugin.store.detail')}
+                              </button>
+                              {inst && !update ? (
+                                <span className="store-pcard-state">
+                                  {t('plugin.store.installed')}
+                                </span>
+                              ) : (
+                                <button
+                                  className="store-btn primary"
+                                  disabled={!compatible || !!installingId}
+                                  onClick={() => void installFromCatalog(e, update)}
+                                >
+                                  {working
+                                    ? update
+                                      ? t('plugin.store.updating')
+                                      : t('plugin.store.installing')
+                                    : update
+                                      ? t('plugin.store.update')
+                                      : t('plugin.store.install')}
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+            {pluginView === 'installed' && (storePlugins.length === 0 ? (
               <div className="store-empty store-plugins-empty">
                 <IconPuzzle size={22} />
                 <span>{t('plugin.empty')}</span>
@@ -1012,6 +1259,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   const slot = slotOfKind(p.kind)
                   const single = slot && slot !== 'widget' ? (slot as SingletonSlot) : null
                   const active = single ? slots[single] === p.id : false
+                  const remote = catalogById.get(p.id)
+                  const hasUpdate =
+                    !!remote && pluginUpdateAvailable(p.version, remote.version)
+                  const canUpdate =
+                    hasUpdate && !!remote && pluginCompatible(remote.minAppVersion, catalogApp)
                   return (
                   <div
                     className={`store-plugin${p.enabled ? '' : ' off'}`}
@@ -1047,6 +1299,11 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                           </i>
                         )}
                         {p.legacy && <i className="store-plugin-tag">{t('plugin.legacy')}</i>}
+                        {hasUpdate && remote && (
+                          <i className="store-pcard-update">
+                            {t('plugin.store.updateBadge', { ver: remote.version })}
+                          </i>
+                        )}
                       </div>
                       <div className="store-plugin-sub">
                         {t(PLUGIN_KIND_LABEL[p.kind])}
@@ -1057,6 +1314,18 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                         {p.desc ? ` · ${p.desc}` : ''}
                       </div>
                     </div>
+                    {canUpdate && remote && (
+                      <button
+                        className="store-plugin-apply primary"
+                        disabled={!!installingId}
+                        title={t('plugin.store.updateBadge', { ver: remote.version })}
+                        onClick={() => void installFromCatalog(remote, true)}
+                      >
+                        {installingId === p.id
+                          ? t('plugin.store.updating')
+                          : t('plugin.store.update')}
+                      </button>
+                    )}
                     {/* 声明式可编辑的三类：部件/岛面板进「界面」页，分区/Dock 皮肤进「皮肤」页。
                         内置包在应用目录里，改它会被下次更新覆盖，所以只开放用户包。
                         代码型插件的内容是 HTML/JS，可视化编辑器帮不上忙，不给这个入口 */}
@@ -1129,7 +1398,168 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   )
                 })}
               </div>
-            )}
+            ))}
+            {storeDetail &&
+              (() => {
+                const e = catalogById.get(storeDetail.id) ?? storeDetail
+                const inst = installedById.get(e.id)
+                const update = !!inst && pluginUpdateAvailable(inst.version, e.version)
+                const compatible = pluginCompatible(e.minAppVersion, catalogApp)
+                const working = installingId === e.id
+                const perms = e.permissions ?? []
+                return (
+                  <div className="store-modal-mask" onClick={() => setStoreDetail(null)}>
+                    <div
+                      className="store-modal"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label={e.name}
+                      onClick={(ev) => ev.stopPropagation()}
+                    >
+                      <header className="store-modal-head">
+                        <span className="store-pcard-icon big">
+                          {e.icon ? (
+                            <img src={e.icon} alt="" draggable={false} />
+                          ) : (
+                            <IconPuzzle size={24} />
+                          )}
+                        </span>
+                        <div className="store-modal-title">
+                          <b>
+                            {e.name}
+                            {e.official && (
+                              <i className="store-badge-official">
+                                {t('store.badge.official')}
+                              </i>
+                            )}
+                          </b>
+                          <span>
+                            v{e.version}
+                            {e.author ? ` · ${e.author}` : ''}
+                          </span>
+                        </div>
+                        <button
+                          className="store-modal-close"
+                          onClick={() => setStoreDetail(null)}
+                          aria-label={t('plugin.store.close')}
+                        >
+                          <IconClose size={16} />
+                        </button>
+                      </header>
+                      <div className="store-modal-body">
+                        {e.screenshots.length > 0 && (
+                          <div className="store-modal-shots">
+                            {e.screenshots.map((src, i) => (
+                              <img
+                                key={src}
+                                src={src}
+                                alt={`${e.name} ${i + 1}`}
+                                loading="lazy"
+                                draggable={false}
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {e.desc && <p className="store-modal-desc">{e.desc}</p>}
+                        <div className="store-modal-meta">
+                          <div>
+                            <span>{t('plugin.store.metaVersion')}</span>
+                            <b>v{e.version}</b>
+                          </div>
+                          {e.size ? (
+                            <div>
+                              <span>{t('plugin.store.metaSize')}</span>
+                              <b>{formatSize(e.size)}</b>
+                            </div>
+                          ) : null}
+                          <div>
+                            <span>{t('plugin.store.metaKind')}</span>
+                            <b>{t(PLUGIN_KIND_LABEL[e.kind])}</b>
+                          </div>
+                          {e.author ? (
+                            <div>
+                              <span>{t('plugin.store.metaAuthor')}</span>
+                              <b>{e.author}</b>
+                            </div>
+                          ) : null}
+                          {e.minAppVersion ? (
+                            <div>
+                              <span>{t('plugin.store.metaApp')}</span>
+                              <b>{t('plugin.store.needAppShort', { ver: e.minAppVersion })}</b>
+                            </div>
+                          ) : null}
+                          {e.homepage ? (
+                            <div>
+                              <span>{t('plugin.store.metaHomepage')}</span>
+                              <button
+                                className="store-link"
+                                onClick={() => window.api.openExternal(e.homepage!)}
+                              >
+                                {e.homepage.replace(/^https?:\/\//, '').replace(/\/$/, '')}
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="store-modal-sec">
+                          <b>{t('plugin.store.permissions')}</b>
+                          <div className="store-perm-list">
+                            {perms.length ? (
+                              perms.map((p) => (
+                                <span className="store-perm" key={p}>
+                                  {PERM_LABEL[p] ? t(PERM_LABEL[p]) : p}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="store-perm none">{t('plugin.permNone')}</span>
+                            )}
+                          </div>
+                          {perms.length > 0 && (
+                            <p className="store-modal-hint">{t('plugin.store.permHint')}</p>
+                          )}
+                        </div>
+                        {e.changelog && (
+                          <div className="store-modal-sec">
+                            <b>{t('plugin.store.changelog')}</b>
+                            <p className="store-modal-log">{e.changelog}</p>
+                          </div>
+                        )}
+                        <div className="store-modal-trust">
+                          <IconCheck size={13} /> {t('plugin.store.verifiedHint')}
+                        </div>
+                      </div>
+                      <footer className="store-modal-foot">
+                        <button className="store-btn ghost" onClick={() => setStoreDetail(null)}>
+                          {t('plugin.store.close')}
+                        </button>
+                        {!compatible && (
+                          <span className="store-pcard-note">
+                            {t('plugin.store.needApp', { ver: e.minAppVersion ?? '' })}
+                          </span>
+                        )}
+                        {inst && !update ? (
+                          <span className="store-pcard-state">
+                            <IconCheck size={13} /> {t('plugin.store.installed')}
+                          </span>
+                        ) : (
+                          <button
+                            className="store-btn primary"
+                            disabled={!compatible || !!installingId}
+                            onClick={() => void installFromCatalog(e, update)}
+                          >
+                            {working
+                              ? update
+                                ? t('plugin.store.updating')
+                                : t('plugin.store.installing')
+                              : update
+                                ? t('plugin.store.update')
+                                : t('plugin.store.install')}
+                          </button>
+                        )}
+                      </footer>
+                    </div>
+                  </div>
+                )
+              })()}
           </section>
           )}
         </div>

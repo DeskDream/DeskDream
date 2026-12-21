@@ -73,6 +73,18 @@ export interface PluginManifest {
   desc?: string
   /** 列表缩略图（相对路径） */
   preview?: string
+  /** 插件图标（相对路径，在线商店卡片用） */
+  icon?: string
+  /** 插件效果图（相对路径，最多 6 张） */
+  screenshots?: string[]
+  /** 作者 / 发布者 */
+  author?: string
+  /** 作者主页（http/https） */
+  homepage?: string
+  /** 最低宿主版本（语义化版本，如 2.0.0）；低于此版本的宿主拒绝在线安装 */
+  minAppVersion?: string
+  /** 更新日志（纯文本，最多 1000 字） */
+  changelog?: string
   /** 仅壁纸：媒介类型 */
   media?: PluginMedia
   /**
@@ -101,6 +113,32 @@ const MAX_NAME = 60
 const MAX_DESC = 200
 const MAX_VERSION = 24
 const MAX_ENTRY = 200
+const MAX_AUTHOR = 40
+const MAX_HOMEPAGE = 300
+const MAX_CHANGELOG = 1000
+const MAX_SCREENSHOTS = 6
+
+/** 语义化版本（与 plugin-sign.ts 的 cmpVersion 解析规则一致） */
+export const PLUGIN_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,32})?$/
+
+export function isPluginVersion(v: unknown): v is string {
+  return typeof v === 'string' && PLUGIN_VERSION_RE.test(v.trim())
+}
+
+/** 外部链接白名单：只接受 http/https，拒绝凭据与超长地址 */
+export function safeHttpUrl(raw: unknown, max = MAX_HOMEPAGE): string | null {
+  if (typeof raw !== 'string') return null
+  const v = raw.trim()
+  if (!v || v.length > max) return null
+  try {
+    const u = new URL(v)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+    if (u.username || u.password) return null
+    return u.toString()
+  } catch {
+    return null
+  }
+}
 
 /**
  * 相对路径安全校验：插件包内的路径只允许「目录/文件」形态。
@@ -162,6 +200,18 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
 
   const entry = safeRelPath(m.entry) ?? undefined
   const preview = safeRelPath(m.preview) ?? undefined
+  const icon = safeRelPath(m.icon) ?? undefined
+  const screenshots = Array.isArray(m.screenshots)
+    ? m.screenshots
+        .map((x) => safeRelPath(x))
+        .filter((x): x is string => !!x)
+        .filter((x, i, arr) => arr.indexOf(x) === i)
+        .slice(0, MAX_SCREENSHOTS)
+    : []
+  const author = clip(m.author, MAX_AUTHOR)
+  const homepage = safeHttpUrl(m.homepage)
+  const minAppVersion = isPluginVersion(m.minAppVersion) ? m.minAppVersion.trim() : undefined
+  const changelog = clip(m.changelog, MAX_CHANGELOG)
   const ui = safeRelPath(m.ui) ?? undefined
   const skin = safeRelPath(m.skin) ?? undefined
   const layouts = Array.isArray(m.layouts)
@@ -180,6 +230,12 @@ export function normalizeManifest(raw: unknown, fallbackId: string): PluginManif
     ...(entry ? { entry } : {}),
     ...(clip(m.desc, MAX_DESC) ? { desc: clip(m.desc, MAX_DESC) } : {}),
     ...(preview ? { preview } : {}),
+    ...(icon ? { icon } : {}),
+    ...(screenshots.length ? { screenshots } : {}),
+    ...(author ? { author } : {}),
+    ...(homepage ? { homepage } : {}),
+    ...(minAppVersion ? { minAppVersion } : {}),
+    ...(changelog ? { changelog } : {}),
     ...(isMedia(m.media) ? { media: m.media } : {}),
     ...(layouts && layouts.length ? { layouts } : {}),
     ...(ui ? { ui } : {}),

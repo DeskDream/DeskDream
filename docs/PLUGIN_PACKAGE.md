@@ -33,6 +33,12 @@
 | `apiVersion` | number | 清单版本，目前只接受 `1` |
 | `desc` | string | 一句话说明，最长 200 |
 | `preview` | string | 商店卡片封面图，相对路径，如 `preview.png`；不写则显示默认图标 |
+| `icon` | string | 在线商店卡片图标，相对路径，如 `icon.png`（建议 256×256） |
+| `screenshots` | string[] | 包内效果图相对路径，最多 6 张；在线商店效果图也可由目录 JSON 提供 https 地址 |
+| `author` | string | 作者 / 发布者，最长 40 |
+| `homepage` | string | 作者主页（http/https，最长 300，不带凭据） |
+| `minAppVersion` | string | 最低宿主版本，如 `2.0.0`；低于此版本的宿主拒绝在线安装 |
+| `changelog` | string | 更新日志（纯文本，最长 1000） |
 | `ui` | string | 界面文件相对路径，缺省 `ui.json`（`widget` / `island-panel`） |
 | `skin` | string | 皮肤文件相对路径，缺省 `skin.json`（`fence-skin` / `dock-icons`，岛面板可同时有） |
 | `layouts` | string[] | 仅 `widget`：`1x1` / `2x1` / `1x2` / `2x2` / `4x2`，缺省 `1x1` + `2x1` |
@@ -108,6 +114,10 @@
 
 - 手写：把图片放进包目录，在 `manifest.json` 写 `"preview": "cover.png"`。
 - 可视化：在界面编辑器（新建后会自动打开）右上角点「封面 / 更换封面」，选图后自动复制进包并写回清单；图片上限 10MB。
+
+## 6.1 在线商店
+
+Desk Dream 2.0 起，插件可在应用内「插件 → 在线商店」浏览与一键安装/更新。上架需要提供：签名后的插件包 zip（R2/CDN 的 https 地址 + 大小 + SHA-256）、`icon` 与效果图地址，以及 `minAppVersion`、`author`、`homepage`、`changelog` 等元数据。完整目录契约见 [PLUGIN_SPEC.md](./PLUGIN_SPEC.md) §11。
 
 ## 7. 分享自己的插件包
 

@@ -32,6 +32,12 @@
 | `permissions` | 否 | `storage` `notify` `theme` `clipboard` `net` `exec` 子集 | 未知项被剔除；安装时向用户展示 |
 | `desc` | 建议 | ≤ 200 字符 | 截断 |
 | `preview` | 建议 | 相对路径，列表缩略图 | 缺失 → 商店无缩略图 |
+| `icon` | 建议 | 相对路径，商店卡片图标（建议 256×256 PNG） | 非法路径被丢弃；文件不存在时列表不显示图标 |
+| `screenshots` | 建议 | 相对路径数组，效果图（最多 6 张，去重） | 非法路径被丢弃；文件不存在时列表不显示该图 |
+| `author` | 建议 | ≤ 40 字符，作者/发布者 | 截断 |
+| `homepage` | 建议 | http/https 链接，≤ 300 字符，不得带凭据 | 非法地址被丢弃 |
+| `minAppVersion` | 建议 | 语义化版本（如 `2.0.0`）；低于此版本的宿主拒绝在线安装 | 非法值被丢弃 |
+| `changelog` | 建议 | 纯文本更新日志，≤ 1000 字符 | 截断 |
 | `media` | 仅 wallpaper | `static` \| `video` \| `web` | 缺省 `static` |
 | `ui` / `skin` | 声明式插件用 | 相对路径；widget/island-panel 缺省 `ui.json`，fence-skin/dock-icons 缺省 `skin.json` | — |
 
@@ -47,12 +53,15 @@
 ├─ index.html        # 代码型插件入口（= manifest.entry）
 ├─ app.js / data.js  # 自由组织
 ├─ assets/           # 图片/字体等静态资源
-└─ preview.png       # 建议：商店缩略图
+├─ icon.png          # 建议：商店卡片图标（256×256）
+├─ preview.png       # 建议：商店缩略图
+└─ screenshots/      # 可选：包内效果图（也可只放在在线目录里）
 ```
 
 - **MUST** 禁止携带可执行文件：`.exe` `.dll` `.bat` `.cmd` `.sh` `.ps1` `.msi` 等。
 - **SHOULD** 整包 ≤ 50 MB，单文件 ≤ 20 MB（校验器告警）。
 - **MUST NOT** 依赖包外文件（`file://`、绝对路径）——协议层只暴露 `dd-plugin://<id>/` 包内资源。
+- **SHOULD** 上架在线商店时，`icon` 与效果图使用 256×256 图标与 4:3 效果图，随目录 JSON 指向 R2/CDN 的 https 地址；包内保留小尺寸 `icon.png` 供离线列表使用。
 
 ## 3. 生命周期契约
 
@@ -172,6 +181,44 @@ node scripts/lint-plugin.mjs path/to/plugin-dir --pack
 
 - 签的是「manifest 语义内容 + 白名单文件 sha256」：签名后再改 manifest/代码/HTML/CSS 会变「签名无效」，必须重签。
 - 官方内置包显示「官方」；第三方包只有签名且与宿主内置公钥配对才显示「已验证」。
+
+## 11. 在线商店目录契约（/plugins.json v2）
+
+在线商店由 `https://desk.zjp.cc/plugins.json` 驱动，应用内「插件 → 在线商店」读取：
+
+```json
+{
+  "updatedAt": "2026-12-21T00:00:00Z",
+  "plugins": [
+    {
+      "id": "sample-neon",
+      "name": "霓虹时钟",
+      "version": "1.0.5",
+      "kind": "widget",
+      "desc": "……",
+      "author": "DeskDream",
+      "homepage": "https://desk.zjp.cc/plugins.html",
+      "icon": "https://media.zjp.cc/plugins/sample-neon/icon.png",
+      "screenshots": ["https://media.zjp.cc/plugins/sample-neon/sample-neon-1.png"],
+      "url": "https://media.zjp.cc/plugins/sample-neon/sample-neon-1.0.5.zip",
+      "size": 12345,
+      "sha256": "<64 位小写 hex>",
+      "minAppVersion": "2.0.0",
+      "permissions": ["storage", "clipboard"],
+      "layouts": ["1x1", "2x2"],
+      "changelog": "……",
+      "official": true,
+      "featured": true,
+      "updatedAt": "2026-12-21T00:00:00Z"
+    }
+  ]
+}
+```
+
+- 也兼容旧版直接返回数组的格式（缺少 `updatedAt`）。
+- `url` / `icon` / `screenshots` / `homepage` **MUST** 为 https（不得带凭据）；`sha256` **MUST** 与下载的 zip 完全一致，否则宿主拒绝安装。
+- 在线安装前宿主会校验：`minAppVersion` 兼容 → zip SHA-256 → 包内 `manifest.id`/`version` 与目录一致 → Ed25519 签名必须为 `verified`。任何一步失败都中止安装。
+- 安装/更新统一走系统确认弹窗（与本地导入一致）；已安装版本不低于目录版本时不提供安装按钮。
 
 ---
 

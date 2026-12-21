@@ -34,13 +34,32 @@ const MAX_NAME = 60
 const MAX_DESC = 200
 const MAX_VERSION = 24
 const MAX_ENTRY = 200
+const MAX_AUTHOR = 40
+const MAX_HOMEPAGE = 300
+const MAX_CHANGELOG = 1000
+const MAX_SCREENSHOTS = 6
+const PLUGIN_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]{1,32})?$/
 
 // ===== 输出 =====
-const CYAN = '\x1b[36m', RED = '\x1b[31m', YEL = '\x1b[33m', GRN = '\x1b[32m', DIM = '\x1b[2m', RST = '\x1b[0m'
+const CYAN = '\x1b[36m', RED = '\x1b[31m', YEL = '\x1b[33m', GRN = '\x1b[32m', RST = '\x1b[0m'
 const errors = []
 const warns = []
 const err = (file, msg) => errors.push(`${file}: ${msg}`)
 const warn = (file, msg) => warns.push(`${file}: ${msg}`)
+
+function safeHttpUrl(raw, max = MAX_HOMEPAGE) {
+  if (typeof raw !== 'string') return null
+  const v = raw.trim()
+  if (!v || v.length > max) return null
+  try {
+    const u = new URL(v)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
+    if (u.username || u.password) return null
+    return u.toString()
+  } catch {
+    return null
+  }
+}
 
 function safeRelPath(raw) {
   if (typeof raw !== 'string') return null
@@ -70,7 +89,7 @@ function walk(dir, base = dir, out = []) {
 }
 
 // ===== 1. 清单校验（与 normalizeManifest 对齐）=====
-function checkManifest(dir, files) {
+function checkManifest(dir, _files) {
   const mfPath = join(dir, 'manifest.json')
   if (!existsSync(mfPath)) {
     err('manifest.json', '缺失 —— 插件包必须有 manifest.json')
@@ -169,6 +188,42 @@ function checkManifest(dir, files) {
     else if (!existsSync(join(dir, pv))) warn('manifest.json', `preview "${pv}" 指向的文件不存在`)
   } else if (kind === 'widget') {
     warn('manifest.json', '缺 preview——商店列表没有缩略图')
+  }
+
+  // 在线商店元数据（均可选）
+  if (raw.icon !== undefined) {
+    const icon = safeRelPath(raw.icon)
+    if (!icon) err('manifest.json', `icon "${raw.icon}" 不是合法相对路径`)
+    else if (!existsSync(join(dir, icon))) warn('manifest.json', `icon "${icon}" 指向的文件不存在（商店卡片会缺图标）`)
+  }
+  if (raw.screenshots !== undefined) {
+    if (!Array.isArray(raw.screenshots)) warn('manifest.json', 'screenshots 必须是数组（宿主会忽略）')
+    else {
+      if (raw.screenshots.length > MAX_SCREENSHOTS) {
+        warn('manifest.json', `screenshots 超过 ${MAX_SCREENSHOTS} 张——宿主只保留前 ${MAX_SCREENSHOTS} 张`)
+      }
+      for (const s of raw.screenshots) {
+        const sp = safeRelPath(s)
+        if (!sp) err('manifest.json', `screenshots 含非法路径 "${s}"（禁止绝对路径/盘符/../空段）`)
+        else if (!existsSync(join(dir, sp))) warn('manifest.json', `screenshots 里的 "${sp}" 指向的文件不存在`)
+      }
+    }
+  }
+  if (raw.author !== undefined) {
+    if (typeof raw.author !== 'string') warn('manifest.json', 'author 必须是字符串')
+    else if (raw.author.trim().length > MAX_AUTHOR) warn('manifest.json', `author 超过 ${MAX_AUTHOR} 字符——宿主会截断`)
+  }
+  if (raw.homepage !== undefined && !safeHttpUrl(raw.homepage)) {
+    warn('manifest.json', `homepage "${raw.homepage}" 不是合法的 http/https 地址（宿主会丢弃）`)
+  }
+  if (raw.minAppVersion !== undefined) {
+    if (typeof raw.minAppVersion !== 'string' || !PLUGIN_VERSION_RE.test(raw.minAppVersion.trim())) {
+      warn('manifest.json', `minAppVersion "${raw.minAppVersion}" 不是合法语义化版本（如 2.0.0），宿主会忽略最低版本限制`)
+    }
+  }
+  if (raw.changelog !== undefined) {
+    if (typeof raw.changelog !== 'string') warn('manifest.json', 'changelog 必须是字符串')
+    else if (raw.changelog.trim().length > MAX_CHANGELOG) warn('manifest.json', `changelog 超过 ${MAX_CHANGELOG} 字符——宿主会截断`)
   }
 
   return { id, version: typeof raw.version === 'string' ? raw.version : '1.0.0', entry, kind }

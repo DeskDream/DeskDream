@@ -177,6 +177,10 @@ export const IPC = {
   pluginChanged: 'plugin:changed',
   pluginRemove: 'plugin:remove',
   pluginSetEnabled: 'plugin:set-enabled',
+  /** 在线插件商店：拉取 /plugins.json 目录（force=true 跳过缓存） */
+  pluginStoreCatalog: 'plugin:store-catalog',
+  /** 在线安装 / 更新插件（下载 → SHA-256 → 签名 → 确认 → 落盘） */
+  pluginStoreInstall: 'plugin:store-install',
   /** 声明式界面：部件 / 岛面板的 ui.json */
   pluginUi: 'plugin:ui',
   /** 声明式皮肤：分区 / Dock / 岛的 skin.json */
