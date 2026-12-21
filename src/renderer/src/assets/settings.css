@@ -526,40 +526,6 @@ html.settings-page #root {
   min-height: 14px;
 }
 
-/* ===== 开关 ===== */
-
-.settings-toggle {
-  position: relative;
-  width: 44px;
-  height: 24px;
-  border: none;
-  border-radius: 12px;
-  background: rgb(var(--glass) / 0.16);
-  cursor: pointer;
-  transition: background 0.16s;
-  flex-shrink: 0;
-}
-
-.settings-toggle.on {
-  background: #4f8cff;
-}
-
-.settings-knob {
-  position: absolute;
-  left: 3px;
-  top: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(var(--scrim) / 0.35);
-  transition: transform 0.16s;
-}
-
-.settings-toggle.on .settings-knob {
-  transform: translateX(20px);
-}
-
 /* ===== 新建按钮 / 空态 / 提示 ===== */
 
 .settings-add {
@@ -808,9 +774,9 @@ html.settings-page #root {
   box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.38);
 }
 
-/* ===== 壁纸库、桌宠形象：控制中心与商店共用语言 ===== */
+/* ===== 壁纸库、桌宠形象：应用商店语言 ===== */
 
-/* 壁纸分类切换（控制面板与商店共用），对标 itab 壁纸中心的分类 tab */
+/* 壁纸分类切换（应用商店壁纸库），对标 itab 壁纸中心的分类 tab */
 .wall-seg {
   display: flex;
   gap: 6px;
@@ -848,105 +814,6 @@ html.settings-page #root {
   background: rgb(var(--accent-rgb) / 0.16);
   border-color: rgb(var(--accent-rgb) / 0.5);
   color: var(--accent-light);
-}
-
-.cc-wall-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-  padding: 14px 0 4px;
-}
-
-.cc-wall-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid rgb(var(--glass) / 0.08);
-  border-radius: 14px;
-  background: rgb(var(--glass) / 0.04);
-  color: inherit;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.14s, background 0.14s, transform 0.14s;
-}
-
-.cc-wall-card:hover {
-  border-color: rgb(var(--glass) / 0.16);
-  background: rgb(var(--glass) / 0.06);
-  transform: translateY(-2px);
-}
-
-.cc-wall-card.active {
-  border-color: rgb(var(--accent-rgb) / 0.65);
-  background: rgb(var(--accent-rgb) / 0.1);
-}
-
-.cc-wall-thumb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  aspect-ratio: 16 / 9;
-  border-radius: 10px;
-  overflow: hidden;
-  background: rgb(var(--glass) / 0.05);
-}
-
-.cc-wall-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.cc-wall-thumb i {
-  font-style: normal;
-  font-size: 12px;
-  color: rgb(var(--fg) / 0.5);
-}
-
-.cc-wall-name {
-  font-size: 12px;
-  font-weight: 500;
-  color: rgb(var(--fg) / 0.88);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cc-wall-kind {
-  font-size: 11px;
-  color: rgb(var(--fg) / 0.4);
-}
-
-/* 动态壁纸徽标：蓝色 + 呼吸小点，与静态区分 */
-.cc-wall-kind.dyn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--accent-bright);
-}
-
-.cc-wall-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px rgb(var(--accent-rgb) / 0.9);
-  animation: cc-wall-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes cc-wall-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(0.8);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 
 /* 桌宠形象 */

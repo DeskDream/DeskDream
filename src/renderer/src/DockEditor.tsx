@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IconCheck, IconClose, IconEdit, IconGlobe, IconPlus, IconSearch } from './Icons'
+import AppPicker, { type PickedApp } from './AppPicker'
 import { useWindowDrag } from './useWindowDrag'
 import {
   fileToIconDataUrl,
@@ -8,6 +9,7 @@ import {
   loadWebEntries,
   saveLauncherApps,
   saveWebEntries,
+  newAppId,
   newWebId,
   normalizeInputUrl,
   loadDockSync,
@@ -21,6 +23,7 @@ import {
   APPS_KEY,
   WEB_KEY,
   DOCK_SYNC_KEY,
+  DOCK_PINS_KEY,
   DOCK_LOCAL_KEY,
   DOCK_ICON_KEY,
   DOCK_GAP_KEY,
@@ -67,8 +70,8 @@ export default function DockEditor(): React.JSX.Element {
   // 图标图片读取失败的提示（不能静默吞掉，否则表现为「传图片不好使」）
   const [iconErr, setIconErr] = useState('')
   const fileInputRef = useRef<HTMLInputElement>(null)
-  // 添加应用（原生文件选择框打开期间窗口可能失焦，保持状态即可）
-  const [appBusy, setAppBusy] = useState(false)
+  // 添加应用选择器（开始菜单 + 两层桌面 + UWP/商店）
+  const [appPickOpen, setAppPickOpen] = useState(false)
   // 添加网页表单
   const [webFormOpen, setWebFormOpen] = useState(false)
   const [webUrl, setWebUrl] = useState('')
@@ -76,14 +79,23 @@ export default function DockEditor(): React.JSX.Element {
   const [webBusy, setWebBusy] = useState(false)
   const [webError, setWebError] = useState('')
 
+  /** 全量重读落盘状态：窗口重新获得焦点/从隐藏恢复时拉齐其他窗口的改动 */
+  const refresh = useCallback((): void => {
+    const on = loadDockSync()
+    setSyncOn(on)
+    setLauncherApps(loadLauncherApps())
+    setWebEntries(loadWebEntries())
+    setPins(loadDockPins())
+    setDockEntries(on ? [] : ensureDockEntries())
+  }, [])
+
   useEffect(() => {
     setPins(loadDockPins())
     const onStorage = (e: StorageEvent): void => {
       if (e.key === DOCK_SYNC_KEY || e.key === null) {
-        const on = loadDockSync()
-        setSyncOn(on)
+        refresh()
+      } else if (e.key === DOCK_PINS_KEY) {
         setPins(loadDockPins())
-        if (!on) setDockEntries(ensureDockEntries())
       } else if (e.key === DOCK_LOCAL_KEY) {
         setDockEntries(loadDockEntries())
       } else if (e.key === WEB_KEY || e.key === APPS_KEY) {
@@ -93,9 +105,19 @@ export default function DockEditor(): React.JSX.Element {
         setLook(loadDockLook())
       }
     }
+    const onFocus = (): void => refresh()
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') refresh()
+    }
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [])
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [refresh])
 
   const persist = (next: string[]): void => {
     setPins(next)
@@ -351,39 +373,45 @@ export default function DockEditor(): React.JSX.Element {
     e.target.value = '' // 允许重复选择同一文件
   }
 
-  /** 添加应用：原生文件选择框（主进程提取图标）→ 存入启动台并自动固定到 Dock */
-  const addApps = async (): Promise<void> => {
-    setAppBusy(true)
-    try {
-      const picked = await window.api.pickAppEntries()
-      if (picked && picked.length > 0) {
-        const existing = new Set(launcherApps.map((a) => a.target.toLowerCase()))
-        const fresh = picked
-          .filter((p) => p.target && !existing.has(p.target.toLowerCase()))
-          .map((p) => ({ id: 'app-' + Math.random().toString(36).slice(2, 10), name: p.name, target: p.target, icon: p.icon }))
-        if (fresh.length > 0) {
-          const next = [...launcherApps, ...fresh]
-          saveLauncherApps(next)
-          setLauncherApps(next)
-          if (!loadDockSync()) {
-            // 独立模式：新应用同时复制进 Dock 快照（自动固定）
-            persistLocal([
-              ...dockEntries,
-              ...fresh.map((f) => ({
-                id: f.id,
-                name: f.name,
-                target: f.target,
-                icon: f.icon,
-                isWeb: false
-              }))
-            ])
-          } else {
-            persist([...pins, ...fresh.map((f) => f.id)])
-          }
-        }
+  /** 添加应用：存入启动台（已在启动台但未固定的直接复用）并自动固定到 Dock */
+  const addApps = (picked: PickedApp[]): void => {
+    const baseApps = loadLauncherApps()
+    const byTarget = new Map(baseApps.map((a) => [a.target.toLowerCase(), a]))
+    const fresh: LauncherApp[] = []
+    const resolved: LauncherApp[] = []
+    const seen = new Set<string>()
+    for (const p of picked) {
+      if (!p.target) continue
+      const t = p.target.toLowerCase()
+      if (seen.has(t)) continue
+      seen.add(t)
+      let app = byTarget.get(t)
+      if (!app) {
+        app = { id: newAppId(), name: p.name, target: p.target, icon: p.icon }
+        byTarget.set(t, app)
+        fresh.push(app)
       }
-    } finally {
-      setAppBusy(false)
+      resolved.push(app)
+    }
+    if (resolved.length === 0) return
+    if (fresh.length > 0) {
+      const next = [...baseApps, ...fresh]
+      saveLauncherApps(next)
+      setLauncherApps(next)
+    }
+    if (!loadDockSync()) {
+      // 独立模式：新应用或已在启动台但未固定的应用复制进 Dock 快照（自动固定）
+      const cur = ensureDockEntries()
+      const inDock = new Set(cur.map((e) => e.id))
+      const added = resolved
+        .filter((a) => !inDock.has(a.id))
+        .map((a) => ({ id: a.id, name: a.name, target: a.target, icon: a.icon, isWeb: false }))
+      if (added.length > 0) persistLocal([...cur, ...added])
+    } else {
+      const cur = loadDockPins()
+      const inDock = new Set(cur)
+      const ids = resolved.map((a) => a.id).filter((id) => !inDock.has(id))
+      if (ids.length > 0) persist([...cur, ...ids])
     }
   }
 
@@ -533,9 +561,9 @@ export default function DockEditor(): React.JSX.Element {
             </span>
           </div>
           <div className="deditor-card-ops">
-            <button className="deditor-btn" onClick={() => void addApps()} disabled={appBusy}>
+            <button className="deditor-btn" onClick={() => setAppPickOpen(true)}>
               <IconPlus size={12} />
-              {appBusy ? t('launcher.adding') : t('launcher.addApp')}
+              {t('launcher.addApp')}
             </button>
             {!webFormOpen && (
               <button className="deditor-btn" onClick={() => setWebFormOpen(true)}>
@@ -781,6 +809,13 @@ export default function DockEditor(): React.JSX.Element {
           <div className="deditor-note">{t('dockEdit.note')}</div>
         </section>
       </div>
+
+      <AppPicker
+        open={appPickOpen}
+        existingTargets={pinnedItems.filter((p) => !p.isWeb).map((p) => p.target)}
+        onAdd={addApps}
+        onClose={() => setAppPickOpen(false)}
+      />
     </div>
   )
 }

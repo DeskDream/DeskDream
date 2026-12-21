@@ -187,26 +187,30 @@ export default function Dock(): React.JSX.Element {
     return () => window.removeEventListener('resize', onResize)
   }, [])
   const MIN_ICON = 30
-  // 胶囊内固定件的经验宽度：分隔线 + 添加按钮 + 启动台按钮 + 胶囊内边距
-  const FIXED_W = 160
-  /** 放得下时的实际图标边长（≤ 用户设定值；图标少时不缩） */
-  const effIcon = useMemo(() => {
+  // 布局量统一出口：皮肤可覆盖基础图标/间距，但可用宽度收缩与溢出折叠按同一套尺寸算
+  const baseIcon = skin?.icon ?? look.icon
+  const baseGap = skin?.gap ?? look.gap
+  /** 实际图标边长与可见数量：先缩图标（最小 30px），仍放不下再折叠 +N */
+  const { effIcon, maxVisible } = useMemo(() => {
     const n = dockApps.length
-    if (n === 0) return look.icon
-    const avail = vw - 32 - FIXED_W
-    const fit = Math.floor((avail - look.gap * n) / n) - 8
-    return Math.max(MIN_ICON, Math.min(look.icon, fit))
-  }, [vw, dockApps.length, look.icon, look.gap])
-  /** 缩到最小仍放不下时的可见数量（其余收进 +N） */
-  const maxVisible = useMemo(() => {
-    const n = dockApps.length
-    if (n === 0) return 0
-    const avail = vw - 32 - FIXED_W
-    const fitAll = Math.floor((avail - look.gap * n) / n) - 8
-    if (fitAll >= MIN_ICON) return n
-    // 减掉溢出按钮自己占的一个槽位
-    return Math.max(0, Math.floor((avail + look.gap) / (MIN_ICON + 8 + look.gap)) - 1)
-  }, [vw, dockApps.length, look.gap])
+    const maxW = vw - 32
+    const padX = skin?.pad !== undefined ? skin.pad * 2 : 28
+    const borderX = skin?.border === false ? 0 : 2
+    const buttons = launcherOn ? 2 : 1
+    // 胶囊内固定件宽度：左右内边距/描边 + 分隔线(1+10*2) + 按钮额外 8px*数量
+    const fixedBase = padX + borderX + 21 + buttons * 8
+    if (n === 0) return { effIcon: baseIcon, maxVisible: 0 }
+    const minIcon = Math.min(MIN_ICON, baseIcon)
+    const fitAllIcon = Math.floor((maxW - fixedBase - 8 * n - baseGap * (n - 1)) / (n + buttons))
+    if (fitAllIcon >= baseIcon) return { effIcon: baseIcon, maxVisible: n }
+    if (fitAllIcon >= minIcon) return { effIcon: fitAllIcon, maxVisible: n }
+    // 缩到最小仍放不下：预留 1 个槽位给溢出按钮，其余收进 +N
+    const slots = Math.max(
+      1,
+      Math.floor((maxW - fixedBase - buttons * minIcon + baseGap) / (minIcon + 8 + baseGap))
+    )
+    return { effIcon: minIcon, maxVisible: Math.max(0, Math.min(n, slots - 1)) }
+  }, [vw, dockApps.length, baseIcon, baseGap, skin?.pad, skin?.border, launcherOn])
   // slice 是前缀截取：itemRefs 的下标仍与 dockApps 对齐，放大/拖拽排序不受影响
   const visibleApps = maxVisible >= dockApps.length ? dockApps : dockApps.slice(0, maxVisible)
   const overflowCount = dockApps.length - visibleApps.length
@@ -570,8 +574,8 @@ export default function Dock(): React.JSX.Element {
         {
           // 图标尺寸与间距允许被插件皮肤覆盖：两个都是布局量，必须走同一处出口，
           // 否则放大逻辑（effIcon 按可用宽度收缩）会和皮肤各算一套
-          '--dock-icon': `${skin?.icon ?? effIcon}px`,
-          '--dock-gap': `${skin?.gap ?? look.gap}px`
+          '--dock-icon': `${effIcon}px`,
+          '--dock-gap': `${baseGap}px`
         } as React.CSSProperties
       }
     >

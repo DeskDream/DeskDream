@@ -12,6 +12,7 @@ import { clampToDisplayAtPoint, findFreeSpot, nudgeGroupInside, registerOccupied
 import {
   sendBoardEvent,
   setBoardDragging,
+  setBoardDragPreview,
   setBoardInputMode,
   setFenceMover,
   setFenceProvider,
@@ -22,6 +23,8 @@ import type { FenceConfig, FenceItem } from '../shared/types'
 
 let configs: FenceConfig[] = []
 let loaded = false
+/** 分区拖动起点（占位预览的原位框；缩放复用 dragStart 时也会记录，settle 时清掉） */
+const dragOrigins = new Map<string, { x: number; y: number; width: number; height: number }>()
 /** 开机「仅显示启动台」模式：本次启动不显示分区（用户可从控制面板/托盘恢复） */
 let startupSuppressed = false
 let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -222,6 +225,9 @@ export async function renameFence(id: string, title: string): Promise<FenceConfi
 export function dragStart(id: string): { x: number; y: number } | null {
   const c = configs.find((x) => x.id === id)
   if (!c) return null
+  dragOrigins.set(id, fenceRect(c))
+  // 清掉上一轮残留的占位预览
+  setBoardDragPreview(null)
   // 拖动期间组件板保持可交互，指针滑出分区边缘也不会中断拖链
   setBoardDragging(true)
   return { x: c.x ?? 0, y: c.y ?? 0 }
@@ -234,10 +240,24 @@ export function dragMove(id: string, x: number, y: number): void {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return
   const r = fenceRect(c)
   const { x: cx, y: cy } = clampToDisplayAtPoint(Math.round(x), Math.round(y), r.width, r.height)
-  c.x = cx
-  c.y = cy
-  sendBoardEvent(IPC.fenceBoardMove, { id, x: cx, y: cy })
-  scheduleSave()
+  if (c.x !== cx || c.y !== cy) {
+    c.x = cx
+    c.y = cy
+    sendBoardEvent(IPC.fenceBoardMove, { id, x: cx, y: cy })
+    scheduleSave()
+  }
+  // 落点预览与 settleFence 同源：压到小部件/其它分区时提前显示会被让到的位置
+  const origin = dragOrigins.get(id)
+  if (origin) {
+    const from = { x: cx, y: cy, width: r.width, height: r.height }
+    const drop = resolveFenceDrop(id, from)
+    setBoardDragPreview({
+      id,
+      kind: 'fence',
+      origin,
+      drop: { x: drop.x, y: drop.y, width: r.width, height: r.height }
+    })
+  }
 }
 
 /** 分区缩放：渲染端八方向手柄调用；west/north 方向需同时移动原点（x/y 可选） */
@@ -263,6 +283,8 @@ export function resizeFence(id: string, width: number, height: number, x?: numbe
 /** 松手/缩放结束：解算到不与任何小部件、其它分区重叠的位置（拖动中允许压过，松手让位） */
 export function settleFence(id: string): void {
   setBoardDragging(false)
+  setBoardDragPreview(null)
+  dragOrigins.delete(id)
   const c = configs.find((x) => x.id === id)
   if (!c) return
   const from = fenceRect(c)

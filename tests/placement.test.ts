@@ -4,6 +4,7 @@ import {
   findSwapTarget,
   overlapArea,
   overlapsAny,
+  resolveBoardDrop,
   resolveDropPosition,
   snapPosition,
   type Rect,
@@ -145,5 +146,61 @@ describe('findSwapTarget', () => {
     const dropped: Rect = { x: 30, y: 30, width: 560, height: 380 }
     const origin: Rect = { x: 700, y: 0, width: 560, height: 380 }
     expect(findSwapTarget(dropped, origin, [], [f])).toBeNull()
+  })
+})
+
+describe('resolveBoardDrop（拖动预览与松手共用）', () => {
+  it('落点空闲：返回吸附后的位置，无换位', () => {
+    const above = card('above', 0, 0, 200, 100)
+    const origin: Rect = { x: 400, y: 400, width: 100, height: 100 }
+    const from: Rect = { x: 0, y: 100 + GRID_GAP + 6, width: 100, height: 100 }
+    expect(resolveBoardDrop(from, origin, true, [above], [], clampUnbounded)).toEqual({
+      x: 0,
+      y: 116
+    })
+  })
+
+  it('同屏压住同尺寸部件：返回换位目标位置与 swapId', () => {
+    const a = card('a', 0, 0)
+    const origin: Rect = { x: 200, y: 0, width: 100, height: 100 }
+    const from: Rect = { x: 30, y: 30, width: 100, height: 100 }
+    expect(resolveBoardDrop(from, origin, true, [a], [], clampUnbounded)).toEqual({
+      x: 0,
+      y: 0,
+      swapId: 'a'
+    })
+  })
+
+  it('跨屏不换位：走让位解算', () => {
+    const a = card('a', 0, 0)
+    const origin: Rect = { x: 400, y: 0, width: 100, height: 100 }
+    const from: Rect = { x: 30, y: 30, width: 100, height: 100 }
+    const r = resolveBoardDrop(from, origin, false, [a], [], clampUnbounded)
+    expect(r.swapId).toBeUndefined()
+    expect(r).toEqual({ x: 116, y: 30 })
+  })
+
+  it('尺寸不同不换位：走让位解算', () => {
+    const a = card('a', 0, 0, 120, 100)
+    const origin: Rect = { x: 400, y: 0, width: 140, height: 100 }
+    const from: Rect = { x: 30, y: 30, width: 140, height: 100 }
+    const r = resolveBoardDrop(from, origin, true, [a], [], clampUnbounded)
+    expect(r.swapId).toBeUndefined()
+    expect(overlapsAny(r.x, r.y, from.width, from.height, [a])).toBe(false)
+  })
+
+  it('压住分区不换位：挪到分区旁空位', () => {
+    const f = card('f', 0, 0, 560, 380)
+    const origin: Rect = { x: 800, y: 0, width: 560, height: 380 }
+    const from: Rect = { x: 30, y: 30, width: 560, height: 380 }
+    const r = resolveBoardDrop(from, origin, true, [], [f], clampUnbounded)
+    expect(r).toEqual({ x: 30, y: 396 })
+  })
+
+  it('无 origin（未记录拖动起点）时只做让位解算', () => {
+    const a = card('a', 0, 0)
+    const from: Rect = { x: 30, y: 30, width: 100, height: 100 }
+    const r = resolveBoardDrop(from, null, false, [a], [], clampUnbounded)
+    expect(r).toEqual({ x: 116, y: 30 })
   })
 })

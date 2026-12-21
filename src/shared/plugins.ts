@@ -275,7 +275,7 @@ export function defaultUiFile(kind: PluginKind): string | null {
 
 /** 插件类型 → 词条（商店分组标题用） */
 export const PLUGIN_KIND_LABEL: Record<PluginKind, MsgKey> = {
-  wallpaper: 'deskTab.wallpaper',
+  wallpaper: 'store.tabWallpaper',
   pet: 'nav.pet',
   widget: 'deskTab.widgets',
   'fence-skin': 'nav.desktop',

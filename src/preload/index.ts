@@ -2,7 +2,7 @@ import { IPC } from '../shared/ipc'
 import type { UpdateState, BackupResult, RestoreResult } from '../shared/ipc'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AppInfo, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
+import type { AppInfo, BoardDragPreview, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
 import type {
   DeclarativeSkin,
@@ -502,8 +502,8 @@ const api = {
   /** 打开原生文件选择框添加应用（返回 null 表示取消）；lnk 会解析为真实目标 */
   pickAppEntries: (): Promise<{ name: string; target: string; icon: string }[] | null> =>
     ipcRenderer.invoke(IPC.appsPick),
-  /** 桌面（用户桌面 + 公共桌面）上的应用快捷方式，供添加选择器直接点选 */
-  listDesktopApps: (): Promise<{ name: string; target: string; icon: string }[]> =>
+  /** 桌面（用户桌面 + 公共桌面）上的全部条目（快捷方式/文件/文件夹），供添加选择器「桌面」视图 */
+  listDesktopEntries: (): Promise<{ name: string; target: string; icon: string }[]> =>
     ipcRenderer.invoke(IPC.appsDesktop),
   /** 添加选择器全量列表：开始菜单 + 两层桌面 + UWP/商店应用（UWP target 为 uwp:<aumid>） */
   listAllApps: (): Promise<{ name: string; target: string; icon: string; id?: string }[]> =>
@@ -604,6 +604,15 @@ const api = {
     ipcRenderer.on(IPC.widgetBoardMove, listener)
     return () => ipcRenderer.removeListener(IPC.widgetBoardMove, listener)
   },
+  /** 拖动占位预览：原位框 / 落点框 / 换位目标（null = 清除） */
+  onBoardDragPreview: (cb: (preview: BoardDragPreview | null) => void): (() => void) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      preview: BoardDragPreview | null
+    ): void => cb(preview)
+    ipcRenderer.on(IPC.widgetBoardDragPreview, listener)
+    return () => ipcRenderer.removeListener(IPC.widgetBoardDragPreview, listener)
+  },
   /** 设置页「定位」：板上对应卡片闪烁提示 */
   onBoardLocate: (cb: (id: string) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, id: string): void => cb(id)
@@ -634,8 +643,6 @@ const api = {
   removeWidget: (id: string, force?: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC.widgetRemove, id, force === true),
   widgetHasData: (id: string): Promise<boolean> => ipcRenderer.invoke(IPC.widgetHasData, id),
-  importHtmlWidget: (): Promise<import('../shared/types').WidgetConfig | null> =>
-    ipcRenderer.invoke(IPC.widgetImportHtml),
   widgetDragStart: (id: string): Promise<{ x: number; y: number } | null> =>
     ipcRenderer.invoke(IPC.widgetDragStart, id),
   /** 弹出浮层热区上报：搜索菜单/联想面板超出卡片矩形，光标在其上时看门狗

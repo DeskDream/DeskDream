@@ -26,7 +26,7 @@ import { LOCALES, type Locale, type MsgKey } from '../../shared/locales'
 import { RELEASE, releaseEntryText } from '../../shared/release'
 import StoreView from './Store'
 import { saveConfig } from './configStore'
-import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
+import { WIDGET_LABEL } from './widgetLabels'
 import { pluginIdOfType } from '../../shared/plugin-id'
 import {
   accelKeys,
@@ -64,12 +64,15 @@ import {
   type WebEntry
 } from './webEntries'
 
-/** 按功能域组织的控制中心：总览 / 桌面（Dock·启动台·分区与小部件·壁纸）/ 桌宠 / 灵动岛 / 快捷键 / 通用 / 应用商店 */
+/** 按功能域组织的控制中心：总览 / 桌面（Dock·启动台·分区与小部件）/ 桌宠 / 灵动岛 / 快捷键 / 通用 / 应用商店（小部件·桌宠·壁纸） */
 
 type PageId = 'overview' | 'desktop' | 'pet' | 'island' | 'shortcuts' | 'general' | 'store' | 'about'
 
-/** 「桌面」页内的子标签：把原来四个平级导航项收进一页 */
-type DeskTab = 'dock' | 'launcher' | 'widgets' | 'wallpaper'
+/** 「桌面」页内的子标签：把原来三个平级导航项收进一页 */
+type DeskTab = 'dock' | 'launcher' | 'widgets'
+
+/** 应用商店内的子标签 */
+type StoreTab = 'widgets' | 'pet' | 'wallpaper'
 
 type IconFn = (p: { size?: number }) => React.JSX.Element
 
@@ -132,12 +135,11 @@ const PAGES: { id: PageId; label: MsgKey; title: MsgKey; sub: MsgKey; icon: Icon
   }
 ]
 
-/** 桌面页子标签：标题 / 副标题与原来四个独立页一一对应 */
+/** 桌面页子标签：标题 / 副标题与原来三个独立页一一对应 */
 const DESK_TABS: { id: DeskTab; label: MsgKey; sub: MsgKey }[] = [
   { id: 'dock', label: 'deskTab.dock', sub: 'deskTab.dock.sub' },
   { id: 'launcher', label: 'deskTab.launcher', sub: 'deskTab.launcher.sub' },
-  { id: 'widgets', label: 'deskTab.widgets', sub: 'deskTab.widgets.sub' },
-  { id: 'wallpaper', label: 'deskTab.wallpaper', sub: 'deskTab.wallpaper.sub' }
+  { id: 'widgets', label: 'deskTab.widgets', sub: 'deskTab.widgets.sub' }
 ]
 
 /** 导航分组：只留三段（总览独立置顶 / 外观与桌面 / 系统），右侧不再是长清单 */
@@ -413,14 +415,18 @@ export default function Settings(): React.JSX.Element {
   const [page, setPage] = useState<PageId>(() =>
     new URLSearchParams(window.location.search).get('tab') === 'store' ? 'store' : 'overview'
   )
-  /** 商店子标签（小部件 / 桌宠 / 壁纸），由 hubNavigate 深链切换 */
-  const [storeTab, setStoreTab] = useState<'widgets' | 'pet' | 'wallpaper' | undefined>(undefined)
+  /** 商店子标签（小部件 / 桌宠 / 壁纸），由 hubNavigate 深链或总览卡片切换 */
+  const [storeTab, setStoreTab] = useState<StoreTab | undefined>(undefined)
   /** 桌面页当前子标签 */
   const [deskTab, setDeskTab] = useState<DeskTab>('dock')
-  /** 统一跳转：桌面相关子页落到「桌面」页的对应标签 */
-  const go = (id: PageId, tab?: DeskTab): void => {
+  /** 统一跳转：桌面相关子页落到「桌面」页的对应标签，应用商店落到对应商店子标签 */
+  const go = (id: PageId, tab?: DeskTab | StoreTab): void => {
     setPage(id)
-    if (tab) setDeskTab(tab)
+    if (id === 'store') {
+      setStoreTab(tab === 'widgets' || tab === 'pet' || tab === 'wallpaper' ? tab : undefined)
+    } else if (tab) {
+      setDeskTab(tab as DeskTab)
+    }
   }
   // 主进程导航：窗口已开时「应用商店」入口直接切到商店页
   useEffect(() => {
@@ -488,10 +494,6 @@ export default function Settings(): React.JSX.Element {
   const [desktopSuppressed, setDesktopSuppressed] = useState(false)
   /** 总览开关：系统桌面图标是否被隐藏（开 = 隐藏，选择持久化，重启后仍生效） */
   const [desktopIconsHidden, setDesktopIconsHidden] = useState(false)
-  const [wallCat, setWallCat] = useState<'dynamic' | 'static'>('dynamic')
-  const dynamicWalls = walls.filter((w) => w.kind !== 'static')
-  const staticWalls = walls.filter((w) => w.kind === 'static')
-  const catWalls = wallCat === 'static' ? staticWalls : dynamicWalls
   const [models, setModels] = useState<PetModelEntry[]>([])
   const [modelId, setModelId] = useState<string | null>(null)
 
@@ -690,10 +692,11 @@ export default function Settings(): React.JSX.Element {
 
   // 切页/切子标签时刷新该域数据（内容可能在别的窗口里被改过）
   useEffect(() => {
-    if (page === 'desktop') {
+    if (page === 'overview') {
+      refreshWalls()
+    } else if (page === 'desktop') {
       refreshFences()
       refreshWidgets()
-      if (deskTab === 'wallpaper') refreshWalls()
       if (deskTab === 'dock') setDockCount(countDock(loadDockSync()))
     } else if (page === 'pet') {
       window.api.getPetMode().then(setPetMode).catch(() => {})
@@ -862,29 +865,6 @@ export default function Settings(): React.JSX.Element {
     setModelId(id)
   }
 
-  const applyWall = (id: string): void => {
-    void window.api
-      .wallpaperApply(id)
-      .then((ok) => {
-        if (ok) refreshWalls()
-      })
-      .catch(() => {})
-  }
-
-  const clearWall = (): void => {
-    void window.api
-      .wallpaperClear()
-      .then(() => setWallCur({ id: null, paused: false }))
-      .catch(() => {})
-  }
-
-  const toggleWallPaused = (): void => {
-    void window.api
-      .wallpaperSetPaused(!wallCur.paused)
-      .then(setWallCur)
-      .catch(() => {})
-  }
-
   const curWall = wallCur.id ? walls.find((w) => w.id === wallCur.id) : undefined
   const wallName = curWall?.name ?? wallCur.id ?? ''
   const petName = models.find((m) => m.id === modelId)?.name ?? ''
@@ -929,9 +909,9 @@ export default function Settings(): React.JSX.Element {
     id: string
     name: string
     desc: string
-    /** 点卡片去哪个页面 / 桌面页的哪个标签 */
+    /** 点卡片去哪个页面 / 桌面页或应用商店的哪个标签 */
     target?: PageId
-    tab?: DeskTab
+    tab?: DeskTab | StoreTab
     toggle?: { on: boolean; onChange: () => void }
   }[] = [
     {
@@ -980,7 +960,7 @@ export default function Settings(): React.JSX.Element {
         : wallLast
           ? t('ov.wallpaper.off.last')
           : t('ov.wallpaper.off.empty'),
-      target: 'desktop',
+      target: 'store',
       tab: 'wallpaper',
       toggle: { on: !!wallCur.id, onChange: toggleWall }
     },
@@ -1024,7 +1004,10 @@ export default function Settings(): React.JSX.Element {
                   <button
                     key={p.id}
                     className={`settings-nav-item${page === p.id ? ' on' : ''}`}
-                    onClick={() => setPage(p.id)}
+                    onClick={() => {
+                      if (p.id === 'store') setStoreTab(undefined)
+                      setPage(p.id)
+                    }}
                   >
                     <span className="settings-nav-ico">
                       <p.icon size={14} />
@@ -1297,96 +1280,6 @@ export default function Settings(): React.JSX.Element {
                   <IconPlus size={13} /> {t('widget.add')}
                 </button>
               </Section>
-            </>
-          )}
-
-          {/* ===================== 壁纸 ===================== */}
-          {page === 'desktop' && deskTab === 'wallpaper' && (
-            <>
-              <Section title={t('section.current')}>
-                <Row
-                  name={wallCur.id ? wallName : t('wall.system')}
-                  lead={
-                    wallCur.id ? (
-                      curWall?.thumb ? (
-                        <img src={curWall.thumb} alt="" />
-                      ) : (
-                        <IconPalette size={14} />
-                      )
-                    ) : undefined
-                  }
-                  desc={
-                    wallCur.id
-                      ? (() => {
-                          const kind = curWall?.kind ?? 'static'
-                          const label = t(WALL_KIND_LABEL[kind])
-                          return kind === 'static'
-                            ? label
-                            : `${label} · ${wallCur.paused ? t('wall.paused') : t('wall.playing')}`
-                        })()
-                      : t('wall.notSet')
-                  }
-                >
-                  {wallCur.id && (
-                    <>
-                      {curWall && curWall.kind !== 'static' && (
-                        <button className="settings-btn" onClick={toggleWallPaused}>
-                          {wallCur.paused ? t('wall.resume') : t('wall.pause')}
-                        </button>
-                      )}
-                      <button className="settings-btn danger" onClick={clearWall}>
-                        {t('wall.clear')}
-                      </button>
-                    </>
-                  )}
-                </Row>
-              </Section>
-              <Section title={t('section.library')}>
-                <div className="wall-seg" role="tablist">
-                  <button
-                    role="tab"
-                    aria-selected={wallCat === 'dynamic'}
-                    className={`wall-seg-btn${wallCat === 'dynamic' ? ' on' : ''}`}
-                    onClick={() => setWallCat('dynamic')}
-                  >
-                    {t('wall.dynamicTab')} <i>{dynamicWalls.length}</i>
-                  </button>
-                  <button
-                    role="tab"
-                    aria-selected={wallCat === 'static'}
-                    className={`wall-seg-btn${wallCat === 'static' ? ' on' : ''}`}
-                    onClick={() => setWallCat('static')}
-                  >
-                    {t('wall.staticTab')} <i>{staticWalls.length}</i>
-                  </button>
-                </div>
-                {catWalls.length > 0 ? (
-                  <div className="cc-wall-grid">
-                    {catWalls.map((w) => (
-                      <button
-                        key={w.id}
-                        className={`cc-wall-card${wallCur.id === w.id ? ' active' : ''}`}
-                        onClick={() => applyWall(w.id)}
-                        title={w.desc}
-                      >
-                        <span className="cc-wall-thumb">
-                          {w.thumb ? <img src={w.thumb} alt="" /> : <i>{t(WALL_KIND_LABEL[w.kind])}</i>}
-                        </span>
-                        <span className="cc-wall-name">{w.name}</span>
-                        <span className={`cc-wall-kind${w.kind !== 'static' ? ' dyn' : ''}`}>
-                          {w.kind !== 'static' && <i className="cc-wall-dot" />}
-                          {t(WALL_KIND_LABEL[w.kind])}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="settings-empty">
-                    {wallCat === 'static' ? t('wall.emptyStatic') : t('wall.emptyDynamic')}
-                  </div>
-                )}
-              </Section>
-              <div className="settings-tip">{t('wall.tip')}</div>
             </>
           )}
 
@@ -1785,7 +1678,7 @@ export default function Settings(): React.JSX.Element {
 
               <Section title={t('about.changelog')}>
                 <ul className="about-log">
-                  {RELEASE.changelog.map((entry) => (
+                  {RELEASE.changelog.slice(0, 5).map((entry) => (
                     <li key={entry.version}>
                       <span className="about-log-ver">{entry.version}</span>
                       <span className="about-log-text">{releaseEntryText(entry, locale)}</span>

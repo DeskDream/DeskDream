@@ -390,9 +390,6 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
     () => new Map((catalog ?? []).map((e) => [e.id, e] as const)),
     [catalog]
   )
-  /** 已导入的自定义 HTML 小部件 */
-  const customWidgets = useMemo(() => widgets.filter((w) => w.type === 'custom-html'), [widgets])
-
   const addBuiltin = (type: string): void => {
     setBusy(true)
     setErr('')
@@ -444,18 +441,6 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
         refreshSlots()
       })
       .catch(() => setErr(t('store.errAdd')))
-  }
-
-  const importCustom = (): void => {
-    setBusy(true)
-    setErr('')
-    void window.api
-      .importHtmlWidget()
-      .then((c) => {
-        if (c) refreshWidgets()
-      })
-      .catch(() => setErr(t('store.errImport')))
-      .finally(() => setBusy(false))
   }
 
   const removeById = (id: string): void => {
@@ -780,34 +765,6 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     </article>
                   )
                 })}
-              </div>
-
-              <h2 className="store-sub">{t('store.subCustom')}</h2>
-              <div className="store-panel">
-                <div className="store-row">
-                  <div className="store-row-info">
-                    <b>{t('store.importHtml')}</b>
-                    <span>{t('store.importHtmlDesc')}</span>
-                  </div>
-                  <button className="store-btn" disabled={busy} onClick={importCustom}>
-                    {t('common.import')}
-                  </button>
-                </div>
-                {customWidgets.map((w) => (
-                  <div className="store-row" key={w.id}>
-                    <div className="store-row-info">
-                      <b>{w.name}</b>
-                      <span>{t('store.customHtml')}</span>
-                    </div>
-                    <button
-                      className="store-btn danger"
-                      disabled={busy}
-                      onClick={() => removeById(w.id)}
-                    >
-                      {t('common.remove')}
-                    </button>
-                  </div>
-                ))}
               </div>
             </>
           )}

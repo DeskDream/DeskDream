@@ -4,13 +4,13 @@ import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notificatio
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { mkdir } from 'fs/promises'
-import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopApps, listAllApps } from './apps'
+import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopEntries, listAllApps } from './apps'
 import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
 import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
-import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, importHtmlWidget, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, settleWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardStateFor, locateWidget, setWidgetHotzone } from './widgets'
+import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, settleWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardStateFor, locateWidget, setWidgetHotzone } from './widgets'
 import { initWidgetSettingsIpc, openWidgetSettings, getWidgetSettingsWindow } from './widget-settings'
 import { initWidgetDetailIpc, getWidgetDetailWindow } from './widget-detail'
 import type { WidgetData } from './widgets'
@@ -655,6 +655,11 @@ function createOnboardingWindow(): void {
     onboardingWindow.focus()
     onboardingWindow.moveTop()
     return
+  }
+  // 弹过即记为已引导：新装只自动弹这一次，即便未点完成就退出/强杀也不再重复弹出
+  if (!ddConfig.onboarded) {
+    ddConfig.onboarded = true
+    void saveDdConfig()
   }
   onboardingWindow = new BrowserWindow({
     icon: APP_ICON,
@@ -1863,6 +1868,7 @@ app.whenReady().then(async () => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
     const res = await dialog.showOpenDialog(win as BrowserWindow, {
       title: mt('dlg.pickApp'),
+      defaultPath: app.getPath('home'),
       properties: ['openFile', 'multiSelections', 'dontAddToRecent']
     })
     if (res.canceled || res.filePaths.length === 0) return null
@@ -1892,9 +1898,10 @@ app.whenReady().then(async () => {
     }
     return out
   })
-  // 启动台 / Dock 编辑器「添加应用」的桌面选择器：用户桌面 + 公共桌面上的快捷方式
-  ipcMain.handle(IPC.appsDesktop, () => listDesktopApps())
-  // 选择器全量列表：开始菜单 + 两层桌面 + UWP/商店应用（appsDesktop 的超集，
+  // 启动台 / Dock 编辑器「添加应用」的桌面视图：合并用户桌面 + 公共桌面
+  // （快捷方式、文件、文件夹），补上系统文件框只显示用户桌面一层缺的公共桌面快捷方式
+  ipcMain.handle(IPC.appsDesktop, () => listDesktopEntries())
+  // 选择器全量应用列表：开始菜单 + 两层桌面 + UWP/商店应用（appsDesktop 的超集，
   // 之前只列桌面快捷方式是「缺少很多应用」的根因）
   ipcMain.handle(IPC.appsAll, () => listAllApps())
   ipcMain.handle(IPC.appsLaunch, async (_e, target: string) => {    if (typeof target !== 'string' || !target.trim()) return false
@@ -2055,7 +2062,6 @@ app.whenReady().then(async () => {
     if (typeof id === 'string') return widgetHasData(id)
     return false
   })
-  ipcMain.handle(IPC.widgetImportHtml, () => importHtmlWidget())
   ipcMain.handle(IPC.widgetDragStart, (_e, id: string) => {
     if (typeof id === 'string') return widgetDragStart(id)
     return null

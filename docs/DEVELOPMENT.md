@@ -31,7 +31,7 @@ npm run verify     # typecheck + lint + IPC 契约 + 单测，提交前跑
 | 控制中心 | `settings` | `Settings.tsx` |
 | 右键菜单 | `menu` | `MenuView.tsx` |
 | Dock 编辑器 | `dock-edit` | `DockEditor.tsx` |
-| 自定义 HTML 小部件 | `widget` | `WidgetView.tsx` |
+| 自定义 HTML 小部件（旧版兼容） | `widget` | `WidgetView.tsx` |
 | 小部件设置 | `widget-settings` | `WidgetSettings.tsx` |
 | 小部件详情（双击/点迷你卡） | `widget-detail` | `WidgetDetail.tsx` |
 | 壁纸播放器 | `wallpaper` | `Wallpaper.tsx` |

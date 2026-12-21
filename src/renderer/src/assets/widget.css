@@ -3026,6 +3026,55 @@
   }
 }
 
+/* ===== 拖动占位预览：原位虚线框 + 落点预留框 =====
+   落点由主进程 resolveBoardDrop / resolveFenceDrop 实时解算，与松手结果同源。
+   落点框压在拖动卡之上（z=60 > 50），落点与卡片重合时描边依然可见。 */
+.board-drop-ghost,
+.board-drop-slot {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border-radius: 22px;
+  animation: board-drop-in 120ms ease-out;
+}
+
+.board-drop-ghost {
+  z-index: 30;
+  border: 2px dashed rgb(var(--fg) / 0.55);
+  background: rgb(var(--fg) / 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgb(var(--fg) / 0.08),
+    inset 0 0 22px rgb(var(--fg) / 0.06);
+}
+
+.board-drop-slot {
+  z-index: 60;
+  border: 2px dashed rgb(var(--accent-rgb) / 0.95);
+  background: rgb(var(--accent-rgb) / 0.2);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.22),
+    inset 0 0 32px rgb(var(--accent-rgb) / 0.24),
+    0 0 0 1px rgb(var(--accent-rgb) / 0.35);
+}
+
+/* 同尺寸换位：落点框略强化，原位框同时提示邻居将回到拖动起点 */
+.board-drop-slot--swap {
+  background: rgb(var(--accent-rgb) / 0.26);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.26),
+    inset 0 0 36px rgb(var(--accent-rgb) / 0.3),
+    0 0 0 1px rgb(var(--accent-rgb) / 0.45);
+}
+
+@keyframes board-drop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* ===== 智能搜索小部件：iTab 同款 —— 浅色磨砂胶囊 + chevron 切换 + 放大镜提交 ===== */
 
 .searchw {

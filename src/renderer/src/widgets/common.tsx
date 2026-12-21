@@ -70,6 +70,19 @@ export function Chrome({
   const [dragging, setDragging] = useState(false)
   const rafRef = useRef(0)
   const suppressClickRef = useRef(false)
+  const winGuardRef = useRef<(() => void) | null>(null)
+
+  const clearWindowGuard = (): void => {
+    winGuardRef.current?.()
+    winGuardRef.current = null
+  }
+
+  useEffect(
+    () => () => {
+      clearWindowGuard()
+    },
+    []
+  )
 
   const requestClose = (): void => {
     void window.api
@@ -129,22 +142,80 @@ export function Chrome({
       const st = pointerRef.current
       if (pos && st) dragOffRef.current = { x: st.sx - pos.x, y: st.sy - pos.y }
     })
+    // 快速拖动时指针可能一步跨出卡面：在 window 上补起拖，避免首移即丢失拖动
+    clearWindowGuard()
+    const frame = e.currentTarget
+    const pointerId = e.pointerId
+    const onWinMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId || !pointerRef.current || ev.buttons === 0) return
+      if (!dragMovedRef.current) {
+        const st = pointerRef.current
+        if (
+          Math.abs(ev.screenX - st.sx) < DRAG_THRESHOLD &&
+          Math.abs(ev.screenY - st.sy) < DRAG_THRESHOLD
+        )
+          return
+        dragMovedRef.current = true
+        setDragging(true)
+        try {
+          frame.setPointerCapture(pointerId)
+        } catch {
+          /* 已释放 */
+        }
+      }
+      const off = dragOffRef.current
+      if (!off || rafRef.current) return
+      const sx = ev.screenX
+      const sy = ev.screenY
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = 0
+        window.api.widgetDragMove(id, sx - off.x, sy - off.y)
+      })
+    }
+    const onWinUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return
+      clearWindowGuard()
+      if (!pointerRef.current) return
+      const dragged = dragMovedRef.current
+      pointerRef.current = null
+      dragOffRef.current = null
+      dragMovedRef.current = false
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+      }
+      if (dragged) {
+        setDragging(false)
+        suppressClickRef.current = true
+        window.setTimeout(() => {
+          suppressClickRef.current = false
+        }, 0)
+      }
+      window.api.widgetDragEnd(id)
+    }
+    window.addEventListener('pointermove', onWinMove)
+    window.addEventListener('pointerup', onWinUp)
+    window.addEventListener('pointercancel', onWinUp)
+    winGuardRef.current = () => {
+      window.removeEventListener('pointermove', onWinMove)
+      window.removeEventListener('pointerup', onWinUp)
+      window.removeEventListener('pointercancel', onWinUp)
+    }
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
-    // 指针在卡外松开时 pointerup 收不到：下一次移入必须按「未按下」重置，否则一划过就拖动
+    // 已起拖后由指针捕获 + window pointerup 收尾，不再按 buttons 判松开（透明板会混入无按键的转发移动）
     if (e.buttons === 0) {
+      if (dragMovedRef.current) return
+      const pending = pointerRef.current !== null
+      clearWindowGuard()
       pointerRef.current = null
       dragOffRef.current = null
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current)
         rafRef.current = 0
       }
-      if (dragMovedRef.current) {
-        dragMovedRef.current = false
-        setDragging(false)
-        window.api.widgetDragEnd(id)
-      }
+      if (pending) window.api.widgetDragEnd(id)
       return
     }
     const st = pointerRef.current
@@ -174,6 +245,7 @@ export function Chrome({
   }
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    clearWindowGuard()
     const dragged = dragMovedRef.current
     pointerRef.current = null
     dragOffRef.current = null

@@ -207,6 +207,19 @@ export default function Fence({
   const dragMovedRef = useRef(false)
   const dragRafRef = useRef(0)
   const suppressClickRef = useRef(false)
+  const winGuardRef = useRef<(() => void) | null>(null)
+
+  const clearWindowGuard = (): void => {
+    winGuardRef.current?.()
+    winGuardRef.current = null
+  }
+
+  useEffect(
+    () => () => {
+      clearWindowGuard()
+    },
+    []
+  )
 
   const onFramePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (e.button !== 0 || !cfg || cfg.locked) return
@@ -220,15 +233,75 @@ export default function Fence({
     pointerRef.current = { sx: e.screenX, sy: e.screenY }
     dragMovedRef.current = false
     dragOffRef.current = null
-    void window.api.fenceDragStart(cfg.id).then((pos) => {
+    const fenceId = cfg.id
+    void window.api.fenceDragStart(fenceId).then((pos) => {
       const st = pointerRef.current
       if (pos && st) dragOffRef.current = { x: st.sx - pos.x, y: st.sy - pos.y }
     })
+    // 快速拖动时指针可能一步跨出分区：在 window 上补起拖，避免首移即丢失拖动
+    clearWindowGuard()
+    const frame = e.currentTarget
+    const pointerId = e.pointerId
+    const onWinMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId || !pointerRef.current || ev.buttons === 0) return
+      if (!dragMovedRef.current) {
+        const st = pointerRef.current
+        if (
+          Math.abs(ev.screenX - st.sx) < DRAG_THRESHOLD &&
+          Math.abs(ev.screenY - st.sy) < DRAG_THRESHOLD
+        )
+          return
+        dragMovedRef.current = true
+        setDragging(true)
+        try {
+          frame.setPointerCapture(pointerId)
+        } catch {
+          /* 已释放 */
+        }
+      }
+      const off = dragOffRef.current
+      if (!off || dragRafRef.current) return
+      const sx = ev.screenX
+      const sy = ev.screenY
+      dragRafRef.current = requestAnimationFrame(() => {
+        dragRafRef.current = 0
+        window.api.fenceDragMove(fenceId, sx - off.x, sy - off.y)
+      })
+    }
+    const onWinUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return
+      clearWindowGuard()
+      if (!pointerRef.current) return
+      const dragged = dragMovedRef.current
+      pointerRef.current = null
+      dragOffRef.current = null
+      dragMovedRef.current = false
+      if (dragRafRef.current) {
+        cancelAnimationFrame(dragRafRef.current)
+        dragRafRef.current = 0
+      }
+      if (dragged) {
+        setDragging(false)
+        suppressClickRef.current = true
+        window.setTimeout(() => {
+          suppressClickRef.current = false
+        }, 0)
+      }
+      window.api.fenceSettle(fenceId)
+    }
+    window.addEventListener('pointermove', onWinMove)
+    window.addEventListener('pointerup', onWinUp)
+    window.addEventListener('pointercancel', onWinUp)
+    winGuardRef.current = () => {
+      window.removeEventListener('pointermove', onWinMove)
+      window.removeEventListener('pointerup', onWinUp)
+      window.removeEventListener('pointercancel', onWinUp)
+    }
   }
 
   const onFramePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const st = pointerRef.current
-    if (!st || !cfg) return
+    if (!st || !cfg || e.buttons === 0) return
     if (!dragMovedRef.current) {
       if (
         Math.abs(e.screenX - st.sx) < DRAG_THRESHOLD &&
@@ -254,6 +327,7 @@ export default function Fence({
   }
 
   const onFramePointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    clearWindowGuard()
     const dragged = dragMovedRef.current
     pointerRef.current = null
     dragOffRef.current = null

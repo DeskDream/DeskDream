@@ -5,12 +5,11 @@ const SEARCH_BAR_H = 78
 /** 搜索条默认宽度：与设置面板的「宽 480」档位对齐 */
 const SEARCH_DEFAULT_W = 480
 /**
- * 小部件系统：内置日历 / 备忘录 + 用户导入的 HTML 小部件。
+ * 小部件系统：内置日历 / 备忘录 + 兼容旧版自定义 HTML 小部件。
  *
  * 架构位（为在线商店预留）：
  *  - BUILTIN_WIDGETS 是本地内置目录；接后端商店后改为 API 拉取列表 + 下载安装到
  *    widgetsDir()，安装动作本身（注册 manifest → 创建窗口）与现在完全一致。
- *  - importHtmlWidget 的「选择包 → 落盘 → 注册」三步，就是将来「下载安装」的骨架。
  *
  * 小部件窗口与分区同款：透明无边框、挂桌面层（壁纸之上、窗口之下），
  * 位置持久化 widgets.json。备忘录需要键盘输入，点击时临时放开 NOACTIVATE，
@@ -20,7 +19,7 @@ import { app, BrowserWindow, dialog, Notification, screen } from 'electron'
 import koffi from 'koffi'
 import type { Rectangle } from 'electron'
 import { join } from 'path'
-import { readFile, writeFile, mkdir, copyFile, unlink } from 'fs/promises'
+import { readFile, writeFile, unlink } from 'fs/promises'
 import { randomBytes } from 'crypto'
 import { repairTransparentSurface } from './transparent-surface'
 import {
@@ -53,14 +52,20 @@ import { loadRenderer, lockThirdPartyWindow } from './load'
 import { loadJson, saveJson, backupJson } from './json-store'
 import { decideSave } from './widgets-guard'
 import {
-  findSwapTarget,
   GRID_GAP,
   overlapsAny,
+  resolveBoardDrop,
   resolveDropPosition,
   snapPosition,
   type SiblingRect
 } from '../shared/placement'
-import type { FenceConfig, WidgetBoardState, WidgetConfig, WidgetData } from '../shared/types'
+import type {
+  BoardDragPreview,
+  FenceConfig,
+  WidgetBoardState,
+  WidgetConfig,
+  WidgetData
+} from '../shared/types'
 import {
   WIDGETS,
   isWidgetLayout,
@@ -507,6 +512,24 @@ export function sendBoardEvent(channel: string, ...args: unknown[]): void {
   }
 }
 
+/** 当前广播中的拖动预览去重键：落点未变时不重复推送 */
+let boardPreviewKey = ''
+
+/** 广播/清除组件板拖动占位预览（部件与分区共用；null 清除） */
+export function setBoardDragPreview(preview: BoardDragPreview | null): void {
+  if (!preview) {
+    if (!boardPreviewKey) return
+    boardPreviewKey = ''
+    sendBoardEvent(IPC.widgetBoardDragPreview, null)
+    return
+  }
+  const { origin: o, drop: d } = preview
+  const key = `${preview.id}|${preview.kind}|${o.x},${o.y},${o.width},${o.height}|${d.x},${d.y},${d.width},${d.height}|${preview.swapId ?? ''}`
+  if (key === boardPreviewKey) return
+  boardPreviewKey = key
+  sendBoardEvent(IPC.widgetBoardDragPreview, preview)
+}
+
 /** 输入框聚焦/失焦：临时允许板窗口拿键盘焦点，结束后恢复不抢焦点 */
 export function setBoardInputMode(on: boolean): void {
   for (const { win } of aliveBoards()) {
@@ -644,9 +667,14 @@ function syncBoardInteractive(): void {
   if (boardDragging && boardDragStartedAt) {
     const lasted = Date.now() - boardDragStartedAt
     // 左键已经松开（哪怕渲染端没发 pointerup）→ 立刻恢复穿透，别让整块桌面陪着卡 30 秒
-    if (!leftButtonHeld() && lasted > 220) boardDragging = false
-    // 兜底：查询接口异常时可能永远判「按住」，60 秒后强制解除
-    else if (lasted > 60000) boardDragging = false
+    if (!leftButtonHeld() && lasted > 220) {
+      boardDragging = false
+      setBoardDragPreview(null)
+    } else if (lasted > 60000) {
+      // 兜底：查询接口异常时可能永远判「按住」，60 秒后强制解除
+      boardDragging = false
+      setBoardDragPreview(null)
+    }
   }
   let inside = boardDragging
   if (!inside) {
@@ -1357,40 +1385,6 @@ export async function removeWidget(id: string, opts?: { confirm?: boolean }): Pr
   }
 }
 
-/** 导入用户 HTML 小部件：选择 .html → 拷入 userData/widgets → 注册并上桌面 */
-export async function importHtmlWidget(): Promise<WidgetConfig | null> {
-  const { dialog } = await import('electron')
-  const res = await dialog.showOpenDialog({
-    title: t('dlg.importHtmlTitle'),
-    properties: ['openFile'],
-    filters: [{ name: t('dlg.filterHtml'), extensions: ['html', 'htm'] }]
-  })
-  if (res.canceled || res.filePaths.length === 0) return null
-  const src = res.filePaths[0]
-  await load()
-  await mkdir(widgetsDir(), { recursive: true })
-  const base = src.split(/[\\/]+/).filter(Boolean).pop() ?? 'widget.html'
-  const name = base.replace(/\.(html?|HTML?)$/i, '') || t('dlg.customWidgetName')
-  const file = 'imported-' + randomBytes(4).toString('hex') + '.html'
-  await copyFile(src, join(widgetsDir(), file))
-  const spot = findFreeSpot(300, 320)
-  const cfg: WidgetConfig = {
-    id: newId(),
-    type: 'custom-html',
-    name,
-    file,
-    width: 300,
-    height: 320,
-    visible: true,
-    x: spot.x,
-    y: spot.y
-  }
-  configs.push(cfg)
-  await save()
-  createWindow(cfg)
-  return cfg
-}
-
 /** 备忘录/待办等输入点击时调用：临时允许窗口（或组件板）拿键盘焦点 */
 export function focusWidget(id: string): void {
   if (isBoardWidget(id)) {
@@ -1510,6 +1504,8 @@ export function dragStart(id: string): { x: number; y: number } | null {
     const c = configs.find((x) => x.id === id)
     if (c) {
       dragOrigins.set(id, { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 })
+      // 清掉上一轮残留的占位预览（如渲染端丢了 pointerup 后又被看门狗解除）
+      setBoardDragPreview(null)
       // 拖动期间板必须保持可交互：指针滑出卡片边缘时不能切成穿透，否则拖链中断
       setBoardDragging(true)
       return { x: c.x ?? 0, y: c.y ?? 0 }
@@ -1614,12 +1610,33 @@ export function dragMove(id: string, x: number, y: number): void {
     const snapped = snapPosition(target.x, target.y, from.width, from.height, siblings)
     // 拖动中钳到「当前位置所在屏」：中心滑进副屏就切到副屏工作区，一路可拖
     const { x: cx, y: cy } = clampToDisplayAtPoint(snapped.x, snapped.y, from.width, from.height)
-    if (c.x === cx && c.y === cy) return
-    c.x = cx
-    c.y = cy
-    // 广播：卡片可能已从一块板拖进另一块板的屏，接收方按 id 认领
-    sendBoardEvent(IPC.widgetBoardMove, { id, x: cx, y: cy, width: from.width, height: from.height })
-    scheduleBoardSave()
+    if (c.x !== cx || c.y !== cy) {
+      c.x = cx
+      c.y = cy
+      // 广播：卡片可能已从一块板拖进另一块板的屏，接收方按 id 认领
+      sendBoardEvent(IPC.widgetBoardMove, { id, x: cx, y: cy, width: from.width, height: from.height })
+      scheduleBoardSave()
+    }
+    // 落点预览与松手解算同源（resolveBoardDrop）：重叠让位 / 同尺寸换位在松手前就能看到
+    const origin = dragOrigins.get(id) ?? null
+    const rect = { x: cx, y: cy, width: from.width, height: from.height }
+    const dropKey = boardKeyForPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    const sameScreen =
+      origin !== null &&
+      boardKeyForPoint(origin.x + origin.width / 2, origin.y + origin.height / 2) === dropKey
+    const { widgets, fences } = boardSiblingsWithIdsOn(dropKey, id)
+    const drop = resolveBoardDrop(rect, origin, sameScreen, widgets, fences, (dx, dy) =>
+      clampToDisplayAtPoint(dx, dy, rect.width, rect.height)
+    )
+    if (origin) {
+      setBoardDragPreview({
+        id,
+        kind: 'widget',
+        origin,
+        drop: { x: drop.x, y: drop.y, width: rect.width, height: rect.height },
+        ...(drop.swapId ? { swapId: drop.swapId } : {})
+      })
+    }
     return
   }
   const win = windows.get(id)
@@ -1637,23 +1654,31 @@ export function dragEnd(id: string): void {
   if (isBoardWidget(id)) {
     // 松手即交还可交互判定权（落点解算不需要可交互，指针本身还在卡片附近）
     setBoardDragging(false)
+    setBoardDragPreview(null)
     const c = configs.find((it) => it.id === id)
-    if (!c) return
+    if (!c) {
+      dragOrigins.delete(id)
+      return
+    }
     const from = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 0, height: c.height ?? 0 }
-    const origin = dragOrigins.get(id)
+    const origin = dragOrigins.get(id) ?? null
     dragOrigins.delete(id)
     const dropKey = boardKeyForPoint(from.x + from.width / 2, from.y + from.height / 2)
     // 跨屏松手：换位只在同屏做（不同屏的卡片物理上不可能被同时压住）
-    const sameScreen = origin ? boardKeyForPoint(origin.x + origin.width / 2, origin.y + origin.height / 2) === dropKey : false
+    const sameScreen =
+      origin !== null &&
+      boardKeyForPoint(origin.x + origin.width / 2, origin.y + origin.height / 2) === dropKey
     const { widgets, fences } = boardSiblingsWithIdsOn(dropKey, id)
-    const swap = sameScreen && origin ? findSwapTarget(from, origin, widgets, fences) : null
-    if (swap && origin && sameScreen) {
-      const other = configs.find((it) => it.id === swap.id)
+    const clamp = (x: number, y: number): { x: number; y: number } =>
+      clampToDisplayAtPoint(x, y, from.width, from.height)
+    const drop = resolveBoardDrop(from, origin, sameScreen, widgets, fences, clamp)
+    if (drop.swapId && origin) {
+      const other = configs.find((it) => it.id === drop.swapId)
       if (other) {
         other.x = origin.x
         other.y = origin.y
-        c.x = swap.x
-        c.y = swap.y
+        c.x = drop.x
+        c.y = drop.y
         sendBoardEvent(IPC.widgetBoardMove, {
           id: other.id,
           x: other.x,
@@ -1668,13 +1693,14 @@ export function dragEnd(id: string): void {
         return
       }
     }
-    const resolved = resolveDropPosition(from, boardSiblingRectsOn(dropKey, id), (x, y) =>
-      clampToDisplayAtPoint(x, y, from.width, from.height)
-    )
+    const resolved = drop.swapId
+      ? resolveDropPosition(from, boardSiblingRectsOn(dropKey, id), clamp)
+      : { x: drop.x, y: drop.y }
+    const moved = c.x !== resolved.x || c.y !== resolved.y
     const movedScreen = dropKey !== cardCenterKey(c)
     c.x = resolved.x
     c.y = resolved.y
-    if (c.x === resolved.x && c.y === resolved.y && !movedScreen) return
+    if (!moved && !movedScreen) return
     sendBoardEvent(IPC.widgetBoardMove, { id, x: resolved.x, y: resolved.y, width: from.width, height: from.height })
     scheduleBoardSave()
     // 跨屏落手：目标屏此前可能没有板（无内容不建板），现在必须建

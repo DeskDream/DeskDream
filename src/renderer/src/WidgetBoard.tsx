@@ -14,7 +14,12 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { WidgetInstance } from './WidgetView'
 import Fence from './Fence'
 import { densityFor, nearestLayout } from '../../shared/widgets'
-import type { FenceConfig, WidgetBoardState, WidgetConfig } from '../../shared/types'
+import type {
+  BoardDragPreview,
+  FenceConfig,
+  WidgetBoardState,
+  WidgetConfig
+} from '../../shared/types'
 
 function norm(c: WidgetConfig): WidgetConfig {
   return {
@@ -40,6 +45,18 @@ function normState(s: WidgetBoardState): WidgetBoardState {
   return { ...s, items: s.items.map(norm), fences: (s.fences ?? []).map(normFence) }
 }
 
+function sameRect(a: BoardDragPreview['origin'], b: BoardDragPreview['drop']): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+}
+
+/** 屏幕坐标 → 板内坐标（与卡片定位同一套换算） */
+function localRect(
+  r: BoardDragPreview['origin'],
+  origin: { x: number; y: number }
+): { left: number; top: number; width: number; height: number } {
+  return { left: r.x - origin.x, top: r.y - origin.y, width: r.width, height: r.height }
+}
+
 /** 分区内容自己按 id 拉配置，几何变化只动外层容器，不会重渲染卡片内容 */
 const BoardFence = memo(function BoardFence({ id }: { id: string }): React.JSX.Element {
   return <Fence id={id} embedded />
@@ -47,6 +64,7 @@ const BoardFence = memo(function BoardFence({ id }: { id: string }): React.JSX.E
 
 export default function WidgetBoard(): React.JSX.Element {
   const [state, setState] = useState<WidgetBoardState | null>(null)
+  const [preview, setPreview] = useState<BoardDragPreview | null>(null)
   const [locateId, setLocateId] = useState('')
   const locateTimer = useRef(0)
   const stateRef = useRef<WidgetBoardState | null>(null)
@@ -61,6 +79,7 @@ export default function WidgetBoard(): React.JSX.Element {
       const next = normState(s)
       stateRef.current = next
       setState(next)
+      setPreview(null)
     })
     const offMove = window.api.onBoardMove(({ id, x, y, width, height }) => {
       const s = stateRef.current
@@ -90,6 +109,7 @@ export default function WidgetBoard(): React.JSX.Element {
       stateRef.current = next
       setState(next)
     })
+    const offPreview = window.api.onBoardDragPreview((p) => setPreview(p))
 
     const offLocate = window.api.onBoardLocate((id) => {
       setLocateId(id)
@@ -101,12 +121,17 @@ export default function WidgetBoard(): React.JSX.Element {
       offUpdate()
       offMove()
       offFenceMove()
+      offPreview()
       offLocate()
       window.clearTimeout(locateTimer.current)
     }
   }, [])
 
   if (!state) return <div className="board-root" />
+
+  const previewOrigin =
+    preview && !sameRect(preview.origin, preview.drop) ? localRect(preview.origin, state.origin) : null
+  const previewDrop = preview ? localRect(preview.drop, state.origin) : null
 
   return (
     <div className="board-root">
@@ -147,6 +172,20 @@ export default function WidgetBoard(): React.JSX.Element {
           />
         </div>
       ))}
+      {previewOrigin && (
+        <div
+          className={`board-drop-ghost board-drop-ghost--${preview!.kind}`}
+          style={previewOrigin}
+        />
+      )}
+      {previewDrop && preview && (
+        <div
+          className={`board-drop-slot board-drop-slot--${preview.kind}${
+            preview.swapId ? ' board-drop-slot--swap' : ''
+          }`}
+          style={previewDrop}
+        />
+      )}
     </div>
   )
 }

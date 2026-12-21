@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type {
+  BoardDragPreview,
   BuildInfo,
   FenceConfig,
   FenceFile,
@@ -264,7 +265,7 @@ declare global {
       onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
       onPetPaused: (cb: (paused: boolean) => void) => () => void
       pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
-      listDesktopApps: () => Promise<{ name: string; target: string; icon: string }[]>
+      listDesktopEntries: () => Promise<{ name: string; target: string; icon: string }[]>
       listAllApps: () => Promise<{ name: string; target: string; icon: string; id?: string }[]>
       launchApp: (target: string) => Promise<boolean>
       addDroppedApps: (
@@ -301,6 +302,7 @@ declare global {
       boardInit: () => Promise<WidgetBoardState>
       onBoardUpdate: (cb: (state: WidgetBoardState) => void) => () => void
       onBoardMove: (cb: (pos: { id: string; x: number; y: number; width?: number; height?: number }) => void) => () => void
+      onBoardDragPreview: (cb: (preview: BoardDragPreview | null) => void) => () => void
       onBoardLocate: (cb: (id: string) => void) => () => void
       onFenceBoardMove: (cb: (pos: { id: string; x: number; y: number; width?: number; height?: number }) => void) => () => void
       widgetLocate: (id: string) => void
@@ -308,7 +310,6 @@ declare global {
       addWidget: (type: string, layout?: '1x1' | '2x1' | '1x2' | '2x2' | '4x2') => Promise<WidgetConfig | null>
       removeWidget: (id: string, force?: boolean) => Promise<void>
       widgetHasData: (id: string) => Promise<boolean>
-      importHtmlWidget: () => Promise<WidgetConfig | null>
       widgetDragStart: (id: string) => Promise<{ x: number; y: number } | null>
       widgetBoardHotzone: (
         id: string,

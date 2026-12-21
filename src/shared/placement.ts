@@ -151,3 +151,30 @@ export function findSwapTarget(
   }
   return null
 }
+
+export interface BoardDrop {
+  x: number
+  y: number
+  /** 换位目标 id；无换位时缺省 */
+  swapId?: string
+}
+
+/**
+ * 组件板落点解算：拖动预览与真实松手共用同一入口，保证「预览即落点」。
+ * 同屏压住同尺寸部件优先换位；否则按 resolveDropPosition 挪到最近空位。
+ */
+export function resolveBoardDrop(
+  from: Rect,
+  origin: Rect | null,
+  sameScreen: boolean,
+  widgets: SiblingRect[],
+  fences: SiblingRect[],
+  clamp: (x: number, y: number) => { x: number; y: number }
+): BoardDrop {
+  if (origin && sameScreen) {
+    const swap = findSwapTarget(from, origin, widgets, fences)
+    if (swap) return { x: swap.x, y: swap.y, swapId: swap.id }
+  }
+  const resolved = resolveDropPosition(from, [...widgets, ...fences], clamp)
+  return { x: resolved.x, y: resolved.y }
+}

@@ -24,6 +24,7 @@ let uwpCache: IndexedApp[] | null = null
 type IconCacheMap = Record<string, string>
 let iconCache: IconCacheMap = {}
 let iconCacheDirty = false
+const fileIconCache = new Map<string, string>()
 
 function iconCachePath(): string {
   return join(app.getPath('userData'), 'icon-cache.json')
@@ -156,14 +157,12 @@ async function scan(): Promise<IndexedApp[]> {
   return result
 }
 
-const DESKTOP_ENTRY_EXT = /\.(lnk|exe|url)$/i
-
 /**
- * 桌面上的应用入口（用户桌面 + 公共桌面）。
- * 资源管理器把两层桌面合并显示，只读用户桌面会漏掉 Chrome、微信这类
- * 安装到公共桌面（C:\Users\Public\Desktop）的快捷方式。
+ * 桌面上的全部条目（用户桌面 + 公共桌面，含快捷方式、文件、文件夹）。
+ * 资源管理器桌面把两层目录合并显示，而系统文件框只显示用户桌面这一层，
+ * 所以这里真正合并两层，供添加应用选择器的「桌面」视图使用。
  */
-export async function listDesktopApps(): Promise<{ name: string; target: string; icon: string }[]> {
+export async function listDesktopEntries(): Promise<{ name: string; target: string; icon: string }[]> {
   const dirs = [
     app.getPath('desktop'),
     join(process.env['PUBLIC'] || 'C:\\Users\\Public', 'Desktop')
@@ -178,9 +177,10 @@ export async function listDesktopApps(): Promise<{ name: string; target: string;
       continue
     }
     for (const e of entries) {
-      if (!e.isFile() || e.name.startsWith('.') || !DESKTOP_ENTRY_EXT.test(e.name)) continue
+      if (e.name.startsWith('.') || e.name.toLowerCase() === 'desktop.ini') continue
+      if (!e.isFile() && !e.isDirectory()) continue
       const resolved = resolveEntryPath(join(dir, e.name))
-      const name = resolved.name.replace(/\.(exe|url)$/i, '')
+      const name = e.isFile() ? resolved.name.replace(/\.(exe|url)$/i, '') : e.name
       const key = resolved.target.toLowerCase()
       if (!name || seen.has(key)) continue
       seen.add(key)
@@ -188,7 +188,14 @@ export async function listDesktopApps(): Promise<{ name: string; target: string;
     }
   }
   found.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'))
-  const icons = await mapWithConcurrency(found, ICON_CONCURRENCY, (f) => iconDataUrlFor(f.target))
+  if (fileIconCache.size > 800) fileIconCache.clear()
+  const icons = await mapWithConcurrency(found, ICON_CONCURRENCY, async (f) => {
+    const cached = fileIconCache.get(f.target)
+    if (cached !== undefined) return cached
+    const icon = await iconDataUrlFor(f.target)
+    fileIconCache.set(f.target, icon)
+    return icon
+  })
   return found.map((f, i) => ({ name: f.name, target: f.target, icon: icons[i] }))
 }
 
@@ -379,8 +386,6 @@ export async function launchApp(target: string): Promise<boolean> {
   }
   return true
 }
-
-const fileIconCache = new Map<string, string>()
 
 /** .lnk → 真实目标（解不出来就原样返回）；同时给出显示名（去掉 .lnk 后缀） */
 export function resolveEntryPath(p: string): { name: string; target: string } {

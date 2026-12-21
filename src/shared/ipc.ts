@@ -240,6 +240,7 @@ export const IPC = {
   webFavicon: 'web:favicon',
   // widget
   widgetAdd: 'widget:add',
+  widgetBoardDragPreview: 'widget:board-drag-preview',
   widgetBoardInit: 'widget:board-init',
   widgetBoardLocate: 'widget:board-locate',
   widgetBoardMove: 'widget:board-move',
@@ -251,7 +252,6 @@ export const IPC = {
   widgetDragStart: 'widget:drag-start',
   widgetFocus: 'widget:focus',
   widgetHasData: 'widget:has-data',
-  widgetImportHtml: 'widget:import-html',
   widgetList: 'widget:list',
   widgetLoadData: 'widget:load-data',
   widgetLoadRaw: 'widget:load-raw',

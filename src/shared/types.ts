@@ -87,6 +87,18 @@ export interface WidgetBoardState {
   fences: FenceConfig[]
 }
 
+/** 组件板拖动占位预览（坐标为屏幕坐标；null 表示清除） */
+export interface BoardDragPreview {
+  id: string
+  kind: 'widget' | 'fence'
+  /** 拖动起点（原位占位框） */
+  origin: { x: number; y: number; width: number; height: number }
+  /** 松手后的真实落点（与 dragEnd / settleFence 解算一致） */
+  drop: { x: number; y: number; width: number; height: number }
+  /** 同尺寸换位目标 id（仅小部件） */
+  swapId?: string
+}
+
 /** 小部件持久化数据（userData/widget-data/<id>.json） */
 export interface WidgetReminder {
   text: string
