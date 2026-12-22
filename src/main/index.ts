@@ -6,6 +6,7 @@ import { existsSync } from 'fs'
 import { mkdir, readFile } from 'fs/promises'
 import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopEntries, listAllApps } from './apps'
 import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
+import { setTaskbarVisible, taskbarVisible } from './taskbar'
 import { extractIconDataUrl } from './icons'
 import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
@@ -212,6 +213,10 @@ let desktopSuppressed = false
 let desktopIconsHiddenByUs = false
 /** 桌面图标隐藏偏好的持久化键：'1' = 用户要求隐藏，开机自动重新隐藏 */
 const DESK_ICONS_KEY = 'dd-desktop-icons-hidden'
+/** 任务栏是否由我们隐藏（退出时负责恢复，开机后按持久化记录重新隐藏） */
+let taskbarHiddenByUs = false
+/** 任务栏隐藏偏好的持久化键：'1' = 用户要求隐藏，开机自动重新隐藏 */
+const TASKBAR_KEY = 'dd-taskbar-hidden'
 
 /** 从「仅显示启动台」恢复全部桌面内容（托盘菜单用） */
 function restoreDesktopUI(): void {
@@ -1390,6 +1395,10 @@ app.whenReady().then(async () => {
   if (configAll()[DESK_ICONS_KEY] === '1') {
     if (setDesktopIconsVisible(false)) desktopIconsHiddenByUs = true
   }
+  // 恢复任务栏的用户选择：与桌面图标同一套持久化规则
+  if (configAll()[TASKBAR_KEY] === '1') {
+    if (setTaskbarVisible(false)) taskbarHiddenByUs = true
+  }
   // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）
   initIsland()
   markStartup('island ready')
@@ -2059,6 +2068,16 @@ app.whenReady().then(async () => {
     }
     return ok
   })
+  // 控制中心总览「隐藏任务栏」开关：隐藏 / 显示系统任务栏；选择持久化，开机按记录恢复
+  ipcMain.handle(IPC.taskbarGet, () => taskbarVisible())
+  ipcMain.handle(IPC.taskbarSet, (_e, visible: boolean) => {
+    const ok = setTaskbarVisible(!!visible)
+    if (ok) {
+      taskbarHiddenByUs = !visible
+      configSet(TASKBAR_KEY, visible ? '0' : '1')
+    }
+    return ok
+  })
   // 分区固定位置：锁定后标题栏不可拖动
   ipcMain.handle(IPC.fenceSetLocked, (_e, id: string, locked: boolean) => {
     if (typeof id === 'string') return setLocked(id, !!locked)
@@ -2235,6 +2254,8 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll()
   // 由我们隐藏的桌面图标，退出前恢复，避免用户桌面看起来「丢了图标」
   if (desktopIconsHiddenByUs) setDesktopIconsVisible(true)
+  // 任务栏同理：退出时恢复，避免注销后任务栏一直不见
+  if (taskbarHiddenByUs) setTaskbarVisible(true)
   disposeWallpapers()
   // 退出时壁纸窗随进程销毁，Explorer 不会重绘桌面（会留黑屏），先强刷回系统壁纸
   if (currentWallpaper().id) refreshDesktopWallpaper()

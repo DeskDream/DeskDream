@@ -82,6 +82,10 @@ const api = {
   getDesktopIconsVisible: (): Promise<boolean | null> => ipcRenderer.invoke(IPC.deskIconsGet),
   setDesktopIconsVisible: (visible: boolean): Promise<boolean> =>
     ipcRenderer.invoke(IPC.deskIconsSet, !!visible),
+  /** 控制中心总览「任务栏」开关：隐藏 / 显示系统任务栏（null = 无法操作） */
+  getTaskbarVisible: (): Promise<boolean | null> => ipcRenderer.invoke(IPC.taskbarGet),
+  setTaskbarVisible: (visible: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(IPC.taskbarSet, !!visible),
   setLauncherModal: (on: boolean): void => {
     ipcRenderer.send(IPC.launcherModal, !!on)
   },

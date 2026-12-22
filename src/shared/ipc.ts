@@ -85,6 +85,9 @@ export const IPC = {
   /** Windows 桌面图标显示 / 隐藏 */
   deskIconsGet: 'desk-icons:get',
   deskIconsSet: 'desk-icons:set',
+  /** Windows 任务栏显示 / 隐藏 */
+  taskbarGet: 'taskbar:get',
+  taskbarSet: 'taskbar:set',
   // hotkey
   hotkeyGet: 'hotkey:get',
   hotkeyReset: 'hotkey:reset',

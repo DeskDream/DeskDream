@@ -175,6 +175,9 @@ export const zhTW = {
   'ov.deskIcons': '隱藏桌面圖示',
   'ov.deskIcons.on': '開 · 桌面圖示已隱藏（重啟後保持）',
   'ov.deskIcons.off': '關 · 桌面圖示顯示中',
+  'ov.taskbar': '隱藏工作列',
+  'ov.taskbar.on': '開 · 工作列已隱藏（重啟後保持）',
+  'ov.taskbar.off': '關 · 工作列顯示中',
 
   // ===== Dock 頁 =====
   'dock.show.name': '顯示 Dock',

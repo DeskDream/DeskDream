@@ -18,7 +18,8 @@ import {
   IconPlus,
   IconSliders,
   IconSparkles,
-  IconStore
+  IconStore,
+  IconTaskbar
 } from './Icons'
 import { useWindowDrag } from './useWindowDrag'
 import { setLocale, useLocale, useT } from './i18n'
@@ -494,6 +495,8 @@ export default function Settings(): React.JSX.Element {
   const [desktopSuppressed, setDesktopSuppressed] = useState(false)
   /** 总览开关：系统桌面图标是否被隐藏（开 = 隐藏，选择持久化，重启后仍生效） */
   const [desktopIconsHidden, setDesktopIconsHidden] = useState(false)
+  /** 总览开关：系统任务栏是否被隐藏（开 = 隐藏，选择持久化，重启后仍生效） */
+  const [taskbarHidden, setTaskbarHidden] = useState(false)
   const [models, setModels] = useState<PetModelEntry[]>([])
   const [modelId, setModelId] = useState<string | null>(null)
 
@@ -641,6 +644,12 @@ export default function Settings(): React.JSX.Element {
       .getDesktopIconsVisible()
       .then((v) => {
         if (v !== null) setDesktopIconsHidden(!v)
+      })
+      .catch(() => {})
+    window.api
+      .getTaskbarVisible()
+      .then((v) => {
+        if (v !== null) setTaskbarHidden(!v)
       })
       .catch(() => {})
     refreshFences()
@@ -844,6 +853,18 @@ export default function Settings(): React.JSX.Element {
       .catch(() => setDesktopIconsHidden(!nextHidden))
   }
 
+  /** 总览「隐藏任务栏」开关：开 = 隐藏系统任务栏（选择持久化）；失败（拿不到任务栏）时回滚 */
+  const toggleTaskbar = (): void => {
+    const nextHidden = !taskbarHidden
+    setTaskbarHidden(nextHidden)
+    void window.api
+      .setTaskbarVisible(!nextHidden)
+      .then((ok) => {
+        if (!ok) setTaskbarHidden(!nextHidden)
+      })
+      .catch(() => setTaskbarHidden(!nextHidden))
+  }
+
   /** 总览「壁纸」开关：关 = 露出系统壁纸（主进程保留记忆）；
    *  开 = 恢复最后使用的壁纸，从没用过时自动上第一张内置壁纸（保证点了必有反应） */
   const toggleWall = (): void => {
@@ -897,6 +918,7 @@ export default function Settings(): React.JSX.Element {
     launcher: IconLaunchpad,
     desktop: IconMonitor,
     deskIcons: IconDesktopIcons,
+    taskbar: IconTaskbar,
     wallpaper: IconPalette,
     pet: IconCat,
     island: IconBell,
@@ -947,6 +969,12 @@ export default function Settings(): React.JSX.Element {
       name: t('ov.deskIcons'),
       desc: desktopIconsHidden ? t('ov.deskIcons.on') : t('ov.deskIcons.off'),
       toggle: { on: desktopIconsHidden, onChange: toggleDeskIcons }
+    },
+    {
+      id: 'taskbar',
+      name: t('ov.taskbar'),
+      desc: taskbarHidden ? t('ov.taskbar.on') : t('ov.taskbar.off'),
+      toggle: { on: taskbarHidden, onChange: toggleTaskbar }
     },
     {
       id: 'wallpaper',

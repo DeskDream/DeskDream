@@ -174,6 +174,9 @@ export const zhCN = {
   'ov.deskIcons': '隐藏桌面图标',
   'ov.deskIcons.on': '开 · 桌面图标已隐藏（重启后保持）',
   'ov.deskIcons.off': '关 · 桌面图标显示中',
+  'ov.taskbar': '隐藏任务栏',
+  'ov.taskbar.on': '开 · 任务栏已隐藏（重启后保持）',
+  'ov.taskbar.off': '关 · 任务栏显示中',
 
   // ===== Dock 页 =====
   'dock.show.name': '显示 Dock',

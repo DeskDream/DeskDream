@@ -161,6 +161,9 @@ export const enUS: Record<keyof typeof zhCN, string> = {
   'ov.deskIcons': 'Hide desktop icons',
   'ov.deskIcons.on': 'On · icons are hidden (persists across restarts)',
   'ov.deskIcons.off': 'Off · icons are visible',
+  'ov.taskbar': 'Hide taskbar',
+  'ov.taskbar.on': 'On · taskbar is hidden (persists across restarts)',
+  'ov.taskbar.off': 'Off · taskbar is visible',
 
   'dock.show.name': 'Show Dock',
   'dock.show.desc': 'Hides the Dock from your desktop; you can bring it back anytime',

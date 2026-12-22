@@ -161,6 +161,9 @@ export const koKR: Record<keyof typeof zhCN, string> = {
   'ov.deskIcons': '바탕 화면 아이콘 숨기기',
   'ov.deskIcons.on': '켬 · 아이콘 숨김 (다시 시작 후에도 유지)',
   'ov.deskIcons.off': '끔 · 아이콘 표시 중',
+  'ov.taskbar': '작업 표시줄 숨기기',
+  'ov.taskbar.on': '켬 · 작업 표시줄 숨김 (다시 시작 후에도 유지)',
+  'ov.taskbar.off': '끔 · 작업 표시줄 표시 중',
 
   'dock.show.name': 'Dock 표시',
   'dock.show.desc': '끄면 Dock이 바탕 화면에서 숨겨지고 언제든 다시 켤 수 있습니다',

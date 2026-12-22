@@ -1,7 +1,15 @@
 {
   "schema": 1,
-  "version": "2.2.1",
+  "version": "2.2.2",
   "changelog": [
+    {
+      "version": "2.2.2",
+      "zh-CN": "本次更新：控制中心「总览」新增「隐藏任务栏」开关——开启后隐藏系统任务栏（含多显示器副屏任务栏），重启后保持，退出应用时自动恢复显示。",
+      "zh-TW": "本次更新：控制中心「總覽」新增「隱藏工作列」開關——開啟後隱藏系統工作列（含多螢幕副屏工作列），重啟後保持，退出應用程式時自動恢復顯示。",
+      "en-US": "This update: added a \"Hide taskbar\" toggle to the Control Center Overview - when enabled it hides the system taskbar (including secondary monitors), persists across restarts, and restores automatically when the app exits.",
+      "ja-JP": "今回の更新：コントロールセンターの「概要」に「タスクバーを隠す」スイッチを追加しました。オンにするとシステムのタスクバー（マルチモニターのサブ画面を含む）を非表示にし、再起動後も保持され、アプリ終了時に自動で復元されます。",
+      "ko-KR": "이번 업데이트: 제어 센터 「개요」에 「작업 표시줄 숨기기」 스위치를 추가했습니다. 켜면 시스템 작업 표시줄(보조 모니터 포함)이 숨겨지고 다시 시작 후에도 유지되며, 앱을 종료하면 자동으로 복원됩니다."
+    },
     {
       "version": "2.2.1",
       "zh-CN": "本次更新：修复导入第三方桌宠模型（尤其是大纹理 Live2D 模型）后缩略图空白、列表里没有形象的问题；旧版空白缩略图在启动后自动重建。",

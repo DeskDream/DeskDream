@@ -195,6 +195,20 @@ export function IconDesktopIcons(p: IconProps): React.JSX.Element {
   )
 }
 
+/** 任务栏（显示器底部条） */
+export function IconTaskbar(p: IconProps): React.JSX.Element {
+  return (
+    <Svg {...p}>
+      <rect x="2.5" y="3.5" width="19" height="13" rx="2.5" />
+      <path d="M2.5 12h19" />
+      <circle cx="6.2" cy="14.3" r="0.9" fill="currentColor" stroke="none" />
+      <circle cx="9.4" cy="14.3" r="0.9" fill="currentColor" stroke="none" />
+      <path d="M8.5 20.5h7" />
+      <path d="M12 16.5v4" />
+    </Svg>
+  )
+}
+
 /** 猫（桌宠） */
 export function IconCat(p: IconProps): React.JSX.Element {
   return (

@@ -45,6 +45,8 @@ declare global {
       onDesktopSuppressedChanged: (cb: (suppressed: boolean) => void) => () => void
       getDesktopIconsVisible: () => Promise<boolean | null>
       setDesktopIconsVisible: (visible: boolean) => Promise<boolean>
+      getTaskbarVisible: () => Promise<boolean | null>
+      setTaskbarVisible: (visible: boolean) => Promise<boolean>
       openDockEditor: () => void
       openSettings: () => void
       configAll: () => Promise<Record<string, string>>

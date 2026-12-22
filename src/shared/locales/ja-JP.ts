@@ -161,6 +161,9 @@ export const jaJP: Record<keyof typeof zhCN, string> = {
   'ov.deskIcons': 'デスクトップアイコンを隠す',
   'ov.deskIcons.on': 'オン · アイコンは非表示（再起動後も保持）',
   'ov.deskIcons.off': 'オフ · アイコンは表示中',
+  'ov.taskbar': 'タスクバーを隠す',
+  'ov.taskbar.on': 'オン · タスクバーは非表示（再起動後も保持）',
+  'ov.taskbar.off': 'オフ · タスクバーは表示中',
 
   'dock.show.name': 'Dock を表示',
   'dock.show.desc': 'オフにすると Dock はデスクトップから隠れ、いつでも再表示できます',
