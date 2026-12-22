@@ -1,7 +1,15 @@
 {
   "schema": 1,
-  "version": "2.2.0",
+  "version": "2.2.1",
   "changelog": [
+    {
+      "version": "2.2.1",
+      "zh-CN": "本次更新：修复导入第三方桌宠模型（尤其是大纹理 Live2D 模型）后缩略图空白、列表里没有形象的问题；旧版空白缩略图在启动后自动重建。",
+      "zh-TW": "本次更新：修復匯入第三方桌寵模型（尤其是大紋理 Live2D 模型）後縮圖空白、清單裡沒有形象的問題；舊版空白縮圖在啟動後自動重建。",
+      "en-US": "This update: fixed blank thumbnails (missing preview images in the pet list) after importing third-party pet models, especially large-texture Live2D models; existing blank thumbnails are rebuilt automatically on startup.",
+      "ja-JP": "今回の更新：サードパーティ製デスクトップペットモデル（特に大容量テクスチャの Live2D モデル）を取り込むとサムネイルが空になり、一覧に姿が表示されない問題を修正しました。旧版の空のサムネイルは起動後に自動で再生成されます。",
+      "ko-KR": "이번 업데이트: 타사 데스크톱 펫 모델(특히 대용량 텍스처 Live2D 모델)을 가져올 때 썸네일이 비어 목록에 모습이 표시되지 않던 문제를 수정했습니다. 기존의 빈 썸네일은 시작 시 자동으로 다시 생성됩니다."
+    },
     {
       "version": "2.2.0",
       "zh-CN": "本次更新：① 插件全局快捷键——屏幕录制支持全局快捷键开始/停止（默认 Ctrl+Alt+R，冲突自动换备选键）；② 插件详情窗去框——今天吃什么、屏幕录制双击打开即铺满窗口，可拖边缩放、ESC 或自绘按钮关闭；③ 文件对话框记住上次目录——更换图标、安装插件包、导入导出、壁纸与备份等选择框自动定位上次位置；④ 插件右键菜单点击空白处自动收起，电子木鱼不再双击弹详情。",

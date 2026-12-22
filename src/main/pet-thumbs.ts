@@ -13,51 +13,153 @@ import { listPetModels, thumbDir, type PetModelInfo } from './pet-models'
 
 const THUMB_W = 360
 const THUMB_H = 480
+/** 缩略图缓存版本：截图时机修复后递增，旧版可能截到空白背景，需统一重建 */
+const THUMB_CACHE_VERSION = 2
 
-function captureOne(model: PetModelInfo): Promise<Buffer> {
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+function thumbWindow(): BrowserWindow {
+  return new BrowserWindow({
+    show: false,
+    width: THUMB_W,
+    height: THUMB_H,
+    frame: false,
+    resizable: false,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      backgroundThrottling: false,
+      sandbox: false
+    }
+  })
+}
+
+/** 与参考图比对：只有背景渐变、没有模型像素时视为空白 */
+function isBlankLike(png: Buffer, blank: Buffer): boolean {
+  if (png.equals(blank)) return true
+  const a = nativeImage.createFromBuffer(png)
+  const b = nativeImage.createFromBuffer(blank)
+  const sa = a.getSize()
+  const sb = b.getSize()
+  if (!sa.width || sa.width !== sb.width || sa.height !== sb.height) return false
+  const ba = a.toBitmap()
+  const bb = b.toBitmap()
+  if (ba.length !== bb.length) return false
+  let diff = 0
+  for (let i = 0; i < ba.length; i += 4) {
+    const d =
+      Math.abs(ba[i] - bb[i]) +
+      Math.abs(ba[i + 1] - bb[i + 1]) +
+      Math.abs(ba[i + 2] - bb[i + 2]) +
+      Math.abs(ba[i + 3] - bb[i + 3])
+    if (d > 24 && ++diff > 200) return false
+  }
+  return true
+}
+
+/** 空白背景参考图：缩略图页未加载模型时的 CSS 渐变画面 */
+function captureBlank(): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const win = new BrowserWindow({
-      show: false,
-      width: THUMB_W,
-      height: THUMB_H,
-      frame: false,
-      resizable: false,
-      webPreferences: {
-        preload: join(__dirname, '../preload/index.js'),
-        backgroundThrottling: false,
-        sandbox: false
-      }
-    })
-    const timer = setTimeout(() => {
-      win.destroy()
-      reject(new Error('thumb timeout'))
-    }, 60000)
-
-    // 渲染端加载完模型后 console 输出 ready 标记
-    win.webContents.on('console-message', (details) => {
-      if (details.message.includes('[pet-thumb] ready')) {
-        clearTimeout(timer)
-        // 再留 400ms 让首帧完全上屏
-        setTimeout(() => {
-          win.webContents
-            .capturePage()
-            .then((img) => {
-              win.destroy()
-              resolve(img.toPNG())
-            })
-            .catch((err) => {
-              win.destroy()
-              reject(err)
-            })
-        }, 400)
-      }
-    })
-    win.webContents.on('render-process-gone', () => {
+    const win = thumbWindow()
+    let settled = false
+    const finish = (err: unknown, png?: Buffer): void => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
-      win.destroy()
-      reject(new Error('renderer gone'))
+      if (!win.isDestroyed()) win.destroy()
+      if (err) reject(err instanceof Error ? err : new Error(String(err)))
+      else resolve(png as Buffer)
+    }
+    const timer = setTimeout(() => finish(new Error('blank timeout')), 15000)
+    win.webContents.once('did-finish-load', () => {
+      setTimeout(() => {
+        win.webContents
+          .capturePage()
+          .then((img) => {
+            const png = img.toPNG()
+            // 渐变是暗色带层次的；全黑/纯色说明页面还没画出来，判为无效
+            const bm = nativeImage.createFromBuffer(png).toBitmap()
+            let min = 255
+            let max = 0
+            for (let i = 0; i < bm.length; i += 4 * 97) {
+              const l = 0.299 * bm[i] + 0.587 * bm[i + 1] + 0.114 * bm[i + 2]
+              if (l < min) min = l
+              if (l > max) max = l
+            }
+            if (max - min < 8 || max < 15 || min > 120) finish(new Error('blank not painted'))
+            else finish(null, png)
+          })
+          .catch((e) => finish(e))
+      }, 500)
     })
-    win.on('closed', () => clearTimeout(timer))
+    win.webContents.on('render-process-gone', () => finish(new Error('renderer gone')))
+    win.on('closed', () => finish(new Error('closed')))
+    loadRenderer(win, { page: 'pet', thumb: '__blank__' })
+  })
+}
+
+let blankRef: Promise<Buffer> | null = null
+
+function getBlankRef(): Promise<Buffer> {
+  if (!blankRef) {
+    blankRef = (async () => {
+      for (let i = 0; i < 3; i++) {
+        try {
+          return await captureBlank()
+        } catch (e) {
+          console.error('[pet-thumb] blank ref failed:', String(e))
+        }
+      }
+      throw new Error('blank ref unavailable')
+    })().catch((e) => {
+      blankRef = null
+      throw e
+    })
+  }
+  return blankRef
+}
+
+function captureOne(model: PetModelInfo, blank: Buffer | null): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const win = thumbWindow()
+    let settled = false
+    let started = false
+    const settle = (err: unknown, png?: Buffer): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (!win.isDestroyed()) win.destroy()
+      if (err) reject(err instanceof Error ? err : new Error(String(err)))
+      else resolve(png as Buffer)
+    }
+    const timer = setTimeout(() => settle(new Error('thumb timeout')), 60000)
+
+    // 隐藏窗口首次合成可能滞后：反复截图，直到画面里真的出现模型像素
+    const grab = async (): Promise<void> => {
+      const deadline = Date.now() + 30000
+      while (!settled) {
+        await sleep(400)
+        if (settled) return
+        try {
+          const png = (await win.webContents.capturePage()).toPNG()
+          if (!blank || !isBlankLike(png, blank) || Date.now() > deadline) {
+            settle(null, png)
+            return
+          }
+        } catch (e) {
+          settle(e)
+          return
+        }
+      }
+    }
+
+    // 渲染端确认模型像素已画出后 console 输出 ready 标记
+    win.webContents.on('console-message', (details) => {
+      if (started || !details.message.includes('[pet-thumb] ready')) return
+      started = true
+      void grab()
+    })
+    win.webContents.on('render-process-gone', () => settle(new Error('renderer gone')))
+    win.on('closed', () => settle(new Error('closed')))
 
     loadRenderer(win, { page: 'pet', thumb: model.id })
   })
@@ -92,15 +194,29 @@ export async function ensurePetThumbs(): Promise<void> {
   const models = await listPetModels()
   const dir = thumbDir()
   mkdirSync(dir, { recursive: true })
+  const marker = join(dir, `.cache-v${THUMB_CACHE_VERSION}`)
+  if (!existsSync(marker)) {
+    // 旧缓存整体作废重建
+    try {
+      for (const f of readdirSync(dir)) {
+        if (f.endsWith('.png')) rmSync(join(dir, f), { force: true })
+      }
+      writeFileSync(marker, '')
+    } catch {
+      // 清理失败不影响主流程
+    }
+  }
   // 孤儿清理：模型目录已不存在的缩略图直接删掉
   try {
     for (const f of readdirSync(dir)) {
+      if (!f.endsWith('.png')) continue
       const id = f.replace(/\.png$/, '')
       if (!models.some((m) => m.id === id)) rmSync(join(dir, f), { force: true })
     }
   } catch {
     // 清理失败不影响主流程
   }
+  let blank: Buffer | null | undefined
   for (const m of models) {
     const target = join(dir, `${m.id}.png`)
     if (existsSync(target)) continue
@@ -109,7 +225,8 @@ export async function ensurePetThumbs(): Promise<void> {
         await copyImageThumb(m)
         continue
       }
-      const png = await captureOne(m)
+      if (blank === undefined) blank = await getBlankRef().catch(() => null)
+      const png = await captureOne(m, blank)
       writeFileSync(target, png)
     } catch (e) {
       console.error('[pet-thumb] failed:', m.id, String(e))

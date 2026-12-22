@@ -155,6 +155,7 @@ function Live2dStage(props: {
 
   useEffect(() => {
     let disposed = false
+    let readyTimer = 0
     let app: { destroy(removeView?: boolean): void } | null = null
     let model: L2DModel | null = null
     /** 加载完成后挂上的事件解绑器，统一在 effect 清理阶段执行 */
@@ -283,7 +284,39 @@ function Live2dStage(props: {
             }
           }
         }
-        onLoaded?.()
+        /* 缩略图窗口要等模型真正画出非透明像素再通知宿主截图：
+         * 8192 大贴图首次上传可能耗时数秒，固定延时截出来是空白背景 */
+        if (onLoaded) {
+          const extract = (
+            stage.renderer as unknown as {
+              plugins?: { extract?: { pixels(target: unknown): Uint8Array } }
+            }
+          ).plugins?.extract
+          const deadline = Date.now() + 20000
+          const poll = (): void => {
+            if (disposed) return
+            let painted = !extract
+            if (extract) {
+              try {
+                const px = extract.pixels(stage.stage)
+                for (let i = 3; i < px.length; i += 4) {
+                  if (px[i] > 8) {
+                    painted = true
+                    break
+                  }
+                }
+              } catch {
+                /* 首帧尚未渲染完成：继续等 */
+              }
+            }
+            if (painted || Date.now() > deadline) {
+              onLoaded()
+              return
+            }
+            readyTimer = window.setTimeout(poll, 120)
+          }
+          poll()
+        }
 
         /** 命中部位名 → 互动部位归类（模型之间命名不统一，做宽松匹配） */
         const hitToPart = (hits: string[]): Exclude<BodyPart, 'other'> => {
@@ -386,6 +419,7 @@ function Live2dStage(props: {
 
     return () => {
       disposed = true
+      window.clearTimeout(readyTimer)
       motionRef.current = null
       if (probeRef) probeRef.current = null
       if (exprRef) exprRef.current = null

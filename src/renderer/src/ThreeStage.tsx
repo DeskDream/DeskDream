@@ -86,6 +86,7 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
     let gazeYaw = 0
     let gestureAt = -1
     let notified = false
+    let readyStart = 0
 
     /** 释放模型几何/材质/贴图（three 不会跟随 root.remove 自动回收） */
     const disposeObject = (obj: import('three').Object3D): void => {
@@ -372,8 +373,36 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
           }
           renderer?.render(scene, camera)
           if (!notified) {
-            notified = true
-            onLoaded?.()
+            if (!onLoaded) {
+              notified = true
+            } else {
+              // 缩略图截图：等贴图上传完成、模型真正画出像素再通知
+              if (readyStart === 0) readyStart = now
+              let painted = now - readyStart > 20000
+              if (!painted) {
+                try {
+                  const gl = renderer?.getContext()
+                  if (gl) {
+                    const gw = gl.drawingBufferWidth
+                    const gh = gl.drawingBufferHeight
+                    const px = new Uint8Array(gw * gh * 4)
+                    gl.readPixels(0, 0, gw, gh, gl.RGBA, gl.UNSIGNED_BYTE, px)
+                    for (let i = 3; i < px.length; i += 16) {
+                      if (px[i] > 8) {
+                        painted = true
+                        break
+                      }
+                    }
+                  }
+                } catch {
+                  /* 帧缓冲不可读：继续等下一帧 */
+                }
+              }
+              if (painted) {
+                notified = true
+                onLoaded()
+              }
+            }
           }
           rafRef.current = requestAnimationFrame(tick)
         }

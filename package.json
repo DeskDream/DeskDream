@@ -1,6 +1,6 @@
 {
   "name": "desk-dream",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Desk Dream - a beautiful Windows desktop launcher suite",
   "main": "./out/main/index.js",
   "author": "Tianyu199509",
@@ -74,7 +74,7 @@
       "ko-KR"
     ],
     "directories": {
-      "output": "release-220",
+      "output": "release-221",
       "buildResources": "build"
     },
     "files": [
