@@ -21,6 +21,7 @@ import type { Rectangle } from 'electron'
 import { join } from 'path'
 import { readFile, writeFile, unlink } from 'fs/promises'
 import { randomBytes } from 'crypto'
+import { openPathIn, rememberDir, savePathIn } from './dialog-dirs'
 import { repairTransparentSurface } from './transparent-surface'
 import {
   ensureMounted,
@@ -577,6 +578,8 @@ const BOARD_POLL_FAST_MS = 16
 const BOARD_POLL_SLOW_MS = 120
 const BOARD_POLL_MARGIN_PX = 140
 let boardPollFast = true
+/** 上一拍光标落在哪块板的内容区里（离开时向该板发送 pluginDismiss） */
+let lastInsideBoardKey: string | null = null
 
 /** 物理鼠标左键是否仍按着（GetAsyncKeyState）——用来识别「渲染端丢了 pointerup」的假拖动：
  * 这类残留状态会让整块板一直吃鼠标，用户感受就是「桌面右键/图标点不动」。 */
@@ -701,6 +704,22 @@ function syncBoardInteractive(): void {
       continue
     }
     applyBoardIgnore(b.win, !winInside)
+  }
+  // 光标离开内容区（卡片/分区/浮层）时通知插件帧收起自建菜单：
+  // 空白处是穿透的，插件 iframe 收不到外部点击，也没有原生 blur 可用
+  if (!boardDragging) {
+    const activeKey = inside && target ? target.key : null
+    if (lastInsideBoardKey && lastInsideBoardKey !== activeKey) {
+      const prev = aliveBoard(lastInsideBoardKey)
+      if (prev) {
+        try {
+          prev.webContents.send(IPC.pluginDismiss)
+        } catch {
+          /* 窗口正在销毁 */
+        }
+      }
+    }
+    lastInsideBoardKey = activeKey
   }
   // 自适应降频：拖动中/光标已落在内容上/逼近提速带 → 快档；
   // 全部板穿透且光标远离所有内容矩形 → 慢档（此态下状态不可能变化，纯省 CPU）
@@ -1832,7 +1851,7 @@ export async function exportMemo(id: string): Promise<boolean> {
   const text = await loadMemoText(id)
   const opts = {
     title: t('dlg.memoExportTitle'),
-    defaultPath: t('dlg.memoExportName'),
+    defaultPath: savePathIn('memo', app.getPath('documents'), t('dlg.memoExportName')),
     filters: [
       { name: t('dlg.filterText'), extensions: ['txt'] },
       { name: t('dlg.filterAll'), extensions: ['*'] }
@@ -1841,6 +1860,7 @@ export async function exportMemo(id: string): Promise<boolean> {
   const res =
     win && !win.isDestroyed() ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
   if (res.canceled || !res.filePath) return false
+  rememberDir('memo', res.filePath)
   await writeFile(res.filePath, text, 'utf-8')
   return true
 }
@@ -1851,6 +1871,7 @@ export async function importMemo(id: string): Promise<boolean> {
   const win = windows.get(id)
   const opts = {
     title: t('dlg.memoImportTitle'),
+    defaultPath: openPathIn('memo', app.getPath('documents')),
     properties: ['openFile'] as ('openFile')[],
     filters: [
       { name: t('dlg.filterText'), extensions: ['txt', 'md'] },
@@ -1860,6 +1881,7 @@ export async function importMemo(id: string): Promise<boolean> {
   const res =
     win && !win.isDestroyed() ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   if (res.canceled || res.filePaths.length === 0) return false
+  rememberDir('memo', res.filePaths[0])
   const text = await readFile(res.filePaths[0], 'utf-8')
   await saveMemoText(id, text)
   sendBoardEvent(IPC.widgetDataChanged, text)

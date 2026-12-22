@@ -34,7 +34,7 @@ export const PLUGIN_KINDS: PluginKind[] = [
 ]
 
 /** 目前只有资源型（L1）落地，其余留给 P2/P3；清单先支持声明，装载时按 kind 分派 */
-export type PluginPermission = 'storage' | 'notify' | 'theme' | 'clipboard' | 'net' | 'exec'
+export type PluginPermission = 'storage' | 'notify' | 'theme' | 'clipboard' | 'net' | 'exec' | 'files' | 'screen' | 'hotkey'
 
 export const PLUGIN_PERMISSIONS: PluginPermission[] = [
   'storage',
@@ -42,7 +42,10 @@ export const PLUGIN_PERMISSIONS: PluginPermission[] = [
   'theme',
   'clipboard',
   'net',
-  'exec'
+  'exec',
+  'files',
+  'screen',
+  'hotkey'
 ]
 
 /**
@@ -55,7 +58,10 @@ export const PLUGIN_PERMISSION_LABEL: Record<PluginPermission, MsgKey> = {
   theme: 'perm.theme',
   clipboard: 'perm.clipboard',
   net: 'perm.net',
-  exec: 'perm.exec'
+  exec: 'perm.exec',
+  files: 'perm.files',
+  screen: 'perm.screen',
+  hotkey: 'perm.hotkey'
 }
 
 /** 壁纸包的三种媒介类型，与旧 wallpaper.json 的 kind 字段一一对应 */

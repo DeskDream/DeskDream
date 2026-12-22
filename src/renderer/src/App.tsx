@@ -6,6 +6,7 @@ import AppPicker from './AppPicker'
 import { saveConfig } from './configStore'
 import { accelKeys } from '../../shared/hotkeys'
 import {
+  dataUrlToIconDataUrl,
   fileToIconDataUrl,
   hostOf,
   loadDockPins,
@@ -112,7 +113,6 @@ export default function App(): React.JSX.Element {
   // 图标大小档位（小/标准/大/特大），localStorage 记忆
   const [lgSize, setLgSize] = useState<LauncherSize>(loadLauncherSize)
   const searchRef = useRef<HTMLInputElement>(null)
-  const editFileRef = useRef<HTMLInputElement>(null)
   const { open: openMenu, node: menuNode } = useCtxMenu()
 
   // 启动台条目完全由用户添加：自定义应用（app-*）+ 网页（web-*）
@@ -340,7 +340,20 @@ export default function App(): React.JSX.Element {
     return fresh.map((f) => f.id)
   }
 
-  const pickEditIcon = (): void => editFileRef.current?.click()
+  const pickEditIcon = (): void => {
+    void window.api
+      .pickIconFile()
+      .then((res) => {
+        if (!res) return
+        void dataUrlToIconDataUrl(res.dataUrl)
+          .then((icon) => {
+            setDraftIcon(icon)
+            setEditErr('')
+          })
+          .catch(() => setEditErr(t('launcher.err.image')))
+      })
+      .catch(() => setEditErr(t('launcher.err.image')))
+  }
 
   /** 弹窗打开期间通知主进程暂停「失焦自动收起」，否则更换图标的
    * 原生文件对话框一打开，启动台就因失焦被藏起来，表现为「传图片不好使」 */
@@ -349,7 +362,7 @@ export default function App(): React.JSX.Element {
     return () => window.api.setLauncherModal(false)
   }, [editing, addOpen, deskPickOpen])
 
-  /** 图片文件 → 图标草稿；失败时给出错误提示 */
+  /** 拖入/粘贴的图片文件 → 图标草稿；失败时给出错误提示 */
   const draftFromImageFile = (f: File): void => {
     void fileToIconDataUrl(f)
       .then((icon) => {
@@ -357,12 +370,6 @@ export default function App(): React.JSX.Element {
         setEditErr('')
       })
       .catch(() => setEditErr(t('launcher.err.image')))
-  }
-
-  const onEditIconFile = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const f = e.target.files?.[0]
-    if (f) draftFromImageFile(f)
-    e.target.value = ''
   }
 
   const addWeb = async (): Promise<void> => {
@@ -636,13 +643,7 @@ export default function App(): React.JSX.Element {
               </button>
             </div>
             {editErr && <div className="lm-err">{editErr}</div>}
-            <input
-              ref={editFileRef}
-              type="file"
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={onEditIconFile}
-            />
+
           </div>
         </div>
       )}

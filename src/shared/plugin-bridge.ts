@@ -4,6 +4,8 @@
  * 威胁模型写在这里，因为它是后面所有「要不要放行」判断的依据：
  *   - 插件运行在 sandbox="allow-scripts" 且**没有** allow-same-origin 的 iframe 里，
  *     文档源是 opaque origin：拿不到父窗口 DOM、拿不到 cookie、没有 localStorage。
+ *     （例外：清单声明了 screen 权限的插件会多拿 allow-same-origin 以支持屏幕捕获，
+ *     其源为独立的 dd-plugin://<id>，与宿主仍跨源。）
  *   - 它能做的只有「发一条消息」，能不能执行由宿主的权限表决定。
  *   - 宿主在渲染端先拦一次（快速失败），主进程再拦一次（真正的权威）——
  *     渲染端那一层是可以被绕过的地方，不能只靠它。
@@ -28,10 +30,17 @@ export type BridgeMethod =
   | 'clipboard.write'
   | 'net.fetch'
   | 'exec.open'
+  | 'files.open'
+  | 'files.write'
+  | 'files.finish'
+  | 'files.abort'
   | 'log'
   | 'detail.open'
+  | 'detail.close'
   | 'board.layout'
   | 'board.remove'
+  | 'hotkey.register'
+  | 'hotkey.unregister'
 
 export const BRIDGE_METHODS: BridgeMethod[] = [
   'storage.get',
@@ -43,10 +52,17 @@ export const BRIDGE_METHODS: BridgeMethod[] = [
   'clipboard.write',
   'net.fetch',
   'exec.open',
+  'files.open',
+  'files.write',
+  'files.finish',
+  'files.abort',
   'log',
   'detail.open',
+  'detail.close',
   'board.layout',
-  'board.remove'
+  'board.remove',
+  'hotkey.register',
+  'hotkey.unregister'
 ]
 
 /**
@@ -63,12 +79,20 @@ export const BRIDGE_PERMISSION: Record<BridgeMethod, PluginPermission | null> = 
   'clipboard.write': 'clipboard',
   'net.fetch': 'net',
   'exec.open': 'exec',
+  'files.open': 'files',
+  'files.write': 'files',
+  'files.finish': 'files',
+  'files.abort': 'files',
   log: null,
   // 打开自己这张卡的「放大详情」：无副作用（打不开就是 no-op），不设权限门槛
   'detail.open': null,
+  // 关闭详情窗口（详情页自绘关闭按钮/ESC 用）：只作用于承载自己的详情窗，卡片里 no-op
+  'detail.close': null,
   // 调整自己这张卡的布局 / 从桌面移除自己：只作用于本卡片，由插件自建菜单调用
   'board.layout': null,
-  'board.remove': null
+  'board.remove': null,
+  'hotkey.register': 'hotkey',
+  'hotkey.unregister': 'hotkey'
 }
 
 export function isBridgeMethod(v: unknown): v is BridgeMethod {
@@ -197,6 +221,110 @@ export function normalizeExecTarget(
     return { ok: false, error: 'credentials in URL not allowed' }
   }
   return { ok: true, url: u.toString() }
+}
+
+// ===== files：导出生成的文件（录屏等） =====
+
+/** 单个导出文件上限：够录一段长视频，但不至于把临时盘写满 */
+export const FILES_MAX_BYTES = 512 * 1024 * 1024
+/** 单次写入块上限：插件按 1s 切片写，块太大只会白占内存 */
+export const FILES_MAX_CHUNK_BYTES = 8 * 1024 * 1024
+
+/** 只接受常见的媒体导出类型：文件名后缀由 MIME 决定，插件不能借保存对话框释放可执行文件 */
+export const FILE_MIME_EXT: Record<string, string> = {
+  'video/webm': 'webm',
+  'video/mp4': 'mp4',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp'
+}
+
+export function isFileMime(raw: unknown): raw is string {
+  return typeof raw === 'string' && Object.prototype.hasOwnProperty.call(FILE_MIME_EXT, raw)
+}
+
+const FILE_NAME_BAD = new Set(['<', '>', ':', '"', '|', '?', '*'])
+
+function stripFileNameChars(s: string): string {
+  let out = ''
+  for (const ch of s) {
+    if (ch.charCodeAt(0) < 0x20 || FILE_NAME_BAD.has(ch)) continue
+    out += ch
+  }
+  return out
+}
+
+/** 去掉路径与非法字符，并强制换成 MIME 对应的扩展名 */
+export function normalizeFileName(raw: unknown, mime: string): string | null {
+  const ext = FILE_MIME_EXT[mime]
+  if (!ext) return null
+  const src = typeof raw === 'string' ? raw : ''
+  const last = (src.split('/').pop() || '').split(String.fromCharCode(92)).pop() || ''
+  let base = stripFileNameChars(last)
+    .trim()
+    .replace(/\.(webm|mp4|png|jpe?g|webp)$/i, '')
+    .replace(/[. ]+$/g, '')
+  if (!base) base = 'file'
+  return `${base.slice(0, 80)}.${ext}`
+}
+
+/** base64 只需校验格式与体积：解码留给主进程，渲染端不必持有 Buffer */
+export function normalizeFileChunk(
+  raw: unknown
+): { ok: true; data: string; bytes: number } | { ok: false; error: string } {
+  if (typeof raw !== 'string' || !raw) return { ok: false, error: 'data required' }
+  if (raw.length > FILES_MAX_CHUNK_BYTES * 2) return { ok: false, error: 'chunk too large' }
+  if (raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(raw)) {
+    return { ok: false, error: 'data must be base64' }
+  }
+  const pad = raw.endsWith('==') ? 2 : raw.endsWith('=') ? 1 : 0
+  const bytes = (raw.length / 4) * 3 - pad
+  if (bytes > FILES_MAX_CHUNK_BYTES) return { ok: false, error: 'chunk too large' }
+  return { ok: true, data: raw, bytes }
+}
+
+// ===== hotkey：插件全局快捷键 =====
+
+export const HOTKEY_MAX_ACTIONS = 4
+export const HOTKEY_MAX_ACCELS = 4
+export const HOTKEY_ACTION_RE = /^[A-Za-z0-9_-]{1,24}$/
+export const HOTKEY_TOKEN_RE = /^[A-Za-z0-9_-]{1,64}$/
+const HOTKEY_MOD_RE = /^(CommandOrControl|CmdOrCtrl|Command|Cmd|Control|Ctrl|Alt|Option|AltGr|Shift|Super|Meta)$/i
+const HOTKEY_KEY_RE = /^(?:[A-Za-z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Space|Tab|Enter|Esc|Up|Down|Left|Right|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Plus)$/i
+
+export function normalizeHotkeyAction(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  return HOTKEY_ACTION_RE.test(raw) ? raw : null
+}
+
+export function normalizeHotkeyToken(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  return HOTKEY_TOKEN_RE.test(raw) ? raw : null
+}
+
+/** 校验并归一化快捷键候选：需带修饰键（或 F1-F24），最多 4 个，去重 */
+export function normalizeHotkeyAccels(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of list) {
+    if (typeof item !== 'string') continue
+    const parts = item.split('+').map((p) => p.trim()).filter(Boolean)
+    if (parts.length < 1 || parts.length > 5) continue
+    const key = parts[parts.length - 1]
+    const mods = parts.slice(0, -1)
+    if (!HOTKEY_KEY_RE.test(key)) continue
+    if (!mods.every((m) => HOTKEY_MOD_RE.test(m))) continue
+    const isFn = /^F(?:[1-9]|1[0-9]|2[0-4])$/i.test(key)
+    if (mods.length === 0 && !isFn) continue
+    const accel = [...mods, key].join('+')
+    const id = accel.toLowerCase()
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(accel)
+    if (out.length >= HOTKEY_MAX_ACCELS) break
+  }
+  return out
 }
 
 // ===== frame 存活 =====

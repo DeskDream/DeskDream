@@ -184,11 +184,10 @@ export function fileToDataUrl(file: File): Promise<string> {
   })
 }
 
-/** 任意图片文件 → 128px contain 居中的 PNG dataURL（避免原图塞爆 localStorage）。
+/** 图片地址（objectURL / dataURL）→ 128px contain 居中的 PNG dataURL（避免原图塞爆 localStorage）。
  * 解码或绘制任何一步失败都以 reject 结束（绝不能静默），由调用方给出错误提示。 */
-export function fileToIconDataUrl(file: File): Promise<string> {
+function imageToIconDataUrl(src: string, revoke?: () => void): Promise<string> {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file)
     let settled = false
     // 极少数坏文件既不 load 也不 error，必须超时兜底，否则 UI 永远卡在「读取中」
     let timer = 0
@@ -196,7 +195,7 @@ export function fileToIconDataUrl(file: File): Promise<string> {
       if (settled) return
       settled = true
       window.clearTimeout(timer)
-      URL.revokeObjectURL(url)
+      if (revoke) revoke()
       fn()
     }
     timer = window.setTimeout(() => finish(() => reject(new Error('图片读取超时'))), 10000)
@@ -223,6 +222,16 @@ export function fileToIconDataUrl(file: File): Promise<string> {
       }
     }
     img.onerror = () => finish(() => reject(new Error('图片解码失败')))
-    img.src = url
+    img.src = src
   })
+}
+
+export function fileToIconDataUrl(file: File): Promise<string> {
+  const url = URL.createObjectURL(file)
+  return imageToIconDataUrl(url, () => URL.revokeObjectURL(url))
+}
+
+/** 主进程读回的 dataURL → 128px PNG 图标 */
+export function dataUrlToIconDataUrl(dataUrl: string): Promise<string> {
+  return imageToIconDataUrl(dataUrl)
 }

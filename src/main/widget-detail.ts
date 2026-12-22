@@ -79,6 +79,12 @@ function ensurePanelWindow(): BrowserWindow {
     if (panelWin && !panelWin.isDestroyed() && panelWin.isVisible()) closePanel()
   })
   loadRenderer(panelWin, { page: 'widget-detail' })
+  // 插件详情去掉了宿主标题栏，ESC 是主要关闭方式；iframe 内的 ESC 由插件自己调 detailClose
+  panelWin.webContents.on('before-input-event', (_e, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape' && panelWin && panelWin.isVisible()) {
+      closePanel()
+    }
+  })
   return panelWin
 }
 

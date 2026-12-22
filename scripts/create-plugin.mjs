@@ -20,7 +20,7 @@ import { join, basename } from 'node:path'
 
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 const LAYOUTS_ALL = ['1x1', '2x1', '1x2', '2x2', '4x2']
-const PERMS_ALL = ['storage', 'notify', 'theme', 'clipboard', 'net', 'exec']
+const PERMS_ALL = ['storage', 'notify', 'theme', 'clipboard', 'net', 'exec', 'files', 'screen', 'hotkey']
 
 function parseArgs(argv) {
   const id = argv.find((a, i) => !a.startsWith('--') && !(argv[i - 1] || '').match(/^--(name|dir|layouts|perms)$/))

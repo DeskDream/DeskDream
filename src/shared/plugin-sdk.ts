@@ -59,6 +59,20 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       try { port.postMessage({ type: 'pong', t: m.t }) } catch (e) {}
       return
     }
+    if (m.type === 'event') {
+      if (m.event === 'hotkey' && typeof m.action === 'string') {
+        var hs = hkListeners[m.action]
+        if (hs) {
+          for (var hi = 0; hi < hs.length; hi++) {
+            try { hs[hi]() } catch (e) {}
+          }
+        }
+      } else if (m.event === 'dismiss') {
+        // 光标离开卡片 / 窗口失焦：补发一次 blur，插件按「失焦收菜单」处理即可
+        try { window.dispatchEvent(new Event('blur')) } catch (e) {}
+      }
+      return
+    }
     if (typeof m.id !== 'number') return
     var slot = pending[m.id]
     if (!slot) return
@@ -86,6 +100,8 @@ export const PLUGIN_SDK_SOURCE = `(function () {
 
   /** 插件接管的界面事件（dd.ui.capture 设置，见下方转发监听） */
   var uiOverride = { dbl: false, ctx: false }
+  /** 全局快捷键回调：action → [fn] */
+  var hkListeners = {}
 
   var api = {
     version: VERSION,
@@ -118,8 +134,36 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       /** 交给系统默认程序打开（只接受 http/https/mailto），不是执行任意命令 */
       open: function (url) { return call('exec.open', { target: url }) }
     },
+    /** 导出生成的文件（录屏/截图等）：open → write(base64 分片) → finish 弹保存框 */
+    files: {
+      open: function (name, mime) { return call('files.open', { name: name, mime: mime }) },
+      write: function (id, data) { return call('files.write', { id: id, data: data }) },
+      finish: function (id) { return call('files.finish', { id: id }) },
+      abort: function (id) { return call('files.abort', { id: id }).catch(function () {}) }
+    },
     /** 打开本卡片的「放大详情」面板（插件自行调用，如自建菜单 / 双击） */
     detailOpen: function () { return call('detail.open').catch(function () {}) },
+    /** 关闭当前详情窗口（详情页自绘关闭按钮 / ESC 用；卡面里 no-op） */
+    detailClose: function () { return call('detail.close').catch(function () {}) },
+    /** 全局快捷键：注册动作 → 按下时触发 on(action) 回调；accels 按顺序尝试，返回实际生效的 { accel } */
+    hotkey: {
+      register: function (action, accels) {
+        var list = Array.isArray(accels) ? accels : [accels]
+        return call('hotkey.register', { action: action, accels: list })
+      },
+      unregister: function (action) {
+        return call('hotkey.unregister', action === undefined ? {} : { action: action }).catch(function () {})
+      },
+      on: function (action, fn) {
+        if (typeof action !== 'string' || typeof fn !== 'function') return function () {}
+        var list = hkListeners[action] || (hkListeners[action] = [])
+        list.push(fn)
+        return function () {
+          var i = list.indexOf(fn)
+          if (i >= 0) list.splice(i, 1)
+        }
+      }
+    },
     /** 本卡片自身的布局 / 移除：供插件自建菜单调用，只影响自己 */
     board: {
       setLayout: function (layout) { return call('board.layout', { layout: layout }).catch(function () {}) },

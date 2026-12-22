@@ -56,7 +56,7 @@
 | `entry` | 代码型插件（widget/island-panel）**必须** | 相对路径；禁止绝对路径、盘符、`..`、空段；≤ 200 字符 | 缺失或指向不存在文件 → 不装载 |
 | `layouts` | 仅 widget | `1x1` `2x1` `1x2` `2x2` `4x2` 的子集（≤ 5 项，去重）；缺省按 `1x1`/`2x1` 两档 | 非法项被剔除 |
 | `frameless` | 否（仅 widget） | 布尔值；`true` 时去掉宿主卡片的默认玻璃底、描边与内高光，由插件自绘完整卡面（代码型插件卡一律是独立卡片：不套宿主名称条 / 操作条 / 缩放手柄 / 部件设置面板，仍保留圆角裁切） | 非 `true` 按缺省带边框处理 |
-| `permissions` | 否 | `storage` `notify` `theme` `clipboard` `net` `exec` 子集 | 未知项被剔除；安装时向用户展示 |
+| `permissions` | 否 | `storage` `notify` `theme` `clipboard` `net` `exec` `files` `screen` `hotkey` 子集 | 未知项被剔除；安装时向用户展示 |
 | `desc` | 建议 | ≤ 200 字符 | 截断 |
 | `preview` | 建议 | 相对路径，列表缩略图 | 缺失 → 商店无缩略图 |
 | `icon` | 建议 | 相对路径，商店卡片图标（建议 256×256 PNG） | 非法路径被丢弃；文件不存在时列表不显示图标 |
@@ -121,13 +121,22 @@
 | `dd.clipboard.write(text)` | `Promise<void>` | 未授权 → reject |
 | `dd.fetchText(url)` | `Promise<{ status: number, ok: boolean, body: string }>` —— **不是裸字符串！** 解析 JSON 必须 `JSON.parse(r.body)` | 非 https、超时（8s）、超 512KB、未声明 net → reject |
 | `dd.exec(cmd)` | 主进程白名单命令 | 未授权 → reject |
+| `dd.files.open(name, mime)` | `Promise<{ id: string }>`；`mime` 仅限 `video/webm` `video/mp4` `image/png` `image/jpeg` `image/webp`，扩展名按 MIME 强制补齐 | 未声明 `files` / 类型或文件名非法 → reject |
+| `dd.files.write(id, base64)` | `Promise<void>`；追加一块数据（base64），单块 ≤ 8MB，单文件 ≤ 512MB | 会话不存在 / 超限 / 非法 base64 → reject |
+| `dd.files.finish(id)` | `Promise<{ path: string, name: string, bytes: number } \| { canceled: true }>`；弹系统保存对话框 | 会话不存在 → reject |
+| `dd.files.abort(id)` | `Promise<void>`；删临时文件（SDK 侧吞错） | — |
 | `dd.detailOpen()` | 打开本卡详情窗口（需插件自行调用，如自建菜单 / 双击） | 详情面板内 no-op |
+| `dd.detailClose()` | 关闭当前详情窗口（详情页自绘关闭按钮 / ESC 用） | 卡面内 no-op |
+| `dd.hotkey.register(action, accels)` | `Promise<{ accel: string }>`；按顺序尝试注册全局快捷键（需 `hotkey` 权限，最多 4 个动作、每个动作 4 个候选，需带修饰键或 F1-F24），返回实际生效的键 | 候选全被占用 / 未授权 → reject |
+| `dd.hotkey.unregister(action?)` | `Promise<void>`；释放指定动作（缺省释放本帧全部动作） | — |
+| `dd.hotkey.on(action, fn)` | 监听快捷键触发，返回取消监听函数 | — |
 | `dd.board.setLayout(layout)` | 切换本卡布局（`'1x1'…'4x2'`，须在 manifest.layouts 内）；只影响自己 | 无效布局 no-op |
 | `dd.board.remove()` | 把本卡从桌面移除 | 详情面板内 no-op |
 | `dd.ui.capture(kind)` / `dd.ui.release(kind)` | kind ∈ `contextmenu` \| `dblclick`；接管后宿主不再转发该事件 | — |
 | `dd.log(...args)` | 宿主控制台，前缀 `[plugin:<id>]` | — |
 
-- **MUST** 用 `dd.storage` 而不是 `localStorage`（iframe 环境不可用）。
+- **MUST** 用 `dd.storage` 而不是 `localStorage`（普通插件 iframe 是 opaque origin，不可用；声明 `screen` 权限的插件虽可访问同源 `localStorage`，也必须走 `dd.storage`，否则卸载后残留、也不受 64KB 配额约束）。
+- **MUST** 屏幕捕获只在清单声明 `screen` 权限后调用 `navigator.mediaDevices.getDisplayMedia()`，录制结果通过 `dd.files.*` 分片写入并保存（宿主只放行声明了 `screen` 的插件帧，摄像头/麦克风一律拒绝）。
 - **MUST** 联网只用 `dd.fetchText`（CSP `connect-src 'none'`，`fetch`/XHR/WebSocket 全部被拦）。
 - **MUST** 解析 `fetchText` 结果用 `.body` 字段。
 - **MUST** 权限 API 调用前先 `dd.can()` 或 `try/catch`（用户拒绝授权时是 reject 不是异常崩溃）。

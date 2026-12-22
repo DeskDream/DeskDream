@@ -22,6 +22,7 @@ export const IPC = {
   appsRunning: 'apps:running',
   appsShow: 'apps:show',
   appsWake: 'apps:wake',
+  iconPick: 'icon:pick',
   // autostart
   autostartGet: 'autostart:get',
   autostartSet: 'autostart:set',
@@ -218,6 +219,9 @@ export const IPC = {
   pluginFrameGone: 'plugin:frame-gone',
   /** 某插件帧内存超限：带插件 id，对应帧自动重载（site 别名轮换换新进程） */
   pluginFrameMemKill: 'plugin:frame-mem-kill',
+  pluginHotkey: 'plugin:hotkey',
+  /** 光标离开组件板内容区：各插件帧关闭自建菜单等临时浮层 */
+  pluginDismiss: 'plugin:dismiss',
   // sys
   sysStats: 'sys:stats',
   // uiwin

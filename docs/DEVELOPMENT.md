@@ -285,7 +285,7 @@ resources/wallpapers|pet-models/
 
 | 措施 | 挡住的攻击 |
 | --- | --- |
-| `sandbox="allow-scripts"`，**不给** `allow-same-origin` | 文档是 opaque origin，拿不到父窗口 DOM / cookie / `localStorage` |
+| `sandbox="allow-scripts"`，**不给** `allow-same-origin` | 文档是 opaque origin，拿不到父窗口 DOM / cookie / `localStorage`。例外：声明 `screen` 权限的插件加 `allow-same-origin`（Chromium 的 getDisplayMedia 拒绝 opaque origin），源是独立的 `dd-plugin://<id>`，与宿主仍跨源 |
 | 不给 `allow-popups` / `allow-forms` / `allow-top-navigation` | 开窗、提交表单、把桌面导航走 |
 | 响应头 CSP：`connect-src 'none'` | 未声明 `net` 权限时连偷发 beacon 都不行 |
 | `script-src dd-plugin: 'unsafe-inline'` | 源写成 `dd-plugin:` 而不是 `'self'`——opaque origin 下 `'self'` 什么都不匹配，会把插件自己的样式脚本一起挡掉 |
@@ -304,6 +304,10 @@ resources/wallpapers|pet-models/
 | `clipboard.write` | `clipboard` | 10 万字符上限 |
 | `net.fetch` | `net` | 只放 https、只读文本、8s 超时、512KB 上限；跳到 http 直接判失败 |
 | `exec.open` | `exec` | **不是执行命令**：把 URL 交给系统默认处理器。只收 `http/https/mailto`，`file:` 与 `ms-*`/自定义协议一律拒绝（那些能顺着注册表拉起本机任意程序，等于把沙箱拆掉）；两次调用至少间隔 3s，防刷屏式弹窗 |
+| `files.open/write/finish/abort` | `files` | 导出生成的文件：写进 `userData/plugin-tmp/<id>/`，`finish` 弹系统保存框另存；只收 `video/webm` `video/mp4` `image/png` `image/jpeg` `image/webp`，扩展名由 MIME 决定，单块 8MB、单文件 512MB；卸载/启动时清临时目录 |
+| 屏幕捕获（非桥） | `screen` | 清单声明后 iframe 获得 `allow="display-capture"` + `allow-same-origin`；display-media 处理器只对宿主渲染页与声明了 `screen` 的插件帧放行，自动选主屏并带 `audio: 'loopback'`；权限处理器只给插件帧放行 `display-capture`，摄像头/麦克风一律拒绝 |
+| `hotkey.register/unregister` | `hotkey` | 插件全局快捷键：主进程 `globalShortcut` 注册（每插件最多 4 个动作，候选按顺序试探，已被占用则跳过），事件按 `pluginId/action/token` 只推给当前可见窗口里的注册帧；卸载插件 / 帧销毁时自动注销 |
+| `detail.close` | 无 | 关闭承载该插件的详情窗口（插件详情页自绘关闭按钮/ESC），卡面内 no-op |
 | `theme.get` | 无 | 由渲染端直接答（主题只在窗口里存在），返回 `accent/fg/muted/glass/surface/font/radius` |
 | `log` | 无 | 打到宿主控制台，前缀 `[plugin:<id>]` |
 

@@ -3,6 +3,7 @@ import { IconCheck, IconClose, IconEdit, IconGlobe, IconPlus, IconSearch } from 
 import AppPicker, { type PickedApp } from './AppPicker'
 import { useWindowDrag } from './useWindowDrag'
 import {
+  dataUrlToIconDataUrl,
   fileToIconDataUrl,
   hostOf,
   loadLauncherApps,
@@ -69,7 +70,6 @@ export default function DockEditor(): React.JSX.Element {
   const [draftIcon, setDraftIcon] = useState<string | null>(null)
   // 图标图片读取失败的提示（不能静默吞掉，否则表现为「传图片不好使」）
   const [iconErr, setIconErr] = useState('')
-  const fileInputRef = useRef<HTMLInputElement>(null)
   // 添加应用选择器（开始菜单 + 两层桌面 + UWP/商店）
   const [appPickOpen, setAppPickOpen] = useState(false)
   // 添加网页表单
@@ -355,7 +355,20 @@ export default function DockEditor(): React.JSX.Element {
     setEditing(null)
   }
 
-  const pickIcon = (): void => fileInputRef.current?.click()
+  const pickIcon = (): void => {
+    void window.api
+      .pickIconFile()
+      .then((res) => {
+        if (!res) return
+        void dataUrlToIconDataUrl(res.dataUrl)
+          .then((icon) => {
+            setDraftIcon(icon)
+            setIconErr('')
+          })
+          .catch(() => setIconErr(t('launcher.err.image')))
+      })
+      .catch(() => setIconErr(t('launcher.err.image')))
+  }
 
   /** 图片文件 → 图标草稿；失败给出提示（改的只是 DeskDream 里显示的图标，不动源文件） */
   const draftFromImageFile = (f: File): void => {
@@ -365,12 +378,6 @@ export default function DockEditor(): React.JSX.Element {
         setIconErr('')
       })
       .catch(() => setIconErr(t('launcher.err.image')))
-  }
-
-  const onIconFile = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const f = e.target.files?.[0]
-    if (f) draftFromImageFile(f)
-    e.target.value = '' // 允许重复选择同一文件
   }
 
   /** 添加应用：存入启动台（已在启动台但未固定的直接复用）并自动固定到 Dock */
@@ -791,13 +798,6 @@ export default function DockEditor(): React.JSX.Element {
                       </button>
                     </div>
                     {iconErr && <div className="deditor-webform-err">{iconErr}</div>}
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      style={{ display: 'none' }}
-                      onChange={onIconFile}
-                    />
                   </div>
                 )}
               </div>

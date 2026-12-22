@@ -1280,6 +1280,38 @@
   height: 100%;
 }
 
+/* 插件详情：不带宿主标题栏/边框，插件页面铺满整个窗口 */
+.wdt-page--plugin {
+  background: transparent;
+}
+
+.wdt-plugin-detail--frameless {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0b0f1a;
+}
+
+.wdt-plugin-detail--frameless .plugin-frame-wrap {
+  border-radius: 0;
+  background: transparent;
+}
+
+/* 顶部隐形拖动条：无边框窗靠它移动（插件页面顶部留出 34px 内边距避让） */
+.wdt-drag-strip {
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 26px;
+  z-index: 4;
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
 /* 插件详情右下角缩放手柄 */
 .wdt-resize {
   position: absolute;

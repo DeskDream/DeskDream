@@ -8,12 +8,16 @@
  * 存储另有容量与键数上限，网络只放 https 且有响应上限 —— 插件不该因为「装了个皮肤」
  * 就有办法把磁盘写满或把桌面变成别人的中转站。
  */
-import { app, BrowserWindow, clipboard, ipcMain, net, Notification, shell, webContents } from 'electron'
-import { rm } from 'fs/promises'
-import { join } from 'path'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, net, Notification, shell, webContents } from 'electron'
+import { appendFile, copyFile, mkdir, rm, writeFile } from 'fs/promises'
+import { randomUUID } from 'crypto'
+import { basename, join } from 'path'
 import { IPC } from '../shared/ipc'
 import {
   EXEC_MIN_INTERVAL_MS,
+  FILE_MIME_EXT,
+  FILES_MAX_BYTES,
+  HOTKEY_MAX_ACTIONS,
   FRAME_MEM_CHECK_MS,
   FRAME_MEM_LIMIT_MB,
   NET_MAX_BYTES,
@@ -24,7 +28,13 @@ import {
   bridgeDenied,
   isBridgeMethod,
   isCodePlugin,
+  isFileMime,
   normalizeExecTarget,
+  normalizeFileChunk,
+  normalizeFileName,
+  normalizeHotkeyAccels,
+  normalizeHotkeyAction,
+  normalizeHotkeyToken,
   normalizeNetUrl,
   normalizeNotify,
   normalizeStorageKey,
@@ -34,6 +44,7 @@ import {
 import { PLUGIN_ID_RE } from '../shared/plugins'
 import { loadJson, saveJson } from './json-store'
 import { getPlugin, isEnabled, onPluginRemoved } from './plugins'
+import { rememberDir, savePathIn } from './dialog-dirs'
 
 export type BridgeResult = { ok: true; result?: unknown } | { ok: false; error: string }
 
@@ -222,6 +233,250 @@ function logCall(id: string, params: unknown): BridgeResult {
   return { ok: true }
 }
 
+// ===== files：导出生成的文件（录屏等） =====
+
+/**
+ * 导出走「临时文件 + 分片」而不是一次性 IPC：
+ * 录屏可能几十上百 MB，base64 整包塞进一条消息会把渲染进程和主进程同时顶爆。
+ * 插件按 1s 切片写进 userData/plugin-tmp/<id>/，finish 时才弹保存框并落到用户选择的位置。
+ */
+interface FileSession {
+  pluginId: string
+  id: string
+  tmp: string
+  name: string
+  mime: string
+  bytes: number
+}
+
+const fileSessions = new Map<string, FileSession>()
+
+function fileTmpRoot(): string {
+  return join(app.getPath('userData'), 'plugin-tmp')
+}
+
+function findSaveWindow(): BrowserWindow | null {
+  const focused = BrowserWindow.getFocusedWindow()
+  if (focused && !focused.isDestroyed()) return focused
+  return BrowserWindow.getAllWindows().find((w) => !w.isDestroyed()) ?? null
+}
+
+async function filesOpen(pluginId: string, params: unknown): Promise<BridgeResult> {
+  const p = (params ?? {}) as Record<string, unknown>
+  const mime = p.mime
+  if (!isFileMime(mime)) return fail('mime not allowed')
+  const name = normalizeFileName(p.name, mime)
+  if (!name) return fail('invalid name')
+  const sid = randomUUID()
+  const tmp = join(fileTmpRoot(), pluginId, `${sid}.part`)
+  try {
+    await mkdir(join(fileTmpRoot(), pluginId), { recursive: true })
+    await writeFile(tmp, '')
+  } catch (err) {
+    return fail(`temp file failed: ${String(err).slice(0, 80)}`)
+  }
+  fileSessions.set(sid, { pluginId, id: sid, tmp, name, mime, bytes: 0 })
+  return { ok: true, result: { id: sid } }
+}
+
+async function filesWrite(pluginId: string, params: unknown): Promise<BridgeResult> {
+  const p = (params ?? {}) as Record<string, unknown>
+  const sid = typeof p.id === 'string' ? p.id : ''
+  const sess = fileSessions.get(sid)
+  if (!sess || sess.pluginId !== pluginId) return fail('no such file session')
+  const chunk = normalizeFileChunk(p.data)
+  if (!chunk.ok) return fail(chunk.error)
+  if (sess.bytes + chunk.bytes > FILES_MAX_BYTES) return fail('file too large')
+  try {
+    await appendFile(sess.tmp, Buffer.from(chunk.data, 'base64'))
+    sess.bytes += chunk.bytes
+    return { ok: true }
+  } catch (err) {
+    return fail(`write failed: ${String(err).slice(0, 80)}`)
+  }
+}
+
+async function filesFinish(pluginId: string, params: unknown): Promise<BridgeResult> {
+  const p = (params ?? {}) as Record<string, unknown>
+  const sid = typeof p.id === 'string' ? p.id : ''
+  const sess = fileSessions.get(sid)
+  if (!sess || sess.pluginId !== pluginId) return fail('no such file session')
+  fileSessions.delete(sid)
+  const ext = FILE_MIME_EXT[sess.mime]
+  const opts: Electron.SaveDialogOptions = {
+    defaultPath: savePathIn('export', app.getPath('downloads'), sess.name),
+    filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
+  }
+  const win = findSaveWindow()
+  const pick = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+  const cleanup = (): void => {
+    void rm(sess.tmp, { force: true }).catch(() => {})
+  }
+  if (pick.canceled || !pick.filePath) {
+    cleanup()
+    return { ok: true, result: { canceled: true } }
+  }
+  rememberDir('export', pick.filePath)
+  let dest = pick.filePath
+  if (!dest.toLowerCase().endsWith(`.${ext}`)) dest += `.${ext}`
+  try {
+    await copyFile(sess.tmp, dest)
+    cleanup()
+    return { ok: true, result: { path: dest, name: basename(dest), bytes: sess.bytes } }
+  } catch (err) {
+    cleanup()
+    return fail(`save failed: ${String(err).slice(0, 80)}`)
+  }
+}
+
+async function filesAbort(pluginId: string, params: unknown): Promise<BridgeResult> {
+  const p = (params ?? {}) as Record<string, unknown>
+  const sid = typeof p.id === 'string' ? p.id : ''
+  const sess = fileSessions.get(sid)
+  if (!sess || sess.pluginId !== pluginId) return { ok: true }
+  fileSessions.delete(sid)
+  await rm(sess.tmp, { force: true }).catch(() => {})
+  return { ok: true }
+}
+
+function clearPluginFiles(pluginId: string): void {
+  for (const [sid, sess] of fileSessions) {
+    if (sess.pluginId === pluginId) fileSessions.delete(sid)
+  }
+  void rm(join(fileTmpRoot(), pluginId), { recursive: true, force: true }).catch(() => {})
+}
+
+// ===== hotkey：插件全局快捷键 =====
+
+interface PluginHotkeyEntry {
+  accel: string
+  /** frame token → 发起注册的窗口 webContents id（按插入顺序，后注册的优先） */
+  frames: Map<string, number>
+}
+
+const pluginHotkeys = new Map<string, Map<string, PluginHotkeyEntry>>()
+
+function clearPluginHotkeys(pluginId: string): void {
+  const map = pluginHotkeys.get(pluginId)
+  if (!map) return
+  for (const entry of map.values()) {
+    if (entry.accel && globalShortcut.isRegistered(entry.accel)) {
+      try {
+        globalShortcut.unregister(entry.accel)
+      } catch {
+        /* 已注销 */
+      }
+    }
+  }
+  pluginHotkeys.delete(pluginId)
+}
+
+function firePluginHotkey(pluginId: string, action: string): void {
+  if (!isEnabled(pluginId)) {
+    clearPluginHotkeys(pluginId)
+    return
+  }
+  const entry = pluginHotkeys.get(pluginId)?.get(action)
+  if (!entry) return
+  // 同一插件可能在卡片与详情窗里各有一个帧：只交给当前可见窗口里最后注册的那个
+  const list = [...entry.frames.entries()]
+  let picked: { token: string; wc: Electron.WebContents } | null = null
+  for (let i = list.length - 1; i >= 0; i--) {
+    const [token, wcId] = list[i]
+    const wc = webContents.fromId(wcId)
+    if (!wc || wc.isDestroyed()) {
+      entry.frames.delete(token)
+      continue
+    }
+    const win = BrowserWindow.fromWebContents(wc)
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      picked = { token, wc }
+      break
+    }
+  }
+  if (!picked) return
+  try {
+    picked.wc.send(IPC.pluginHotkey, { pluginId, action, token: picked.token })
+  } catch {
+    /* 窗口正在销毁：跳过 */
+  }
+}
+
+function hotkeyCall(pluginId: string, method: BridgeMethod, params: unknown, senderId: number): BridgeResult {
+  const p = (params ?? {}) as Record<string, unknown>
+  const token = normalizeHotkeyToken(p.token)
+  if (!token) return fail('invalid token')
+
+  if (method === 'hotkey.unregister') {
+    const map = pluginHotkeys.get(pluginId)
+    if (!map) return { ok: true }
+    const rawAction = p.action
+    const actions =
+      rawAction === undefined || rawAction === null
+        ? [...map.keys()]
+        : (() => {
+            const a = normalizeHotkeyAction(rawAction)
+            return a ? [a] : []
+          })()
+    if (rawAction !== undefined && rawAction !== null && !actions.length) return fail('invalid action')
+    for (const action of actions) {
+      const entry = map.get(action)
+      if (!entry) continue
+      entry.frames.delete(token)
+      if (entry.frames.size > 0) continue
+      if (entry.accel && globalShortcut.isRegistered(entry.accel)) {
+        try {
+          globalShortcut.unregister(entry.accel)
+        } catch {
+          /* 已注销 */
+        }
+      }
+      map.delete(action)
+    }
+    if (map.size === 0) pluginHotkeys.delete(pluginId)
+    return { ok: true }
+  }
+
+  const action = normalizeHotkeyAction(p.action)
+  if (!action) return fail('invalid action')
+  if (!Number.isFinite(senderId) || senderId <= 0) return fail('no window')
+  let map = pluginHotkeys.get(pluginId)
+  if (!map) {
+    map = new Map()
+    pluginHotkeys.set(pluginId, map)
+  }
+  let entry = map.get(action)
+  if (!entry) {
+    if (map.size >= HOTKEY_MAX_ACTIONS) return fail('too many shortcuts')
+    entry = { accel: '', frames: new Map() }
+    map.set(action, entry)
+  }
+  entry.frames.set(token, senderId)
+  if (entry.accel) return { ok: true, result: { accel: entry.accel } }
+
+  const accels = normalizeHotkeyAccels(
+    p.accels !== undefined ? p.accels : p.accel !== undefined ? [p.accel] : []
+  )
+  if (!accels.length) {
+    if (entry.frames.size <= 1) map.delete(action)
+    return fail('no valid shortcut')
+  }
+  for (const cand of accels) {
+    if (globalShortcut.isRegistered(cand)) continue
+    try {
+      const ok = globalShortcut.register(cand, () => firePluginHotkey(pluginId, action))
+      if (ok) {
+        entry.accel = cand
+        return { ok: true, result: { accel: cand } }
+      }
+    } catch {
+      /* 非法加速键：试下一个 */
+    }
+  }
+  if (entry.frames.size <= 1) map.delete(action)
+  return fail('shortcut unavailable')
+}
+
 // ===== 调用入口 =====
 
 /** 每秒最多放行多少次桥调用：插件死循环里 while(fetch) 不该把主进程拖住 */
@@ -242,7 +497,8 @@ function rateLimited(id: string): boolean {
 export async function pluginBridgeCall(
   rawId: unknown,
   rawMethod: unknown,
-  params: unknown
+  params: unknown,
+  senderId = -1
 ): Promise<BridgeResult> {
   if (typeof rawId !== 'string' || !PLUGIN_ID_RE.test(rawId)) return fail('no-plugin')
   if (!isBridgeMethod(rawMethod)) return fail('unknown method')
@@ -267,8 +523,19 @@ export async function pluginBridgeCall(
       return netCall(params)
     case 'exec.open':
       return execCall(rawId, params)
+    case 'files.open':
+      return filesOpen(rawId, params)
+    case 'files.write':
+      return filesWrite(rawId, params)
+    case 'files.finish':
+      return filesFinish(rawId, params)
+    case 'files.abort':
+      return filesAbort(rawId, params)
     case 'log':
       return logCall(rawId, params)
+    case 'hotkey.register':
+    case 'hotkey.unregister':
+      return hotkeyCall(rawId, rawMethod, params, senderId)
     default:
       // theme.get 由渲染端直接答（主题只在窗口里存在），走到这里说明链路错了
       return fail('method handled by renderer')
@@ -276,13 +543,17 @@ export async function pluginBridgeCall(
 }
 
 export function initPluginHostIpc(): void {
-  ipcMain.handle(IPC.pluginBridge, (_e, id: unknown, method: unknown, params: unknown) =>
-    pluginBridgeCall(id, method, params)
+  ipcMain.handle(IPC.pluginBridge, (e, id: unknown, method: unknown, params: unknown) =>
+    pluginBridgeCall(id, method, params, e.sender.id)
   )
+  // 卸载插件 = 它的数据一起走。留着既占地方，也让「重新装一遍」看到旧状态
+  void rm(fileTmpRoot(), { recursive: true, force: true }).catch(() => {})
   // 卸载插件 = 它的数据一起走。留着既占地方，也让「重新装一遍」看到旧状态
   onPluginRemoved((id) => {
     stores.delete(id)
     lastExec.delete(id)
+    clearPluginFiles(id)
+    clearPluginHotkeys(id)
     void rm(storageFile(id), { force: true }).catch(() => {})
   })
 }

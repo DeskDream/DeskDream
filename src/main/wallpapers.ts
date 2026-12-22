@@ -26,6 +26,7 @@ import { loadJson, saveJson } from './json-store'
 import { resolvePluginFile, listPlugins, isEnabled } from './plugins'
 import { watchOcclusion } from './occlusion'
 import { t } from './i18n'
+import { openPathIn, rememberDir } from './dialog-dirs'
 
 // ===== 壁纸包扫描 =====
 
@@ -191,6 +192,7 @@ export async function importWallpapers(): Promise<WallpaperImportResult> {
   const win = BrowserWindow.getFocusedWindow()
   const opts: Electron.OpenDialogOptions = {
     title: t('dlg.importWallTitle'),
+    defaultPath: openPathIn('wallpaper', app.getPath('pictures')),
     properties: ['openFile', 'multiSelections', 'dontAddToRecent'],
     filters: [
       { name: t('dlg.filterImageVideo'), extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'mp4', 'webm'] },
@@ -200,6 +202,7 @@ export async function importWallpapers(): Promise<WallpaperImportResult> {
   }
   const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   if (dlg.canceled || dlg.filePaths.length === 0) return { ok: false, canceled: true, added: 0 }
+  rememberDir('wallpaper', dlg.filePaths[0])
 
   let added = 0
   let firstKind: WallpaperKind | undefined

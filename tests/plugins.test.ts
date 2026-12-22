@@ -87,6 +87,11 @@ describe('normalizeManifest', () => {
     expect(m?.permissions).toEqual(['storage', 'notify'])
   })
 
+  it('files 与 screen 是合法权限（导出文件 / 屏幕捕获）', () => {
+    const m = normalizeManifest({ ...base, permissions: ['storage', 'files', 'screen'] }, 'x')
+    expect(m?.permissions).toEqual(['storage', 'files', 'screen'])
+  })
+
   it('对非对象输入返回 null', () => {
     expect(normalizeManifest(null, 'x')).toBeNull()
     expect(normalizeManifest('text', 'x')).toBeNull()

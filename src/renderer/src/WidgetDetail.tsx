@@ -6,7 +6,7 @@
  * 仍归设置面板（右上角齿轮跳过去），两者职责分开。
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconActivity, IconClose, IconExpand, IconSliders } from './Icons'
+import { IconActivity, IconClose, IconSliders } from './Icons'
 import { useT } from './i18n'
 import { WIDGET_LABEL } from './widgetLabels'
 import { pluginIdOfType } from '../../shared/plugin-id'
@@ -64,11 +64,7 @@ function PluginDetailBody({ pluginType }: { pluginType: string }): React.JSX.Ele
   }, [pluginId])
 
   if (!pluginId || !meta?.entry) return <div className="wdt-hint" />
-  return (
-    <div className="wdt-plugin-detail">
-      <PluginFrame pluginId={pluginId} entry={meta.entry} permissions={meta.permissions} />
-    </div>
-  )
+  return <PluginFrame pluginId={pluginId} entry={meta.entry} permissions={meta.permissions} />
 }
 
 export default function WidgetDetail(): React.JSX.Element {
@@ -170,6 +166,26 @@ export default function WidgetDetail(): React.JSX.Element {
       ? t('widget.plugin')
       : cfg.type
 
+  // 插件详情：不带宿主标题栏/边框/内边距，插件自己的页面铺满整个窗口
+  if (pluginId) {
+    return (
+      <div className="wdt-page wdt-page--plugin">
+        <div className="wdt-plugin-detail wdt-plugin-detail--frameless">
+          <Body cfg={cfg} nonce={nonce} />
+        </div>
+        <div className="wdt-drag-strip" aria-hidden="true" />
+        <div className="wdt-edge wdt-edge-t" onPointerDown={(e) => startResize(e, 't')} />
+        <div className="wdt-edge wdt-edge-b" onPointerDown={(e) => startResize(e, 'b')} />
+        <div className="wdt-edge wdt-edge-l" onPointerDown={(e) => startResize(e, 'l')} />
+        <div className="wdt-edge wdt-edge-r" onPointerDown={(e) => startResize(e, 'r')} />
+        <div className="wdt-edge wdt-edge-tl" onPointerDown={(e) => startResize(e, 'tl')} />
+        <div className="wdt-edge wdt-edge-tr" onPointerDown={(e) => startResize(e, 'tr')} />
+        <div className="wdt-edge wdt-edge-bl" onPointerDown={(e) => startResize(e, 'bl')} />
+        <div className="wdt-resize" onPointerDown={(e) => startResize(e, 'br')} title="" aria-hidden="true" />
+      </div>
+    )
+  }
+
   return (
     <div className="wdt-page">
       <div className="wdt-panel">
@@ -183,31 +199,20 @@ export default function WidgetDetail(): React.JSX.Element {
               {typeName} · {cfg.width ?? 0} × {cfg.height ?? 0}
             </div>
           </div>
-          {pluginId ? (
-            <button
-              className="wdt-head-btn"
-              onClick={() => window.api.widgetDetailToggleMax()}
-              title={t('wdt.max')}
-            >
-              <IconExpand size={14} />
-            </button>
-          ) : null}
-          {!pluginId ? (
-            <button
-              className="wdt-head-btn"
-              // 锚点用面板右边缘：设置面板贴着本窗弹出，不会压在详情内容上
-              onClick={() =>
-                window.api.widgetSettingsOpen(
-                  cfg.id,
-                  window.screenX + window.innerWidth,
-                  window.screenY + 40
-                )
-              }
-              title={t('wdt.settings')}
-            >
-              <IconSliders size={14} />
-            </button>
-          ) : null}
+          <button
+            className="wdt-head-btn"
+            // 锚点用面板右边缘：设置面板贴着本窗弹出，不会压在详情内容上
+            onClick={() =>
+              window.api.widgetSettingsOpen(
+                cfg.id,
+                window.screenX + window.innerWidth,
+                window.screenY + 40
+              )
+            }
+            title={t('wdt.settings')}
+          >
+            <IconSliders size={14} />
+          </button>
           <button
             className="wdt-head-btn"
             onClick={() => window.api.widgetDetailClose()}
@@ -222,18 +227,6 @@ export default function WidgetDetail(): React.JSX.Element {
           </div>
         </div>
       </div>
-      {pluginId ? (
-        <>
-          <div className="wdt-edge wdt-edge-t" onPointerDown={(e) => startResize(e, 't')} />
-          <div className="wdt-edge wdt-edge-b" onPointerDown={(e) => startResize(e, 'b')} />
-          <div className="wdt-edge wdt-edge-l" onPointerDown={(e) => startResize(e, 'l')} />
-          <div className="wdt-edge wdt-edge-r" onPointerDown={(e) => startResize(e, 'r')} />
-          <div className="wdt-edge wdt-edge-tl" onPointerDown={(e) => startResize(e, 'tl')} />
-          <div className="wdt-edge wdt-edge-tr" onPointerDown={(e) => startResize(e, 'tr')} />
-          <div className="wdt-edge wdt-edge-bl" onPointerDown={(e) => startResize(e, 'bl')} />
-          <div className="wdt-resize" onPointerDown={(e) => startResize(e, 'br')} title="" aria-hidden="true" />
-        </>
-      ) : null}
     </div>
   )
 }

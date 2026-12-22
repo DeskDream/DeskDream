@@ -38,6 +38,7 @@ import { starterDoc } from '../shared/plugin-ui'
 import { isCodePlugin } from '../shared/plugin-bridge'
 import { PLUGIN_SDK_PATH, PLUGIN_SDK_SOURCE } from '../shared/plugin-sdk'
 import { pluginUrl } from '../shared/plugins'
+import { openPathIn, rememberDir, savePathIn } from './dialog-dirs'
 import {
   PLUGIN_CATALOG_URL,
   MAX_REMOTE_PACKAGE_BYTES,
@@ -663,12 +664,14 @@ export async function importPluginArchive(): Promise<PluginImportResult> {
   const win = BrowserWindow.getFocusedWindow()
   const opts: Electron.OpenDialogOptions = {
     title: t('dlg.importPluginTitle'),
+    defaultPath: openPathIn('plugin', app.getPath('downloads')),
     properties: ['openFile', 'dontAddToRecent'],
     filters: [{ name: t('dlg.filterPlugin'), extensions: ['zip', 'rar'] }]
   }
   const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   if (dlg.canceled || dlg.filePaths.length === 0) return { ok: false, canceled: true }
   const file = dlg.filePaths[0]
+  rememberDir('plugin', file)
 
   const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-plugin-'))
   try {
@@ -782,6 +785,7 @@ export async function setPluginPreview(id: string): Promise<PluginPreviewResult>
   if (p.legacy) return { ok: false, reason: 'legacy' }
   const opts: Electron.OpenDialogOptions = {
     title: t('plugin.previewPick'),
+    defaultPath: openPathIn('preview', app.getPath('pictures')),
     properties: ['openFile'],
     filters: [{ name: 'Images', extensions: PREVIEW_EXTS.map((e) => e.slice(1)) }]
   }
@@ -789,6 +793,7 @@ export async function setPluginPreview(id: string): Promise<PluginPreviewResult>
   const pick = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
   const src = pick.filePaths[0]
   if (pick.canceled || !src) return { ok: false, canceled: true }
+  rememberDir('preview', src)
   const ext = extname(src).toLowerCase()
   if (!PREVIEW_EXTS.includes(ext)) return { ok: false, reason: 'write' }
   try {
@@ -828,12 +833,13 @@ export async function exportPluginPackage(id: string): Promise<PluginExportResul
   if (p.legacy) return { ok: false, reason: 'legacy' }
   const opts: Electron.SaveDialogOptions = {
     title: t('plugin.shareTip'),
-    defaultPath: `${id}-${p.manifest.version}.zip`,
+    defaultPath: savePathIn('export', app.getPath('downloads'), `${id}-${p.manifest.version}.zip`),
     filters: [{ name: 'ZIP', extensions: ['zip'] }]
   }
   const win = BrowserWindow.getFocusedWindow()
   const pick = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
   if (pick.canceled || !pick.filePath) return { ok: false, canceled: true }
+  rememberDir('export', pick.filePath)
   try {
     await createZip(dirname(p.dir), basename(p.dir), pick.filePath)
     shell.showItemInFolder(pick.filePath)

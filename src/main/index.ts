@@ -1,9 +1,9 @@
 import { IPC, type BackupResult, type RestoreResult } from '../shared/ipc'
 import koffi from 'koffi'
 import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notification, powerMonitor, screen, session, Tray, Menu, nativeImage, protocol } from 'electron'
-import { join } from 'path'
+import { extname, join } from 'path'
 import { existsSync } from 'fs'
-import { mkdir } from 'fs/promises'
+import { mkdir, readFile } from 'fs/promises'
 import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopEntries, listAllApps } from './apps'
 import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
 import { extractIconDataUrl } from './icons'
@@ -40,7 +40,7 @@ import {
   type PetModelInfo
 } from './pet-models'
 import { importPetArchive, importPetMotions } from './pet-archive'
-import { pluginScheme, handlePluginProtocol, initPluginIpc, createPlugin } from './plugins'
+import { pluginScheme, handlePluginProtocol, initPluginIpc, createPlugin, getPlugin } from './plugins'
 import { pluginIdOfType } from '../shared/plugin-id'
 import { PLUGIN_ID_RE } from '../shared/plugins'
 import { initPluginUiIpc } from './plugin-ui'
@@ -79,6 +79,7 @@ import { loadRenderer } from './load'
 import { watchOcclusion, startOcclusionWatch } from './occlusion'
 import { loadJson, saveJson } from './json-store'
 import { configAll, configSet, flushConfig, initConfig, suspendConfigFlush } from './local-config'
+import { lastDir, openPathIn, rememberDir, savePathIn } from './dialog-dirs'
 import { suspendNotificationFlush } from './notification-history'
 import { applyBackup, createBackupZip, extractBackupZip } from './backup'
 import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
@@ -363,6 +364,15 @@ function isAppRenderer(wc: Electron.WebContents): boolean {
   const url = wc.getURL()
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   return devUrl ? url.startsWith(devUrl) : /\/renderer\/index\.html/.test(url)
+}
+
+/** 代码型插件的沙箱帧（dd-plugin://）：只额外放行屏幕捕获，绝不放开摄像头/麦克风等 media 权限 */
+function isPluginFrame(wc: Electron.WebContents): boolean {
+  try {
+    return wc.getURL().startsWith('dd-plugin://')
+  } catch {
+    return false
+  }
 }
 
 /** demo=true：ready-to-show 时自动演示一次（首启/macOS 激活）；
@@ -709,13 +719,14 @@ function dateStamp(d = new Date()): string {
 async function exportBackup(e: Electron.IpcMainInvokeEvent): Promise<BackupResult> {
   const win = BrowserWindow.fromWebContents(e.sender)
   const opts: Electron.SaveDialogOptions = {
-    defaultPath: join(app.getPath('documents'), `desk-dream-backup-${dateStamp()}.zip`),
+    defaultPath: savePathIn('backup', app.getPath('documents'), `desk-dream-backup-${dateStamp()}.zip`),
     filters: [{ name: 'ZIP', extensions: ['zip'] }]
   }
   const dlg = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
   if (dlg.canceled || !dlg.filePath) return { ok: false, canceled: true }
   let dest = dlg.filePath
   if (!/\.zip$/i.test(dest)) dest += '.zip'
+  rememberDir('backup', dest)
   try {
     // 配置写入有 300ms 防抖：导出前先把内存里的最新值落盘
     flushConfig()
@@ -735,11 +746,13 @@ async function exportBackup(e: Electron.IpcMainInvokeEvent): Promise<BackupResul
 async function restoreBackup(e: Electron.IpcMainInvokeEvent): Promise<RestoreResult> {
   const win = BrowserWindow.fromWebContents(e.sender)
   const pickOpts: Electron.OpenDialogOptions = {
+    defaultPath: openPathIn('backup', app.getPath('documents')),
     properties: ['openFile'],
     filters: [{ name: 'ZIP', extensions: ['zip'] }]
   }
   const picked = win ? await dialog.showOpenDialog(win, pickOpts) : await dialog.showOpenDialog(pickOpts)
   if (picked.canceled || !picked.filePaths[0]) return { ok: false, canceled: true }
+  rememberDir('backup', picked.filePaths[0])
   let archive: Awaited<ReturnType<typeof extractBackupZip>>
   try {
     archive = await extractBackupZip(picked.filePaths[0])
@@ -1286,13 +1299,25 @@ app.whenReady().then(async () => {
       // display-media 处理器会先于权限 handler 应答：必须自己校验来源，
       // 否则 web 壁纸 / 导入的 HTML 小部件页可以静默录屏 + 回环音频
       const owner = request.frame ? webContents.fromFrame(request.frame) : null
-      if (!owner || owner.isDestroyed() || !isAppRenderer(owner)) {
-        callback({})
-        return
+      const decideOwner = async (): Promise<boolean> => {
+        if (!owner || owner.isDestroyed()) return false
+        if (isAppRenderer(owner)) return true
+        if (!isPluginFrame(owner)) return false
+        // 插件帧：只放行清单里声明了 screen 权限的插件（渲染端也只在此时给 allow="display-capture"）
+        const host = /^dd-plugin:\/\/([^/?#]+)/.exec(owner.getURL())?.[1] ?? ''
+        const plugin = await getPlugin(host.split('~')[0])
+        return !!plugin && Array.isArray(plugin.manifest.permissions) && plugin.manifest.permissions.includes('screen')
       }
-      void desktopCapturer
-        .getSources({ types: ['screen'] })
+      void decideOwner()
+        .then((allowed) => {
+          if (!allowed) {
+            callback({})
+            return null
+          }
+          return desktopCapturer.getSources({ types: ['screen'] })
+        })
         .then((sources) => {
+          if (!sources) return
           if (sources.length > 0) callback({ video: sources[0], audio: 'loopback' })
           else callback({})
         })
@@ -1301,14 +1326,21 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('[display-media] handler setup failed:', err)
   }
-  // 权限白名单：只允许应用自身页面做屏幕捕获（频谱小部件），
-  // 其余权限（摄像头/麦克风/通知/地理位置等）与第三方页面一律拒绝
+  // 权限白名单：应用自身页面可做屏幕捕获（频谱小部件）与 media；
+  // 代码型插件帧只放行 display-capture（录屏插件用），摄像头/麦克风一律拒绝；
+  // 其余第三方页面（web 壁纸 / 导入 HTML）一律拒绝
   const allowedPermissions = new Set<string>(['media', 'display-capture'])
+  const permissionAllowed = (wc: Electron.WebContents | null, permission: string): boolean => {
+    if (!wc || wc.isDestroyed()) return false
+    if (isAppRenderer(wc)) return allowedPermissions.has(permission)
+    if (isPluginFrame(wc)) return permission === 'display-capture'
+    return false
+  }
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    callback(!!wc && isAppRenderer(wc) && allowedPermissions.has(permission))
+    callback(permissionAllowed(wc, permission))
   })
   session.defaultSession.setPermissionCheckHandler((wc, permission) => {
-    return !!wc && isAppRenderer(wc) && allowedPermissions.has(permission)
+    return permissionAllowed(wc, permission)
   })
   await loadDdConfig()
   markStartup('config loaded')
@@ -1745,10 +1777,12 @@ app.whenReady().then(async () => {
     const opts: Electron.OpenDialogOptions = {
       title: mt('dlg.petModelFolder'),
       buttonLabel: mt('common.import'),
+      defaultPath: lastDir('pet') ?? app.getPath('documents'),
       properties: ['openDirectory']
     }
     const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (dlg.canceled || !dlg.filePaths[0]) return { ok: false, canceled: true }
+    rememberDir('pet', dlg.filePaths[0], true)
     try {
       const root = await findModelRoot(dlg.filePaths[0])
       if (!root) {
@@ -1780,11 +1814,13 @@ app.whenReady().then(async () => {
     const opts: Electron.OpenDialogOptions = {
       title: mt('dlg.pickMotion'),
       buttonLabel: mt('common.add'),
+      defaultPath: openPathIn('pet', app.getPath('documents')),
       filters: [{ name: mt('dlg.filterMotion'), extensions: ['vmd', 'zip', 'rar'] }],
       properties: ['openFile', 'multiSelections']
     }
     const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (dlg.canceled || !dlg.filePaths.length) return { ok: false, canceled: true }
+    rememberDir('pet', dlg.filePaths[0])
     try {
       const added = await importPetMotions(id, dlg.filePaths)
       petWindow?.webContents.send(IPC.petModelsChanged)
@@ -1800,12 +1836,14 @@ app.whenReady().then(async () => {
     const opts: Electron.OpenDialogOptions = {
       title: mt('dlg.pickArchive'),
       buttonLabel: mt('common.import'),
+      defaultPath: openPathIn('pet', app.getPath('documents')),
       filters: [{ name: mt('store.modelArchive'), extensions: ['zip', 'rar'] }],
       properties: ['openFile']
     }
     const dlg = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (dlg.canceled || !dlg.filePaths[0]) return { ok: false, canceled: true }
     const file = dlg.filePaths[0]
+    rememberDir('pet', file)
     try {
       let lastPct = -1
       const imported = await importPetArchive(
@@ -1868,10 +1906,11 @@ app.whenReady().then(async () => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
     const res = await dialog.showOpenDialog(win as BrowserWindow, {
       title: mt('dlg.pickApp'),
-      defaultPath: app.getPath('home'),
+      defaultPath: openPathIn('app', app.getPath('home')),
       properties: ['openFile', 'multiSelections', 'dontAddToRecent']
     })
     if (res.canceled || res.filePaths.length === 0) return null
+    rememberDir('app', res.filePaths[0])
     const out: { name: string; target: string; icon: string }[] = []
     for (const raw of res.filePaths) {
       // .lnk 快捷方式：解析真实目标，启动和运行中检测都基于目标路径
@@ -1897,6 +1936,42 @@ app.whenReady().then(async () => {
       out.push({ name, target, icon })
     }
     return out
+  })
+  // 启动台 / Dock 编辑器「更换图标」：走主进程原生选择框，才能记住上次目录
+  ipcMain.handle(IPC.iconPick, async (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender) ?? undefined
+    const res = await dialog.showOpenDialog(win as BrowserWindow, {
+      title: mt('launcher.changeIcon'),
+      defaultPath: openPathIn('icon', app.getPath('pictures')),
+      properties: ['openFile', 'dontAddToRecent'],
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'ico'] }]
+    })
+    if (res.canceled || !res.filePaths[0]) return null
+    const file = res.filePaths[0]
+    const ext = extname(file).toLowerCase()
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.jpg' || ext === '.jpeg'
+          ? 'image/jpeg'
+          : ext === '.webp'
+            ? 'image/webp'
+            : ext === '.gif'
+              ? 'image/gif'
+              : ext === '.bmp'
+                ? 'image/bmp'
+                : ext === '.ico'
+                  ? 'image/x-icon'
+                  : ''
+    if (!mime) return null
+    try {
+      const buf = await readFile(file)
+      if (buf.length > 8 * 1024 * 1024) return null
+      rememberDir('icon', file)
+      return { name: file.split(/[\\/]/).pop() || '', dataUrl: `data:${mime};base64,${buf.toString('base64')}` }
+    } catch {
+      return null
+    }
   })
   // 启动台 / Dock 编辑器「添加应用」的桌面视图：合并用户桌面 + 公共桌面
   // （快捷方式、文件、文件夹），补上系统文件框只显示用户桌面一层缺的公共桌面快捷方式

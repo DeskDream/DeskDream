@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   BRIDGE_METHODS,
   BRIDGE_PERMISSION,
+  FILE_MIME_EXT,
+  FILES_MAX_BYTES,
+  FILES_MAX_CHUNK_BYTES,
   FRAME_BOOT_TIMEOUT_MS,
   FRAME_PONG_TIMEOUT_MS,
   NET_MAX_BYTES,
@@ -17,8 +20,11 @@ import {
   isBridgePong,
   isBridgeRequest,
   isCodePlugin,
+  isFileMime,
   memReloadDecision,
   normalizeExecTarget,
+  normalizeFileChunk,
+  normalizeFileName,
   normalizeNetUrl,
   normalizeNotify,
   normalizeStorageKey,
@@ -199,6 +205,54 @@ describe('exec：只交给系统默认处理器', () => {
   })
 })
 
+describe('files：导出生成的文件', () => {
+  it('整组方法都挂在 files 权限上，没声明就调不了', () => {
+    for (const m of ['files.open', 'files.write', 'files.finish', 'files.abort'] as const) {
+      expect(BRIDGE_PERMISSION[m]).toBe('files')
+      expect(bridgeAllowed(['files'], m)).toBe(true)
+      expect(bridgeAllowed(['storage'], m)).toBe(false)
+    }
+    expect(bridgeDenied('files.open')).toContain('files')
+  })
+
+  it('只接受媒体类 MIME，后缀由 MIME 决定', () => {
+    expect(isFileMime('video/webm')).toBe(true)
+    expect(isFileMime('image/png')).toBe(true)
+    expect(isFileMime('application/x-msdownload')).toBe(false)
+    expect(isFileMime('text/html')).toBe(false)
+    expect(isFileMime('__proto__')).toBe(false)
+    expect(Object.keys(FILE_MIME_EXT)).not.toContain('__proto__')
+  })
+
+  it('文件名去掉路径与非法字符，扩展名强制按 MIME 补', () => {
+    expect(normalizeFileName('录屏_2026-01-02.webm', 'video/webm')).toBe('录屏_2026-01-02.webm')
+    expect(normalizeFileName('a/b/c.png', 'image/png')).toBe('c.png')
+    expect(normalizeFileName('..\\..\\evil.exe', 'video/webm')).toBe('evil.exe.webm')
+    expect(normalizeFileName('report.html', 'image/png')).toBe('report.html.png')
+    expect(normalizeFileName('x.webm', 'image/png')).toBe('x.png')
+    expect(normalizeFileName('  .  ', 'video/webm')).toBe('file.webm')
+    expect(normalizeFileName(undefined, 'video/webm')).toBe('file.webm')
+    expect(normalizeFileName('a'.repeat(200), 'video/webm')).toHaveLength(80 + 5)
+    expect(normalizeFileName('x.webm', 'text/html')).toBe(null)
+  })
+
+  it('分片只收合法 base64 且不超上限', () => {
+    expect(normalizeFileChunk('AAAA')).toEqual({ ok: true, data: 'AAAA', bytes: 3 })
+    expect(normalizeFileChunk('AA==')).toEqual({ ok: true, data: 'AA==', bytes: 1 })
+    expect(normalizeFileChunk('AAA=')).toEqual({ ok: true, data: 'AAA=', bytes: 2 })
+    expect(normalizeFileChunk('').ok).toBe(false)
+    expect(normalizeFileChunk(123).ok).toBe(false)
+    expect(normalizeFileChunk('not base64!').ok).toBe(false)
+    expect(normalizeFileChunk('abc').ok).toBe(false)
+    const okB64 = 'A'.repeat(Math.floor(FILES_MAX_CHUNK_BYTES / 3) * 4)
+    expect(normalizeFileChunk(okB64).ok).toBe(true)
+    // 多加 4 个字符即越过单块上限；超出字符长度上限的直接拒
+    expect(normalizeFileChunk(okB64 + 'AAAA').ok).toBe(false)
+    expect(normalizeFileChunk(okB64 + 'A'.repeat(FILES_MAX_CHUNK_BYTES * 2)).ok).toBe(false)
+    expect(FILES_MAX_BYTES).toBeGreaterThan(FILES_MAX_CHUNK_BYTES)
+  })
+})
+
 describe('frame 存活状态机', () => {
   it('从 boot 开始，握手后进 live 并记录时刻', () => {
     const h = frameHealthNew()
@@ -251,6 +305,8 @@ describe('SDK 源码', () => {  it('包含握手与 API 表面，且没有依赖
     expect(PLUGIN_SDK_SOURCE).toContain('window.dd')
     expect(PLUGIN_SDK_SOURCE).toContain('storage')
     expect(PLUGIN_SDK_SOURCE).toContain('net.fetch')
+    expect(PLUGIN_SDK_SOURCE).toContain('files.open')
+    expect(PLUGIN_SDK_SOURCE).toContain('files.finish')
     // 沙箱里没有 localStorage：SDK 自己也不该去碰
     expect(PLUGIN_SDK_SOURCE).not.toContain('localStorage')
   })

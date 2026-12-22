@@ -4,6 +4,9 @@
  * 三个刻意的限制：
  *   1. `sandbox="allow-scripts"`，**不给** allow-same-origin。文档因此是 opaque origin：
  *      拿不到父窗口的 DOM，也就改不了桌面上的任何东西、读不到宿主的 storage。
+ *      例外：声明了 `screen` 权限的插件额外给 allow-same-origin 与 allow="display-capture"——
+ *      Chromium 的 getDisplayMedia 直接拒绝 opaque origin（SecurityError: Invalid security origin）。
+ *      它的源变成独立的 dd-plugin://<id>，与宿主仍跨源，拿不到父窗口任何东西。
  *   2. 不给 allow-popups / allow-forms / allow-top-navigation：
  *      插件不能开窗、不能提交表单、不能把整个桌面导航走。
  *   3. 真正的请求都由主进程过闸（见 main/plugin-host.ts）。这里的权限检查只是
@@ -127,6 +130,8 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
   const [fail, setFail] = useState('')
   /** 重试时自增：换 key 逼 React 丢掉旧 iframe，整套通道重建 */
   const [attempt, setAttempt] = useState(0)
+  /** 本帧的会话 token：全局快捷键注册归属用它区分同插件的多个帧（卡面 / 详情窗） */
+  const [frameToken] = useState(() => 'f' + Math.random().toString(36).slice(2) + Date.now().toString(36))
 
   const allowed = useMemo<BridgeMethod[]>(
     () =>
@@ -314,6 +319,11 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
         send({ id: req.id, ok: true })
         return
       }
+      if (method === 'detail.close') {
+        window.api.widgetDetailClose()
+        send({ id: req.id, ok: true })
+        return
+      }
       // 插件自建菜单里的「改布局 / 移除自己」：只作用于当前这张卡
       if (method === 'board.layout') {
         const layout = (req.params as { layout?: unknown } | undefined)?.layout
@@ -332,8 +342,12 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
         send({ id: req.id, ok: true })
         return
       }
+      const params =
+        method === 'hotkey.register' || method === 'hotkey.unregister'
+          ? { ...(req.params && typeof req.params === 'object' ? req.params : {}), token: frameToken }
+          : req.params
       void window.api
-        .pluginBridge(pluginId, method, req.params)
+        .pluginBridge(pluginId, method, params)
         .then((r) => (r.ok ? send({ id: req.id, ok: true, result: r.result }) : send({ id: req.id, ok: false, error: r.error })))
         .catch((e: unknown) => send({ id: req.id, ok: false, error: String(e).slice(0, 120) }))
     }
@@ -369,7 +383,56 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
         if (chanRef.current?.el === el) chanRef.current = null
       }
     }
-  }, [pluginId, attempt, markAlive, layout])
+  }, [pluginId, attempt, markAlive, layout, frameToken])
+
+  // 全局快捷键触发：主进程只把事件发给选中的那个窗口，这里按 token 找到具体帧
+  useEffect(() => {
+    const off = window.api.onPluginHotkey((ev) => {
+      if (ev.pluginId !== pluginId || ev.token !== frameToken) return
+      const port = chanRef.current?.port
+      if (!port) return
+      try {
+        port.postMessage({ type: 'event', event: 'hotkey', action: ev.action })
+      } catch {
+        /* 端口已关 */
+      }
+    })
+    return off
+  }, [pluginId, frameToken])
+
+  // 点空白处 / 窗口失焦：插件帧收不到外部点击，由宿主递一个 dismiss 让自建菜单收起
+  useEffect(() => {
+    const dismiss = (): void => {
+      const port = chanRef.current?.port
+      if (!port) return
+      try {
+        port.postMessage({ type: 'event', event: 'dismiss' })
+      } catch {
+        /* 端口已关 */
+      }
+    }
+    // 宿主页面上的点击（卡片外空白、分区等）一定不在本 iframe 里：直接收起菜单
+    const onDown = (e: PointerEvent): void => {
+      const wrap = wrapRef.current
+      if (wrap && !wrap.contains(e.target as Node)) dismiss()
+    }
+    const off = window.api.onPluginDismiss(dismiss)
+    window.addEventListener('blur', dismiss)
+    window.addEventListener('pointerdown', onDown, true)
+    return () => {
+      off()
+      window.removeEventListener('blur', dismiss)
+      window.removeEventListener('pointerdown', onDown, true)
+    }
+  }, [])
+
+  // 帧销毁/重载时释放它注册的全局快捷键，避免占着热键却无人响应
+  useEffect(() => {
+    return () => {
+      if (!allowedRef.current.includes('hotkey.unregister')) return
+      void window.api.pluginBridge(pluginId, 'hotkey.unregister', { token: frameToken }).catch(() => {})
+    }
+  }, [pluginId, attempt, frameToken])
 
   /**
    * 插件转发来的双击 / 右键（SDK 捕获后 postMessage 递出）：iframe 会吞掉这两个
@@ -491,6 +554,7 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
 
   const dead = phase === 'dead'
   const msg = dead && reason ? REASON_TEXT[reason] : null
+  const canScreen = Array.isArray(permissions) && permissions.includes('screen')
 
   return (
     <div className="plugin-frame-wrap" ref={wrapRef}>
@@ -499,7 +563,8 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
         ref={iframeRef}
         className="plugin-frame"
         title={pluginId}
-        sandbox="allow-scripts"
+        sandbox={canScreen ? 'allow-scripts allow-same-origin' : 'allow-scripts'}
+        allow={canScreen ? 'display-capture' : undefined}
         referrerPolicy="no-referrer"
         src={pluginUrl(pluginId, entry, attempt)}
         // 崩掉的帧会留下一块 Chromium 画的灰板：藏起来，让降级层接管这块地方

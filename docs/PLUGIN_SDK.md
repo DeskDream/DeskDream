@@ -95,6 +95,9 @@ index.html 的最小骨架：
 | `clipboard` | `dd.clipboard.write(text)` |
 | `notify` | `dd.notify(title, body)` |
 | `exec` | `dd.exec.open(url)`（把 URL 交给系统默认处理器，不是执行命令；两次至少隔 3s） |
+| `files` | `dd.files.*`（导出生成的文件：先写临时文件，结束时弹保存对话框另存；仅限 `video/webm` `video/mp4` `image/png` `image/jpeg` `image/webp`，单文件 512MB 上限） |
+| `hotkey` | `dd.hotkey.*`：注册插件自己的全局快捷键（例如录屏的开始/停止），宿主保证不与系统热键或其他插件冲突；同插件多帧时只触发当前可见窗口里的那个帧 |
+| `screen` | 允许 `navigator.mediaDevices.getDisplayMedia()` 捕获屏幕（宿主自动选主屏并带回系统声音回环）。声明后该插件的 iframe 会额外获得 allow-same-origin（源为独立的 `dd-plugin://<id>`，与宿主仍跨源）——Chromium 不允许 opaque origin 调用屏幕捕获；同时可在 manifest 里配合 `files` 权限保存录制结果 |
 
 ## 3. SDK 参考
 
@@ -111,7 +114,15 @@ SDK 由宿主按 `/@sdk.js` 动态下发（不要自己带同名脚本，也不�
 | `dd.clipboard.write(text)` | 写剪贴板（10 万字符上限） |
 | `dd.fetchText(url)` | GET https，返回 `{ status, ok, body }`（`body` 是文本；8s 超时、512KB 上限、只读文本） |
 | `dd.exec.open(url)` | 只收 `http/https/mailto` |
+| `dd.files.open(name, mime)` | 开一个导出会话，返回 `{ id }`；`name` 只取文件名部分，扩展名按 `mime` 强制补齐 |
+| `dd.files.write(id, base64)` | 追加一块数据（base64 字符串，单块 ≤ 8MB）；累计超过 512MB 会被拒 |
+| `dd.files.finish(id)` | 收尾并弹系统保存对话框：`{ path, name, bytes }`，用户取消返回 `{ canceled: true }` |
+| `dd.files.abort(id)` | 放弃会话并删掉临时文件（失败静默，可放心放 `pagehide` 里） |
 | `dd.detailOpen()` | 卡面里调用 = 让宿主打开这张卡的详情窗口（如自建菜单 / 双击时自行调用）；详情面板内是 no-op |
+| `dd.detailClose()` | 关闭当前详情窗口（详情页自绘关闭按钮 / ESC 用）；卡面内是 no-op |
+| `dd.hotkey.register(action, accels)` | 注册全局快捷键（需 manifest 声明 `hotkey` 权限）：`action` 为 `[A-Za-z0-9_-]{1,24}`，`accels` 是候选加速键数组（如 `['Ctrl+Alt+R', 'Ctrl+Shift+R']`，需带修饰键或 F1-F24），按顺序尝试，resolve `{ accel }`（实际生效的键）；全被占用则 reject |
+| `dd.hotkey.unregister(action?)` | 释放某个动作（缺省释放本帧注册的全部动作）；帧销毁时宿主也会自动清理 |
+| `dd.hotkey.on(action, fn)` | 快捷键触发时执行 `fn`，返回取消监听函数；同一插件在卡片 / 详情窗各开一帧时，只触发当前可见窗口里最后注册的那一帧 |
 | `dd.board.setLayout(layout)` | 切换自己这张卡的布局（如 `'2x2'`，须在 manifest.layouts 内）；宿主重载 iframe，`dd.env.layout` 变新值 |
 | `dd.board.remove()` | 把自己从桌面移除（自建菜单里的「从桌面移除」） |
 | `dd.ui.capture(kinds)` | 接管界面事件，`kinds` 可传 `'contextmenu'` / `'dblclick'` 或数组，接管后事件完全归插件自己处理（自建菜单/自定义行为）。代码型插件卡右键、双击默认都不归宿主：要菜单就 capture 后自建；要双击开详情就 capture 后自己调 `dd.detailOpen()`。浏览器默认右键菜单仍然不弹 |
@@ -207,6 +218,7 @@ URL 为 `dd-plugin://<id>/…` 的目标，单独连它 evaluate / 截图（截�
 | message | 原因 |
 | --- | --- |
 | `permission denied: net.fetch`… | manifest 没声明对应权限 |
+| `permission denied: files.open`… | manifest 没声明 `files` 权限 |
 | `too many calls` | 一秒内桥调用超过 60 次 |
 | `storage quota exceeded` / `too many keys` | 64KB / 256 键上限 |
 | `url must be an https URL` / `redirected to a non-https URL` | 只放 https（含重定向落点） |

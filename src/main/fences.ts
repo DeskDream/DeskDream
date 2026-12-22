@@ -8,6 +8,7 @@ import { app, dialog } from 'electron'
 import { join } from 'path'
 import { loadJson, saveJson } from './json-store'
 import { iconDataUrlFor, resolveEntryPath } from './apps'
+import { lastDir, rememberDir } from './dialog-dirs'
 import { clampToDisplayAtPoint, findFreeSpot, nudgeGroupInside, registerOccupiedProvider } from './placement'
 import {
   sendBoardEvent,
@@ -121,8 +122,12 @@ async function updateConfig(id: string, patch: Partial<FenceConfig>): Promise<Fe
 
 /** 系统目录选择对话框；选中后写回配置并返回路径 */
 export async function pickFolder(id: string): Promise<string | null> {
-  const res = await dialog.showOpenDialog({ properties: ['openDirectory'] })
+  const res = await dialog.showOpenDialog({
+    ...(lastDir('fence') ? { defaultPath: lastDir('fence') } : {}),
+    properties: ['openDirectory']
+  })
   if (res.canceled || res.filePaths.length === 0) return null
+  rememberDir('fence', res.filePaths[0], true)
   await updateConfig(id, { folder: res.filePaths[0] })
   return res.filePaths[0]
 }

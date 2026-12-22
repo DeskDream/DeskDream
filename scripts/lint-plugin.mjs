@@ -19,7 +19,7 @@ import { deflateRawSync, crc32 } from 'node:zlib'
 // ===== 与 shared/plugins.ts 对齐的常量 =====
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/
 const PLUGIN_KINDS = ['wallpaper', 'pet', 'widget', 'fence-skin', 'dock-icons', 'island-panel']
-const PLUGIN_PERMISSIONS = ['storage', 'notify', 'theme', 'clipboard', 'net', 'exec']
+const PLUGIN_PERMISSIONS = ['storage', 'notify', 'theme', 'clipboard', 'net', 'exec', 'files', 'screen', 'hotkey']
 const WIDGET_LAYOUTS = ['1x1', '2x1', '1x2', '2x2', '4x2']
 const PLUGIN_API_VERSION = 1
 const CODE_KINDS = ['widget', 'island-panel']
@@ -28,7 +28,7 @@ const JUNK_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini'])
 const JUNK_DIRS = new Set(['node_modules', '.git', '.svn'])
 
 // 与 shared/plugin-sdk.ts 注入的 dd.* 键一致（dd.ui 的子方法单独放行）
-const SDK_TOP_KEYS = ['version', 'ready', 'env', 'can', 'storage', 'theme', 'notify', 'clipboard', 'fetchText', 'exec', 'detailOpen', 'board', 'ui', 'log']
+const SDK_TOP_KEYS = ['version', 'ready', 'env', 'can', 'storage', 'theme', 'notify', 'clipboard', 'fetchText', 'exec', 'files', 'detailOpen', 'detailClose', 'hotkey', 'board', 'ui', 'log']
 
 const MAX_NAME = 60
 const MAX_DESC = 200

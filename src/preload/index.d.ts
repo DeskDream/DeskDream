@@ -230,6 +230,8 @@ declare global {
       onPluginsChanged: (cb: () => void) => () => void
       onPluginFrameGone: (cb: () => void) => () => void
       onPluginFrameMemKill: (cb: (pluginId: string) => void) => () => void
+      onPluginHotkey: (cb: (ev: { pluginId: string; action: string; token: string }) => void) => () => void
+      onPluginDismiss: (cb: () => void) => () => void
       pluginUi: (id: string) => Promise<DeclarativeUi>
       pluginSkin: (id: string) => Promise<DeclarativeSkin>
       pluginSlots: () => Promise<{ assign: Record<string, string> }>
@@ -265,6 +267,7 @@ declare global {
       onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
       onPetPaused: (cb: (paused: boolean) => void) => () => void
       pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
+      pickIconFile: () => Promise<{ name: string; dataUrl: string } | null>
       listDesktopEntries: () => Promise<{ name: string; target: string; icon: string }[]>
       listAllApps: () => Promise<{ name: string; target: string; icon: string; id?: string }[]>
       launchApp: (target: string) => Promise<boolean>

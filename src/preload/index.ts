@@ -486,6 +486,23 @@ const api = {
     ipcRenderer.on(IPC.pluginFrameMemKill, listener)
     return () => ipcRenderer.removeListener(IPC.pluginFrameMemKill, listener)
   },
+  /** 插件注册的全局快捷键被按下：广播到窗口，由持有该 token 的插件帧响应 */
+  onPluginHotkey: (
+    cb: (ev: { pluginId: string; action: string; token: string }) => void
+  ): (() => void) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      ev: { pluginId: string; action: string; token: string }
+    ): void => cb(ev)
+    ipcRenderer.on(IPC.pluginHotkey, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginHotkey, listener)
+  },
+  /** 光标离开组件板内容区：通知插件帧收起自建菜单 */
+  onPluginDismiss: (cb: () => void): (() => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.pluginDismiss, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginDismiss, listener)
+  },
   /** 壁纸变化推送（商店/控制面板刷新选中态） */
   onWallpaperChanged: (cb: (state: { id: string | null; paused: boolean }) => void): (() => void) => {
     const listener = (_e: Electron.IpcRendererEvent, state: { id: string | null; paused: boolean }): void =>
@@ -502,6 +519,9 @@ const api = {
   /** 打开原生文件选择框添加应用（返回 null 表示取消）；lnk 会解析为真实目标 */
   pickAppEntries: (): Promise<{ name: string; target: string; icon: string }[] | null> =>
     ipcRenderer.invoke(IPC.appsPick),
+  /** 打开原生图片选择框更换启动台/Dock 图标（返回 dataURL；记住上次目录） */
+  pickIconFile: (): Promise<{ name: string; dataUrl: string } | null> =>
+    ipcRenderer.invoke(IPC.iconPick),
   /** 桌面（用户桌面 + 公共桌面）上的全部条目（快捷方式/文件/文件夹），供添加选择器「桌面」视图 */
   listDesktopEntries: (): Promise<{ name: string; target: string; icon: string }[]> =>
     ipcRenderer.invoke(IPC.appsDesktop),
