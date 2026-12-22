@@ -22,7 +22,7 @@ import koffi from 'koffi'
 import { repairTransparentSurface } from './transparent-surface'
 import http from 'http'
 import { spawn, type ChildProcess } from 'child_process'
-import { writeFile } from 'fs/promises'
+import { writeFile, rename, rm } from 'fs/promises'
 import { join } from 'path'
 import { loadRenderer } from './load'
 import { configAll, configSet } from './local-config'
@@ -50,26 +50,10 @@ const GetWindowThreadProcessIdW = user32.func('__stdcall', 'GetWindowThreadProce
 const GetClassNameW = user32.func('__stdcall', 'GetClassNameW', 'int32', ['uintptr_t', 'void *', 'int32'])
 /** 大写锁定用 GetKeyState：低位是「当前锁定状态」；GetAsyncKeyState 描述的是按下沿，轮询会漏 */
 const GetKeyStateW = user32.func('__stdcall', 'GetKeyState', 'int16', ['int32'])
-const keybdEvent = user32.func('__stdcall', 'keybd_event', 'void', ['uint8', 'uint8', 'uint32', 'uintptr_t'])
-
-// 媒体键虚拟按键码（RFB 虚拟键规范）
-const VK_MEDIA_PLAY_PAUSE = 0xb3
-const VK_MEDIA_NEXT_TRACK = 0xb6
-const VK_MEDIA_PREV_TRACK = 0xb5
-const KEYEVENTF_KEYUP = 2
-
-function sendMediaKey(vk: number): void {
-  try {
-    keybdEvent(vk, 0, 0, 0)
-    keybdEvent(vk, 0, KEYEVENTF_KEYUP, 0)
-  } catch {
-    /* 忽略 */
-  }
-}
 
 // ===== 酷狗直控（WM_APPCOMMAND 广播） =====
-// 新版酷狗不响应媒体键（keybd_event 注入无效），但能收 WM_APPCOMMAND：
-// 实测 next(11)/prev(13) 广播到其全部顶层窗口即可切歌；play_pause(14) 无响应，仍保留发送作兜底
+// 新版酷狗不注册 SMTC，但能收 WM_APPCOMMAND：实测 next(11)/prev(13) 广播到其全部顶层窗口即可切歌；
+// play_pause(14) 无响应，仍保留发送作兜底。注意绝不能注入全局媒体键（会弹出 Windows 媒体浮层）。
 const EnumWindowsK = user32.func('__stdcall', 'EnumWindows', 'int32', ['void *', 'intptr_t'])
 const PostMessageW = user32.func('__stdcall', 'PostMessageW', 'int32', [
   'uintptr_t',
@@ -900,7 +884,7 @@ let mediaStopped = false
 let mediaCmdPath = ''
 /** 已发出的命令序号；脚本只执行比它大的 */
 let mediaCmdSeq = 0
-/** 等待回执的命令：超时或脚本回 ok=false 时退回媒体键/WM_APPCOMMAND */
+/** 等待回执的命令：超时或脚本回 ok=false 时仅对酷狗尝试 WM_APPCOMMAND 直控 */
 let mediaCmdPending: { seq: number; action: 'prev' | 'toggle' | 'next'; timer: NodeJS.Timeout } | null = null
 let mediaState: IslandMedia = {
   title: '',
@@ -930,25 +914,40 @@ $ErrorActionPreference = 'SilentlyContinue'
 # 必须显式加载：独立 powershell 进程默认没有这个程序集，Await 会抛"找不到类型"，
 # 异常被 SilentlyContinue 吞掉后表现为"永远没有 SMTC 会话"（历史 bug 根源）
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
-function Await($WinRtTask, $ResultType) {
+function Await($WinRtTask, $ResultType, $TimeoutMs = -1) {
   $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
   $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
   $netTask = $asTask.Invoke($null, @($WinRtTask))
-  $netTask.Wait(-1) | Out-Null
+  if ($TimeoutMs -gt 0) {
+    if (-not $netTask.Wait($TimeoutMs)) { return $null }
+  } else {
+    $netTask.Wait(-1) | Out-Null
+  }
   $netTask.Result
 }
+[Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime] | Out-Null
+# PowerShell 5.1 拿到的 WinRT 接口对象是 __ComObject，不能直接读 Size；用反射调
+# WindowsRuntimeStreamExtensions.AsStreamForRead 转成 .NET Stream 再拷贝字节
+$AsStreamForRead = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IInputStream' } | Select-Object -First 1
 function Get-Thumb($ref) {
   try {
-    $stream = Await ($ref.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-    if (-not $stream) { return '' }
-    $size = [int]$stream.Size
-    if ($size -le 0 -or $size -gt 1048576) { return '' }
-    $reader = New-Object Windows.Storage.Streams.DataReader($stream)
-    Await ($reader.LoadAsync([uint32]$size)) ([uint32]) | Out-Null
-    $bytes = [byte[]]::new($size)
-    $reader.ReadBytes($bytes)
-    $reader.Dispose()
-    $stream.Dispose()
+    $stream = Await ($ref.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType]) 800
+    if (-not $stream -or -not $AsStreamForRead) { return '' }
+    $net = $AsStreamForRead.Invoke($null, @($stream))
+    if (-not $net) { return '' }
+    $ms = New-Object System.IO.MemoryStream
+    $buf = New-Object byte[] 16384
+    while ($ms.Length -le 1048576) {
+      $task = $net.ReadAsync($buf, 0, $buf.Length)
+      if (-not $task.Wait(800)) { break }
+      $n = $task.Result
+      if ($n -le 0) { break }
+      $ms.Write($buf, 0, $n)
+    }
+    try { $net.Dispose() } catch { }
+    try { $stream.Dispose() } catch { }
+    if ($ms.Length -le 0 -or $ms.Length -gt 1048576) { return '' }
+    $bytes = $ms.ToArray()
     $mime = 'image/png'
     if ($bytes.Length -gt 1 -and $bytes[0] -eq 255 -and $bytes[1] -eq 216) { $mime = 'image/jpeg' }
     return 'data:' + $mime + ';base64,' + [Convert]::ToBase64String($bytes)
@@ -1007,11 +1006,19 @@ public class KgWinEnum {
 }
 $lastSig = ''
 $lastThumb = ''
+$thumbTries = 0
 # 酷狗标题只在部分时刻带歌名（换曲/缓冲事件时）：拿不到时沿用最后已知歌曲
 $kgLast = ''
-# 播控命令文件（主进程写入 {seq,action}；脚本轮询后直接调 SMTC 会话方法）
+# 播控命令文件（主进程原子替换写入 {seq,action}；脚本轮询后直接调 SMTC 会话方法）
 $cmdPath = '__CMD_PATH__'
 $cmdSeq = 0
+# 进程重启时跳过遗留命令：只记录序号不执行，避免旧点击被重放或序号回退
+try {
+  if (Test-Path $cmdPath) {
+    $stale = Get-Content $cmdPath -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+    if ($stale) { $cmdSeq = [int]$stale.seq }
+  }
+} catch { }
 $active = $null
 $tick = 0
 $defaultOut = '{"title":"","artist":"","app":"","status":"None","art":"","pos":0,"dur":0,"smtc":false,"canPlay":false,"canPause":false,"canPrev":false,"canNext":false}'
@@ -1023,12 +1030,23 @@ while ($true) {
       if ($cmd -and [int]$cmd.seq -gt $cmdSeq) {
         $cmdSeq = [int]$cmd.seq
         $ok = $false
-        # $active 是上一轮轮询选定的会话；命令直接投给它，不经过全局按键路由
-        if ($active) {
+        # 目标会话必须是灵动岛当前展示的那个（$active），绝不经过全局按键路由；
+        # 若脚本刚启动/会话切换导致 $active 为空，再取系统当前会话补位
+        $target = $active
+        if (-not $target) {
+          try { $target = $manager.GetCurrentSession() } catch { }
+        }
+        if (-not $target) {
           try {
-            if ($cmd.action -eq 'next') { $ok = [bool](Await ($active.TrySkipNextAsync()) ([bool])) }
-            elseif ($cmd.action -eq 'prev') { $ok = [bool](Await ($active.TrySkipPreviousAsync()) ([bool])) }
-            elseif ($cmd.action -eq 'toggle') { $ok = [bool](Await ($active.TryTogglePlayPauseAsync()) ([bool])) }
+            $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) 1500
+            if ($manager) { $target = $manager.GetCurrentSession() }
+          } catch { }
+        }
+        if ($target) {
+          try {
+            if ($cmd.action -eq 'next') { $ok = [bool](Await ($target.TrySkipNextAsync()) ([bool]) 1500) }
+            elseif ($cmd.action -eq 'prev') { $ok = [bool](Await ($target.TrySkipPreviousAsync()) ([bool]) 1500) }
+            elseif ($cmd.action -eq 'toggle') { $ok = [bool](Await ($target.TryTogglePlayPauseAsync()) ([bool]) 1500) }
           } catch { $ok = $false }
         }
         [Console]::Out.WriteLine((@{ cmdAck = @{ seq = $cmdSeq; ok = $ok } } | ConvertTo-Json -Compress -Depth 4))
@@ -1050,7 +1068,10 @@ while ($true) {
     # 常驻进程里的会话管理器会过期：新播放器出现后 GetSessions() 可能一直返回空，
     # 每 10s 重新 RequestAsync 一次（否则会误判成"没有 SMTC 会话"而一直走标题兜底）
     if (($tick % 50) -eq 1) {
-      try { $manager = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) } catch { }
+      try {
+        $newMgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]) 1500
+        if ($newMgr) { $manager = $newMgr }
+      } catch { }
     }
     $sessions = @($manager.GetSessions())
     $best = $null
@@ -1080,14 +1101,21 @@ while ($true) {
       $title = ''
       $artist = ''
       try {
-        $props = Await ($best.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-        $title = "$($props.Title)"
-        $artist = "$($props.Artist)"
-        $sigNow = "$($title)|$($artist)"
-        if ($sigNow -ne $lastSig) {
-          $lastSig = $sigNow
-          $lastThumb = ''
-          try { if ($props.Thumbnail) { $lastThumb = Get-Thumb $props.Thumbnail } } catch { }
+        $props = Await ($best.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]) 600
+        if ($props) {
+          $title = "$($props.Title)"
+          $artist = "$($props.Artist)"
+          $sigNow = "$($title)|$($artist)"
+          if ($sigNow -ne $lastSig) {
+            $lastSig = $sigNow
+            $lastThumb = ''
+            $thumbTries = 0
+          }
+          # 换曲瞬间缩略图偶尔还没就绪：最多重试 3 次，成功后不再重复抓
+          if ($lastThumb -eq '' -and $props.Thumbnail -and $thumbTries -lt 3) {
+            $thumbTries++
+            try { $lastThumb = Get-Thumb $props.Thumbnail } catch { }
+          }
         }
       } catch { }
       $pos = 0
@@ -1153,6 +1181,13 @@ async function startMediaMonitor(): Promise<void> {
     const scriptPath = join(app.getPath('userData'), 'media-monitor.ps1')
     // 命令文件：主进程写 {seq,action}，脚本轮询后直接调 SMTC 会话方法
     mediaCmdPath = join(app.getPath('userData'), 'island-media-cmd.json')
+    // 每次（重）启动清掉旧命令并归零序号：避免脚本重放上一次点击或序号对不上
+    if (mediaCmdPending) {
+      clearTimeout(mediaCmdPending.timer)
+      mediaCmdPending = null
+    }
+    mediaCmdSeq = 0
+    await rm(mediaCmdPath, { force: true }).catch(() => {})
     // BOM 必须带：PowerShell 5.1 对无 BOM 文件按 ANSI 读，脚本里的中文匹配串会乱码
     const script = MEDIA_PS.replace('__CMD_PATH__', mediaCmdPath.replace(/'/g, "''"))
     await writeFile(scriptPath, '\ufeff' + script, 'utf-8')
@@ -1282,28 +1317,24 @@ export function getIslandMedia(): IslandMedia {
 }
 
 /**
- * 旧通道兜底：没有 SMTC 会话时用。
- * 酷狗不注册 SMTC 且无视媒体键，只有 WM_APPCOMMAND 的"下一曲"实测有效；
- * 其他播放器用全局媒体键（能注册 SMTC 的其实走不到这里）。
+ * 酷狗直控兜底：酷狗不注册 SMTC 时只有 WM_APPCOMMAND 的下一曲/上一曲实测有效。
+ * 其他播放器没有直连通道时什么都不做——绝不注入全局媒体键，
+ * 否则会触发 Windows 媒体浮层，甚至被系统默认播放器接管。
  */
-function sendMediaFallback(action: 'prev' | 'toggle' | 'next'): void {
+function sendDirectFallback(action: 'prev' | 'toggle' | 'next'): void {
   if (/^kugou/i.test(mediaState.app)) {
     const code = action === 'prev' ? APPCMD_PREV : action === 'next' ? APPCMD_NEXT : APPCMD_PLAY_PAUSE
     sendAppCommandTo(['KuGou', 'KuGouX'], code)
-    return
   }
-  if (action === 'prev') sendMediaKey(VK_MEDIA_PREV_TRACK)
-  else if (action === 'next') sendMediaKey(VK_MEDIA_NEXT_TRACK)
-  else sendMediaKey(VK_MEDIA_PLAY_PAUSE)
 }
 
-/** 脚本回执：ok=false（播放器拒了这条命令）或超时 → 退回旧通道再试一次 */
+/** 脚本回执：ok=false（播放器拒了这条命令）或超时 → 仅酷狗再走 WM_APPCOMMAND */
 function handleMediaCmdAck(seq: number, ok: boolean): void {
   if (!mediaCmdPending || mediaCmdPending.seq !== seq) return
   const { action, timer } = mediaCmdPending
   clearTimeout(timer)
   mediaCmdPending = null
-  if (!ok) sendMediaFallback(action)
+  if (!ok) sendDirectFallback(action)
 }
 
 function runMediaAction(action: 'prev' | 'toggle' | 'next'): void {
@@ -1311,24 +1342,26 @@ function runMediaAction(action: 'prev' | 'toggle' | 'next'): void {
     clearTimeout(mediaCmdPending.timer)
     mediaCmdPending = null
   }
-  // 有 SMTC 会话就直投会话命令（DeskBox 同款做法）：不依赖全局按键路由，
-  // 且播放器会回 bool 告诉我们到底认不认这条命令
+  // 有 SMTC 会话就直投会话命令：不依赖全局按键路由，也不会触发系统媒体浮层
   if (mediaState.smtc && mediaProc && mediaCmdPath) {
     const seq = ++mediaCmdSeq
     const timer = setTimeout(() => {
       if (!mediaCmdPending || mediaCmdPending.seq !== seq) return
       mediaCmdPending = null
-      sendMediaFallback(action)
-    }, 1200)
+      sendDirectFallback(action)
+    }, 3000)
     mediaCmdPending = { seq, action, timer }
-    // 写命令文件失败（userData 被锁 / 只读）必须吃掉 rejection，否则主进程
-    // 会因未处理的 Promise 拒绝而崩；按「播放器拒收」处理，退回旧通道
-    void writeFile(mediaCmdPath, JSON.stringify({ seq, action }), 'utf-8').catch(() => {
-      handleMediaCmdAck(seq, false)
-    })
+    // 先写临时文件再原子改名，避免脚本读到半截 JSON；失败按「播放器拒收」处理
+    const tmpPath = `${mediaCmdPath}.${seq}.tmp`
+    void writeFile(tmpPath, JSON.stringify({ seq, action }), 'utf-8')
+      .then(() => rename(tmpPath, mediaCmdPath))
+      .catch(() => {
+        void rm(tmpPath, { force: true }).catch(() => {})
+        handleMediaCmdAck(seq, false)
+      })
     return
   }
-  sendMediaFallback(action)
+  sendDirectFallback(action)
 }
 
 // ===== 灵动岛歌词（SMTC 歌曲信息 → 网易云按"歌名+歌手"匹配取带时间戳 LRC） =====
@@ -1729,7 +1762,7 @@ export function initIsland(): void {
     positionIsland()
     return followCursor()
   })
-  // 媒体：查询当前状态 + 播控（prev/toggle/next → 虚拟媒体键）
+  // 媒体：查询当前状态 + 播控（prev/toggle/next → 直投当前展示会话）
   ipcMain.handle(IPC.islandGetMedia, () => getIslandMedia())
   ipcMain.handle(IPC.islandGetLyrics, () => getIslandLyrics())
   // 渲染端打开歌词开关：重置换曲标记，下一个媒体帧（≤1s）自动按当前歌曲重新取词
@@ -1738,7 +1771,7 @@ export function initIsland(): void {
   })
   ipcMain.on(IPC.islandMediaAction, (_e, action: string) => {
     if (action !== 'prev' && action !== 'toggle' && action !== 'next') return
-    // SMTC 会话命令优先；没有会话/命令被拒才退回媒体键、酷狗 WM_APPCOMMAND
+    // SMTC 会话命令直投当前展示会话；酷狗无会话时走 WM_APPCOMMAND，绝不注入全局媒体键
     runMediaAction(action)
   })
 

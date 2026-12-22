@@ -1,7 +1,15 @@
 {
   "schema": 1,
-  "version": "2.2.2",
+  "version": "2.2.3",
   "changelog": [
+    {
+      "version": "2.2.3",
+      "zh-CN": "本次更新：修复灵动岛音乐控制——暂停/上一首/下一首改为直接控制系统媒体会话，不再触发 Windows 默认媒体键与弹窗；播放器图标改为显示当前歌曲封面。",
+      "zh-TW": "本次更新：修復靈動島音樂控制——暫停/上一首/下一首改為直接控制系統媒體工作階段，不再觸發 Windows 預設媒體鍵與彈窗；播放器圖示改為顯示目前歌曲封面。",
+      "en-US": "This update: fixed Dynamic Island media controls - play/pause, previous and next now control the system media session directly instead of triggering Windows default media keys and popups; the player icon now shows the current track's cover art.",
+      "ja-JP": "今回の更新：ダイナミックアイランドの音楽コントロールを修正しました。再生/一時停止・前へ・次へはシステムのメディアセッションを直接操作し、Windows 標準のメディアキーやポップアップを表示しなくなりました。また、プレーヤーアイコンに現在の曲のカバーアートが表示されるようになりました。",
+      "ko-KR": "이번 업데이트: 다이내믹 아일랜드 음악 컨트롤을 수정했습니다. 재생/일시정지·이전·다음이 Windows 기본 미디어 키와 팝업을 띄우지 않고 시스템 미디어 세션을 직접 제어하며, 플레이어 아이콘에 현재 곡의 커버 아트가 표시됩니다."
+    },
     {
       "version": "2.2.2",
       "zh-CN": "本次更新：控制中心「总览」新增「隐藏任务栏」开关——开启后隐藏系统任务栏（含多显示器副屏任务栏），重启后保持，退出应用时自动恢复显示。",
