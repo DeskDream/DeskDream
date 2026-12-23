@@ -1,7 +1,15 @@
 {
   "schema": 1,
-  "version": "2.2.3",
+  "version": "2.2.4",
   "changelog": [
+    {
+      "version": "2.2.4",
+      "zh-CN": "本次更新：① 桌宠动作升级——识别 Live2D / MMD 形象自带的全部动作与表情，日常状态（打招呼、伸懒腰、律动、打盹等）自动演绎，控制中心新增「动作与表情」可随时试演；② 桌宠右键菜单重做——顶部形象信息卡，下方分段切换形态并列出全部动作，点击即播放；③ 修复新电脑上右键菜单整体发白、看不到图标的问题；④ 首次启动不再预置桌面分区；⑤ 灵动岛歌词支持网易云音乐、QQ音乐、酷狗音乐等多平台匹配，并优化汽水音乐等播放器的媒体识别与暂停显示；⑥ 修复超长桌宠名称撑变形控制中心的问题。",
+      "zh-TW": "本次更新：① 桌寵動作升級——辨識 Live2D / MMD 形象自帶的全部動作與表情，日常狀態（打招呼、伸懶腰、律動、打盹等）自動演繹，控制中心新增「動作與表情」可隨時試演；② 桌寵右鍵選單重做——頂部形象資訊卡，下方分段切換形態並列出全部動作，點擊即播放；③ 修復新電腦上右鍵選單整體發白、看不到圖示的問題；④ 首次啟動不再預設桌面分區；⑤ 靈動島歌詞支援網易雲音樂、QQ音樂、酷狗音樂等多平台匹配，並最佳化汽水音樂等播放器的媒體辨識與暫停顯示；⑥ 修復超長桌寵名稱撐變形控制中心的問題。",
+      "en-US": "This update: (1) Pet actions upgrade - all motions and expressions bundled with Live2D / MMD models are detected and played automatically in daily states (greeting, stretching, grooving, napping and more), and a new Actions & Expressions section in the Control Center lets you try them on demand; (2) Redesigned pet right-click menu - a profile card on top, form switching below and the full action list, click to play; (3) Fixed the right-click menu showing an all-white surface with no icons on new PCs; (4) Desktop fences are no longer pre-created on first launch; (5) Dynamic Island lyrics now match across NetEase Cloud Music, QQ Music, Kugou Music and more, with better media detection for Soda Music and lyrics staying visible while paused; (6) Fixed long pet names distorting the Control Center layout.",
+      "ja-JP": "今回の更新：① ペットのアクション強化——Live2D / MMD モデルに含まれるすべてのモーションと表情を認識し、日常の状態（挨拶・伸び・リズム・うたた寝など）で自動的に披露。コントロールセンターに「動作と表情」セクションを追加し、いつでも試せます；② ペットの右クリックメニューを刷新——上部にプロフィールカード、下部に形態切替と全アクション一覧を表示し、クリックで再生；③ 新しい PC で右クリックメニューが真っ白になりアイコンが表示されない問題を修正；④ 初回起動時にデスクトップパーティションを自動作成しないようにしました；⑤ ダイナミックアイランドの歌詞が NetEase Cloud Music・QQ Music・Kugou Music など複数プラットフォームに対応し、Soda Music などのメディア認識と一時停止中の歌詞表示を改善；⑥ 長いペット名でコントロールセンターのレイアウトが崩れる問題を修正しました。",
+      "ko-KR": "이번 업데이트: ① 펫 동작 업그레이드 — Live2D / MMD 모델에 포함된 모든 모션과 표정을 인식해 일상 상태(인사, 기지개, 리듬, 낮잠 등)에서 자동으로 연출하며, 제어 센터에 「동작과 표정」 섹션을 추가해 언제든 시연할 수 있습니다; ② 펫 우클릭 메뉴 개편 — 상단 프로필 카드, 하단 형태 전환과 전체 동작 목록을 표시하고 클릭하면 재생; ③ 새 PC에서 우클릭 메뉴가 전체적으로 하얗게 변하고 아이콘이 보이지 않던 문제를 수정; ④ 첫 실행 시 데스크톱 파티션을 미리 생성하지 않도록 변경; ⑤ 다이내믹 아일랜드 가사가 NetEase Cloud Music, QQ Music, Kugou Music 등 여러 플랫폼을 지원하며 Soda Music 등의 미디어 인식과 일시정지 중 가사 표시를 개선; ⑥ 긴 펫 이름으로 제어 센터 레이아웃이 무너지던 문제를 수정했습니다."
+    },
     {
       "version": "2.2.3",
       "zh-CN": "本次更新：修复灵动岛音乐控制——暂停/上一首/下一首改为直接控制系统媒体会话，不再触发 Windows 默认媒体键与弹窗；播放器图标改为显示当前歌曲封面。",

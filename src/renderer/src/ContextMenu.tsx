@@ -21,6 +21,28 @@ export function prewarmCtxMenu(): void {
   window.api.ctxMenuPrewarm()
 }
 
+export type MenuIcon =
+  | 'sliders'
+  | 'pin'
+  | 'lock'
+  | 'trash'
+  | 'close'
+  | 'plus'
+  | 'edit'
+  | 'folder'
+  | 'monitor'
+  | 'paw'
+  | 'cat'
+  | 'play'
+  | 'refresh'
+
+export interface MenuOption {
+  label: string
+  icon?: MenuIcon
+  checked?: boolean
+  onClick?: () => void
+}
+
 export interface MenuItem {
   label?: string
   onClick?: () => void
@@ -31,9 +53,16 @@ export interface MenuItem {
   /** 单选项：当前选中时右侧显示对勾 */
   checked?: boolean
   /** 左侧线性图标（MenuView 内的图标表） */
-  icon?: 'sliders' | 'pin' | 'lock' | 'trash' | 'close' | 'plus' | 'edit' | 'folder'
+  icon?: MenuIcon
   /** 布局选项：左侧画一个 cols×rows 的等比例格子预览；flex 表示自动列数（虚线） */
   layout?: { cols: number; rows: number; flex?: boolean }
+  /** 可展开子菜单（菜单窗口内原地展开）；columns=2 时以双列网格展示 */
+  children?: MenuItem[]
+  columns?: 2
+  /** 顶部信息卡：标题 + 副标题（非交互） */
+  profile?: { title: string; meta?: string }
+  /** 一行等分的分段选择（如桌宠形态） */
+  segment?: { title?: string; options: MenuOption[] }
 }
 
 export function useCtxMenu(): {
@@ -60,16 +89,47 @@ export function useCtxMenu(): {
     e.preventDefault()
     e.stopPropagation()
     activeOwner = meRef.current
-    handlersRef.current = items.map((it) => it.onClick ?? null)
-    const serial = items.map((it) => ({
-      label: it.label,
-      danger: it.danger,
-      separator: it.separator,
-      header: it.header,
-      checked: it.checked,
-      icon: it.icon,
-      layout: it.layout
-    }))
+    const handlers: Array<(() => void) | null> = []
+    const serializeOption = (o: MenuOption): unknown => {
+      const pick = handlers.length
+      handlers.push(o.onClick ?? null)
+      return { label: o.label, icon: o.icon, checked: o.checked, pick }
+    }
+    const serialize = (list: MenuItem[]): unknown[] =>
+      list.map((it) => {
+        if (it.profile) return { profile: it.profile }
+        if (it.segment) {
+          return {
+            segment: {
+              title: it.segment.title,
+              options: it.segment.options.map(serializeOption)
+            }
+          }
+        }
+        if (it.children?.length) {
+          return {
+            label: it.label,
+            danger: it.danger,
+            icon: it.icon,
+            columns: it.columns,
+            children: serialize(it.children)
+          }
+        }
+        const pick = handlers.length
+        handlers.push(it.onClick ?? null)
+        return {
+          label: it.label,
+          danger: it.danger,
+          separator: it.separator,
+          header: it.header,
+          checked: it.checked,
+          icon: it.icon,
+          layout: it.layout,
+          pick
+        }
+      })
+    const serial = serialize(items)
+    handlersRef.current = handlers
     window.api.ctxMenuOpen(serial, e.screenX, e.screenY, opts?.refocusOnPick === true)
   }
 

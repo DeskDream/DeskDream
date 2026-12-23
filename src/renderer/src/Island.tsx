@@ -368,8 +368,8 @@ export default function Island(): React.JSX.Element {
     const t = window.setInterval(() => {
       const b = mediaRef.current
       if (!b.dur) {
-        // 无总时长（如酷狗窗口标题来源）：播放中照样推进，歌词才能逐行走
-        setMediaPos(b.playing && b.pos > 0 ? b.pos + (Date.now() - b.at) / 1000 : 0)
+        // 无总时长（如酷狗窗口标题来源）：播放中照样推进，暂停时停在当前位置
+        setMediaPos(b.playing ? b.pos + (Date.now() - b.at) / 1000 : b.pos)
         return
       }
       setMediaPos(Math.min(b.dur, b.playing ? b.pos + (Date.now() - b.at) / 1000 : b.pos))
@@ -802,9 +802,14 @@ export default function Island(): React.JSX.Element {
   const topWakeable = !!pushes[0] && !!(pushes[0].source || pushes[0].openUri)
   const ratio = timer && timer.total > 0 ? Math.max(0, Math.min(100, (timerLeft / timer.total) * 100)) : 0
   const mediaPct = media && media.dur > 0 ? Math.max(0, Math.min(100, (mediaPos / media.dur) * 100)) : 0
-  /** 当前歌词行：开关开 + 在播 + 歌词确实属于正在放这首歌 */
+  /** 当前歌词行：开关开 + 有媒体 + 歌词确实属于当前这首歌（暂停时也显示） */
   const lyricOk =
-    lyricsOn && playing && !!media && lyrics.key !== '' && lyrics.key === `${media.title}|${media.artist}`
+    lyricsOn &&
+    !!media &&
+    media.status !== 'None' &&
+    !!media.title &&
+    lyrics.key !== '' &&
+    lyrics.key === `${media.title}|${media.artist}`
   const curLyric = lyricOk ? curLyricLine(lyrics.lines, mediaPos) : null
   /** 胶囊底边的细进度线：媒体播放进度 / 推送进度 */
   const shellPct =

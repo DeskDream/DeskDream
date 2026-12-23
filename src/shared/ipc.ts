@@ -144,6 +144,7 @@ export const IPC = {
   notifGetHistory: 'notif:get-history',
   notifHistory: 'notif:history',
   // pet
+  petCommand: 'pet:command',
   petCursor: 'pet:cursor',
   petDeleteModel: 'pet:delete-model',
   petGetMode: 'pet:get-mode',

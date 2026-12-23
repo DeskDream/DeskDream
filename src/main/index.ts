@@ -41,6 +41,7 @@ import {
   type PetModelInfo
 } from './pet-models'
 import { importPetArchive, importPetMotions } from './pet-archive'
+import { emptyPetActionMeta } from '../shared/petActions'
 import { pluginScheme, handlePluginProtocol, initPluginIpc, createPlugin, getPlugin } from './plugins'
 import { pluginIdOfType } from '../shared/plugin-id'
 import { PLUGIN_ID_RE } from '../shared/plugins'
@@ -1764,6 +1765,7 @@ app.whenReady().then(async () => {
     motions: string[]
     thumb: string | null
     builtin: boolean
+    actions: PetModelInfo['actions']
   } => ({
     id: m.id,
     name: m.name,
@@ -1771,7 +1773,8 @@ app.whenReady().then(async () => {
     url: petModelUrl(m.id, m.entry),
     motions: (m.motions ?? []).map((p) => petModelUrl(m.id, p)),
     thumb: m.thumb,
-    builtin: m.builtin
+    builtin: m.builtin,
+    actions: m.actions ?? emptyPetActionMeta()
   })
 
   /** 可用桌宠模型列表（Live2D / 图片 / MMD，带加载用协议 URL 与预渲染缩略图） */
@@ -1901,6 +1904,11 @@ app.whenReady().then(async () => {
 
   ipcMain.on(IPC.petHide, () => {
     if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) petWindow.hide()
+  })
+
+  /** 控制中心试播动作：转发给桌宠窗口（按语义槽位或具体动作 id 播放） */
+  ipcMain.on(IPC.petCommand, (_e, cmd: unknown) => {
+    if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send(IPC.petCommand, cmd)
   })
 
   ipcMain.handle(IPC.petInfo, () => {

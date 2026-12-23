@@ -1075,13 +1075,26 @@ while ($true) {
     }
     $sessions = @($manager.GetSessions())
     $best = $null
-    # 优先系统当前会话（媒体键也投给它），否则取最后一个正在播放的
+    $bestScore = -1
+    $curId = ''
     try {
       $cur = $manager.GetCurrentSession()
-      if ($cur -and $cur.GetPlaybackInfo().PlaybackStatus -ne $Closed) { $best = $cur }
+      if ($cur) { $curId = "$($cur.SourceAppUserModelId)" }
     } catch { }
-    if (-not $best) {
-      foreach ($s in $sessions) { if (-not $best -or $s.GetPlaybackInfo().PlaybackStatus -eq $Playing) { $best = $s } }
+    # 音乐播放器优先于浏览器/网页会话：浏览器标签页也会注册 SMTC 并抢走「当前会话」，
+    # 但它通常没有歌词；同一播放器内正在播放优先，其次才是系统当前会话。
+    $musicRx = 'music|netease|kugou|kuwo|spotify|itunes|foobar|aimp|musicbee|deezer|tidal|luna|qishui|soda'
+    foreach ($s in $sessions) {
+      try {
+        $st = "$($s.GetPlaybackInfo().PlaybackStatus)"
+        if ($st -eq $Closed) { continue }
+        $sid = "$($s.SourceAppUserModelId)"
+        $score = 0
+        if ($sid -match $musicRx) { $score += 100 }
+        if ($st -eq 'Playing') { $score += 20 }
+        if ($curId -and $sid -eq $curId) { $score += 10 }
+        if ($score -gt $bestScore) { $bestScore = $score; $best = $s }
+      } catch { }
     }
     $active = $best
     if ($best) {
@@ -1269,8 +1282,10 @@ async function startMediaMonitor(): Promise<void> {
           // 换曲 → 重新匹配歌词；停止播放 → 清空
           const songKey = state.title && state.status !== 'None' ? `${state.title}|${state.artist}` : ''
           if (songKey !== lastLyricSong) {
+            clearLyricRetry()
+            lyricRetryCount = 0
             lastLyricSong = songKey
-            if (songKey && lyricsEnabled()) void ensureLyrics(state.title, state.artist)
+            if (songKey && lyricsEnabled()) void ensureLyrics(state.title, state.artist, state.dur)
             else if (!songKey) {
               lyricKey = ''
               lyricLines = []
@@ -1364,13 +1379,14 @@ function runMediaAction(action: 'prev' | 'toggle' | 'next'): void {
   sendDirectFallback(action)
 }
 
-// ===== 灵动岛歌词（SMTC 歌曲信息 → 网易云按"歌名+歌手"匹配取带时间戳 LRC） =====
-// QQ音乐/酷狗/网易云/汽水等播放器都接入系统媒体控制，所以不依赖任何一家私有
-// 接口：统一从系统拿到"正在放什么、放到第几秒"，歌词按歌曲信息联网匹配。
-// LRC 解析在 shared/lrc.ts（渲染端与测试共用）。
+// ===== 灵动岛歌词（SMTC 歌曲信息 → 网易云 / QQ音乐 / 酷狗多源匹配带时间戳 LRC） =====
+// 网易云/QQ音乐/酷狗/汽水等播放器都接入系统媒体控制，所以不依赖任何一家私有
+// 播放接口：统一从系统拿到"正在放什么、放到第几秒"，歌词按歌曲信息联网匹配。
+// LRC 解析在 shared/lrc.ts，候选归一化/打分在 shared/lyric-match.ts（测试共用）。
 export type { LyricLine as IslandLyricLine } from '../shared/lrc'
 import { parseLrc as parseLrcRaw } from '../shared/lrc'
 import type { LyricLine } from '../shared/lrc'
+import { baseTitle, decodeHtmlEntities, normDuration, scoreLyricCandidate } from '../shared/lyric-match'
 
 export interface IslandLyrics {
   /** 歌曲标识（title|artist），渲染端用来判断歌词是否属于当前播放的歌 */
@@ -1389,24 +1405,46 @@ let lyricLines: LyricLine[] = []
 let lyricSeq = 0
 /** 最近换曲的标识；为空 = 没有在放歌 */
 let lastLyricSong = ''
+/** 空结果自动重试（网络抖动/接口临时失败）；换曲或手动刷新时重置 */
+let lyricRetryTimer: ReturnType<typeof setTimeout> | null = null
+let lyricRetryCount = 0
+const LYRIC_RETRY_DELAYS = [2000, 5000, 15000]
 /** LRU：最近 40 首的歌词，切回常听的歌不用重新联网 */
 const lyricCache = new Map<string, LyricLine[]>()
+
+interface LyricHit {
+  lines: LyricLine[]
+  score: number
+}
 
 function parseLrc(raw: string): LyricLine[] {
   return parseLrcRaw(raw)
 }
 
-async function fetchJson(url: string, form?: string): Promise<{ [k: string]: unknown } | null> {
-  const j = await fetchJsonUnknown(url, form)
+function hostIs(url: string, suffix: string): boolean {
+  try {
+    const h = new URL(url).hostname.toLowerCase()
+    return h === suffix || h.endsWith('.' + suffix)
+  } catch {
+    return false
+  }
+}
+
+async function fetchJson(url: string, form?: string, timeoutMs = 5000): Promise<{ [k: string]: unknown } | null> {
+  const j = await fetchJsonUnknown(url, form, timeoutMs)
   return j && typeof j === 'object' && !Array.isArray(j) ? (j as { [k: string]: unknown }) : null
 }
 
 /**
- * 通用 JSON GET/POST：LRCLIB 需要应用标识 UA，这里按 host 切换，
- * 网易云沿用浏览器 UA + Referer（接口对来源敏感）。
+ * 通用 JSON GET/POST：按 host 切 UA / Referer。
+ * LRCLIB 要求应用标识 UA；网易云、QQ音乐、酷狗对来源 Referer 敏感。
  */
-async function fetchJsonUnknown(url: string, form?: string, timeoutMs = 8000): Promise<unknown | null> {
-  const lrclib = /(^|\.)lrclib\.net\//.test(url)
+async function fetchJsonUnknown(url: string, form?: string, timeoutMs = 6000): Promise<unknown | null> {
+  const lrclib = hostIs(url, 'lrclib.net')
+  let referer = ''
+  if (hostIs(url, 'music.163.com')) referer = 'https://music.163.com'
+  else if (hostIs(url, 'qq.com')) referer = 'https://y.qq.com/'
+  else if (hostIs(url, 'kugou.com')) referer = 'https://www.kugou.com/'
   try {
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), timeoutMs)
@@ -1416,7 +1454,7 @@ async function fetchJsonUnknown(url: string, form?: string, timeoutMs = 8000): P
         'User-Agent': lrclib
           ? 'DeskDream/1.1.15 (Windows desktop suite; lyrics widget)'
           : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        ...(lrclib ? {} : { Referer: 'https://music.163.com' }),
+        ...(referer ? { Referer: referer } : {}),
         ...(form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {})
       },
       body: form,
@@ -1430,37 +1468,31 @@ async function fetchJsonUnknown(url: string, form?: string, timeoutMs = 8000): P
   }
 }
 
-/** 搜索结果里翻唱/变体很多：按歌名相似度 + 歌手重合打分后依次取词（前 3 个候选） */
-function normSong(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/\s+/g, '')
-    .replace(/[（(【[].*?[)）\]】]/g, '')
+/** 搜索关键词变体：完整歌名优先，带版本后缀时补主歌名，避免只搜到翻唱/原版 */
+function queryVariants(title: string, artist: string): string[] {
+  const base = baseTitle(title)
+  const out: string[] = []
+  const add = (s: string): void => {
+    const v = s.replace(/\s+/g, ' ').trim()
+    if (v && !out.includes(v)) out.push(v)
+  }
+  add(`${title} ${artist}`)
+  if (base && base !== title) add(`${base} ${artist}`)
+  add(title)
+  if (base && base !== title) add(base)
+  return out
 }
 
-function scoreCandidate(c: { name: string; artists: string }, title: string, artist: string): number {
-  const n = normSong(c.name)
-  const t = normSong(title)
-  let s = 0
-  if (n === t) s += 100
-  else if (n.startsWith(t)) s += 60
-  else if (n.includes(t)) s += 30
-  const al = c.artists.toLowerCase()
-  const toks = artist.toLowerCase().split(/[/、,，&]+/).map((x) => x.trim()).filter(Boolean)
-  for (const tok of toks) if (tok && al.includes(tok)) s += 40
-  return s
-}
-
-async function fetchLyricsNetease(title: string, artist: string): Promise<LyricLine[]> {
+async function fetchLyricsNetease(title: string, artist: string, duration = 0): Promise<LyricHit | null> {
   interface SearchSong {
     id: number
     name: string
     artists?: { name: string }[]
+    duration?: number
   }
-  const candidates: { id: number; name: string; artists: string }[] = []
+  const candidates: { id: number; name: string; artists: string; duration: number; score: number }[] = []
   const seen = new Set<number>()
-  const queries = [`${title} ${artist}`.trim(), title]
-  for (const q of queries) {
+  for (const q of queryVariants(title, artist).slice(0, 3)) {
     const j = await fetchJson(
       `https://music.163.com/api/search/get/web?s=${encodeURIComponent(q)}&type=1&limit=8&offset=0`
     )
@@ -1469,18 +1501,161 @@ async function fetchLyricsNetease(title: string, artist: string): Promise<LyricL
     for (const s of songs) {
       if (!s?.id || seen.has(s.id)) continue
       seen.add(s.id)
-      candidates.push({ id: s.id, name: String(s.name ?? ''), artists: (s.artists ?? []).map((a) => a.name).join('/') })
+      const c = {
+        id: s.id,
+        name: String(s.name ?? ''),
+        artists: (s.artists ?? []).map((a) => a.name).join('/'),
+        duration: normDuration(s.duration),
+        score: 0
+      }
+      c.score = scoreLyricCandidate(c, title, artist, duration)
+      candidates.push(c)
     }
-    if (candidates.length >= 10) break
+    if (candidates.some((c) => c.score >= 140)) break
   }
-  candidates.sort((x, y) => scoreCandidate(y, title, artist) - scoreCandidate(x, title, artist))
-  for (const c of candidates.slice(0, 3)) {
+  const usable = candidates.filter((c) => c.score >= 30).sort((x, y) => y.score - x.score)
+  for (const c of usable.slice(0, 3)) {
     const j = await fetchJson(`https://music.163.com/api/song/lyric?os=pc&id=${c.id}&lv=-1&kv=-1&tv=-1`)
     const raw = String((j?.lrc as { lyric?: string } | undefined)?.lyric ?? '')
     const lines = parseLrc(raw)
-    if (lines.length >= 5) return lines
+    if (lines.length >= 5) return { lines, score: c.score }
   }
-  return []
+  return null
+}
+
+interface QqSong {
+  songmid?: string
+  songname?: string
+  singer?: { name?: string }[]
+  interval?: number
+}
+
+async function fetchLyricsQq(title: string, artist: string, duration = 0): Promise<LyricHit | null> {
+  const candidates: { mid: string; name: string; artists: string; duration: number; score: number }[] = []
+  const seen = new Set<string>()
+  for (const q of queryVariants(title, artist).slice(0, 2)) {
+    const j = await fetchJson(
+      `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=${encodeURIComponent(q)}&format=json&p=1&n=8`
+    )
+    const list =
+      ((j?.data as { song?: { list?: QqSong[] } } | undefined)?.song?.list as QqSong[] | undefined) ?? []
+    for (const s of list) {
+      const mid = String(s.songmid ?? '')
+      if (!mid || seen.has(mid)) continue
+      seen.add(mid)
+      const c = {
+        mid,
+        name: String(s.songname ?? ''),
+        artists: (s.singer ?? []).map((a) => a.name ?? '').join('/'),
+        duration: normDuration(s.interval),
+        score: 0
+      }
+      c.score = scoreLyricCandidate(c, title, artist, duration)
+      candidates.push(c)
+    }
+    if (candidates.some((c) => c.score >= 140)) break
+  }
+  const usable = candidates.filter((c) => c.score >= 30).sort((x, y) => y.score - x.score)
+  for (const c of usable.slice(0, 3)) {
+    const j = await fetchJson(
+      `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(c.mid)}&format=json&nobase64=1`
+    )
+    const raw = decodeHtmlEntities(String(j?.lyric ?? ''))
+    const lines = parseLrc(raw)
+    if (lines.length >= 5) return { lines, score: c.score }
+  }
+  return null
+}
+
+interface KgSearchSong {
+  FileHash?: string
+  SongName?: string
+  SingerName?: string
+  Duration?: number
+  FileName?: string
+}
+
+interface KgLyricCandidate {
+  id?: string | number
+  accesskey?: string
+  singer?: string
+  song?: string
+  duration?: number
+}
+
+/**
+ * 酷狗：先 song_search_v2 取准确 hash/时长/歌手，再拿 hash 去 krcs 换歌词候选。
+ * 直接 krcs 纯关键词搜索会返回歌手/歌名字段错位或 40 秒试听片段，必须以 hash 结果为准。
+ */
+async function fetchLyricsKugou(title: string, artist: string, duration = 0): Promise<LyricHit | null> {
+  const base = baseTitle(title) || title
+  const queries: string[] = []
+  const addQ = (s: string): void => {
+    const v = s.replace(/\s+/g, ' ').trim()
+    if (v && !queries.includes(v)) queries.push(v)
+  }
+  addQ(`${base} ${artist}`)
+  addQ(`${title} ${artist}`)
+  const seen = new Set<string>()
+  const songs: { hash: string; name: string; artists: string; duration: number; score: number }[] = []
+  for (const q of queries) {
+    const j = await fetchJson(
+      `https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(q)}&page=1&pagesize=6&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0`
+    )
+    const list = ((j?.data as { lists?: KgSearchSong[] } | undefined)?.lists as KgSearchSong[] | undefined) ?? []
+    for (const s of list) {
+      const hash = String(s.FileHash ?? '')
+      if (!hash || seen.has(hash)) continue
+      seen.add(hash)
+      const c = {
+        hash,
+        name: String(s.SongName ?? s.FileName ?? ''),
+        artists: String(s.SingerName ?? ''),
+        duration: normDuration(s.Duration),
+        score: 0
+      }
+      c.score = scoreLyricCandidate(c, title, artist, duration)
+      songs.push(c)
+    }
+    if (songs.some((s) => s.score >= 140)) break
+  }
+  const usableSongs = songs.filter((s) => s.score >= 30).sort((x, y) => y.score - x.score)
+  for (const song of usableSongs.slice(0, 2)) {
+    const kw = artist ? `${base} - ${artist}` : base
+    const kr = await fetchJson(
+      `https://krcs.kugou.com/search?ver=1&man=yes&client=pc&keyword=${encodeURIComponent(kw)}&hash=${encodeURIComponent(song.hash)}&duration=${Math.round(song.duration * 1000)}`
+    )
+    const cands = (
+      ((kr?.candidates ?? []) as KgLyricCandidate[]).filter((c) => c && c.id !== undefined && c.accesskey) ?? []
+    )
+      .map((c) => {
+        const item = {
+          id: String(c.id),
+          accesskey: String(c.accesskey),
+          name: String(c.song ?? ''),
+          artists: String(c.singer ?? ''),
+          duration: normDuration(c.duration),
+          score: 0
+        }
+        item.score = scoreLyricCandidate(item, title, artist, duration)
+        return item
+      })
+      .filter((c) => c.score >= 30)
+      .sort((x, y) => y.score - x.score)
+    for (const c of cands.slice(0, 2)) {
+      const dl = await fetchJson(
+        `https://lyrics.kugou.com/download?ver=1&client=pc&id=${encodeURIComponent(c.id)}&accesskey=${encodeURIComponent(c.accesskey)}&fmt=lrc&charset=utf8`
+      )
+      const content = String(dl?.content ?? '')
+      if (!content) continue
+      const raw = /\[\d+:\d+/.test(content)
+        ? content
+        : Buffer.from(content, 'base64').toString('utf8')
+      const lines = parseLrc(raw)
+      if (lines.length >= 5) return { lines, score: Math.max(song.score, c.score) }
+    }
+  }
+  return null
 }
 
 interface LrclibItem {
@@ -1493,11 +1668,16 @@ interface LrclibItem {
   plainLyrics?: string | null
 }
 
-function scoreLrclib(c: LrclibItem, title: string, artist: string): number {
-  const s = scoreCandidate(
-    { name: String(c.trackName ?? ''), artists: String(c.artistName ?? '') },
+function scoreLrclib(c: LrclibItem, title: string, artist: string, duration = 0): number {
+  const s = scoreLyricCandidate(
+    {
+      name: String(c.trackName ?? ''),
+      artists: String(c.artistName ?? ''),
+      duration: normDuration(c.duration)
+    },
     title,
-    artist
+    artist,
+    duration
   )
   // 同步歌词（带时间戳）优先；纯文本词没有时间轴，灵动岛用不了
   return s + (c.syncedLyrics ? 20 : 0)
@@ -1505,20 +1685,25 @@ function scoreLrclib(c: LrclibItem, title: string, artist: string): number {
 
 /**
  * LRCLIB 开放歌词库（无 key、无需登录，要求应用 UA 标识）。
- * 与网易云并行取词：中文歌网易云覆盖更广，外文/独立音乐 LRCLIB 更好，
- * 两源互为备份，避免单一接口失效导致歌词全空。
+ * 作为国内三源（网易云/QQ音乐/酷狗）都没词时的兜底，外文/独立音乐覆盖更好。
  */
-async function fetchLyricsLrclib(title: string, artist: string): Promise<LyricLine[]> {
+async function fetchLyricsLrclib(title: string, artist: string, duration = 0): Promise<LyricHit | null> {
   const queries = [
     `https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist }).toString()}`,
     `https://lrclib.net/api/search?${new URLSearchParams({ q: `${title} ${artist}`.trim() }).toString()}`
   ]
+  const base = baseTitle(title)
+  if (base && base !== title) {
+    queries.push(
+      `https://lrclib.net/api/search?${new URLSearchParams({ q: `${base} ${artist}`.trim() }).toString()}`
+    )
+  }
   const seen = new Set<number>()
   const items: LrclibItem[] = []
   for (const url of queries) {
     const j = await fetchJsonUnknown(url, undefined, 4000)
-    // 网络不可达（null 而非空数组）：立即放弃，别让第二个查询再白等一轮
-    if (j === null) return []
+    // 网络不可达（null 而非空数组）：立即放弃，别让后面的查询再白等超时
+    if (j === null) return null
     if (!Array.isArray(j)) continue
     for (const raw of j as LrclibItem[]) {
       const it = raw as LrclibItem | null
@@ -1528,18 +1713,18 @@ async function fetchLyricsLrclib(title: string, artist: string): Promise<LyricLi
     }
     if (items.length >= 8) break
   }
-  items.sort((a, b) => scoreLrclib(b, title, artist) - scoreLrclib(a, title, artist))
+  items.sort((a, b) => scoreLrclib(b, title, artist, duration) - scoreLrclib(a, title, artist, duration))
   for (const it of items.slice(0, 3)) {
     if (it.instrumental || !it.syncedLyrics) continue
     const lines = parseLrc(it.syncedLyrics)
-    if (lines.length >= 5) return lines
+    if (lines.length >= 5) return { lines, score: scoreLrclib(it, title, artist, duration) }
   }
-  return []
+  return null
 }
 
 /**
  * LRCLIB 在本机网络（国内）经常不可达：连续失败 3 次即熔断，
- * 本次运行不再尝试，避免每首歌都白等 8 秒超时。
+ * 本次运行不再尝试，避免每首歌都白等超时。
  */
 let lrclibMisses = 0
 const LRCLIB_MAX_MISSES = 3
@@ -1560,7 +1745,28 @@ function applyLyrics(key: string, lines: LyricLine[]): void {
   broadcast(IPC.islandLyrics, { key, lines })
 }
 
-async function ensureLyrics(title: string, artist: string): Promise<void> {
+function clearLyricRetry(): void {
+  if (lyricRetryTimer) {
+    clearTimeout(lyricRetryTimer)
+    lyricRetryTimer = null
+  }
+}
+
+function scheduleLyricRetry(title: string, artist: string, dur: number): void {
+  if (lyricRetryTimer || lyricRetryCount >= LYRIC_RETRY_DELAYS.length) return
+  const songKey = `${title}|${artist}`
+  const delay = LYRIC_RETRY_DELAYS[lyricRetryCount]
+  lyricRetryCount++
+  lyricRetryTimer = setTimeout(() => {
+    lyricRetryTimer = null
+    if (songKey !== lastLyricSong || !lyricsEnabled()) return
+    if (lyricKey === songKey && lyricLines.length) return
+    void ensureLyrics(title, artist, dur)
+  }, delay)
+  lyricRetryTimer.unref?.()
+}
+
+async function ensureLyrics(title: string, artist: string, dur = 0): Promise<void> {
   const key = `${title}|${artist}`
   const seq = ++lyricSeq
   const cached = lyricCache.get(key)
@@ -1575,37 +1781,86 @@ async function ensureLyrics(title: string, artist: string): Promise<void> {
   lyricLines = []
   broadcast(IPC.islandLyrics, { key: '', lines: [] })
 
-  // 网易云结果立即上屏（国内网络快且中文覆盖好），LRCLIB 只做后台补位
-  const netease = await fetchLyricsNetease(title, artist).catch(() => [] as LyricLine[])
-  if (seq !== lyricSeq) return
-  if (netease.length >= 5) {
-    applyLyrics(key, netease)
-    if (lrclibMisses < LRCLIB_MAX_MISSES) {
-      // 不阻塞出词：若 LRCLIB 拿到明显更全的词再原地升级
-      void fetchLyricsLrclib(title, artist)
-        .then((lrclib) => {
-          if (lrclib.length) lrclibMisses = 0
-          else lrclibMisses++
-          if (seq !== lyricSeq || lrclib.length < netease.length + 5) return
-          applyLyrics(key, lrclib)
-        })
-        .catch(() => {
-          lrclibMisses++
-        })
+  // 国内三源并行：高置信度（歌名+歌手对得上）的结果先回来先上屏；
+  // 低置信度（如网易云版权缺失只搜到翻唱）先压着，等其余源或全部结束后再兜底，
+  // 避免先闪一下翻唱歌词再被正确结果替换。
+  let best: LyricHit | null = null
+  let shown = false
+  const consider = (hit: LyricHit | null): void => {
+    if (seq !== lyricSeq || !hit || hit.lines.length < 5) return
+    if (
+      best &&
+      !(
+        hit.score > best.score ||
+        (hit.score === best.score && hit.lines.length > best.lines.length + 4)
+      )
+    ) {
+      return
     }
+    best = hit
+    if (hit.score >= 130) {
+      shown = true
+      applyLyrics(key, hit.lines)
+    }
+  }
+  const tasks = [
+    fetchLyricsNetease(title, artist, dur).catch(() => null),
+    fetchLyricsQq(title, artist, dur).catch(() => null),
+    fetchLyricsKugou(title, artist, dur).catch(() => null)
+  ]
+  await Promise.all(
+    tasks.map((p) =>
+      p
+        .then((hit) => {
+          consider(hit)
+        })
+        .catch(() => {})
+    )
+  )
+  if (seq !== lyricSeq) return
+
+  // 闭包里会持续更新 best，这里显式取快照避免 TS 把变量收窄成 null
+  const initial = best as LyricHit | null
+  if (!initial) {
+    // 国内三源都没词：退而等 LRCLIB
+    if (lrclibMisses < LRCLIB_MAX_MISSES) {
+      const lrclib = await fetchLyricsLrclib(title, artist, dur).catch(() => null)
+      if (seq !== lyricSeq) return
+      if (lrclib && lrclib.lines.length >= 5) {
+        lrclibMisses = 0
+        applyLyrics(key, lrclib.lines)
+        return
+      }
+      lrclibMisses++
+    }
+    applyLyrics(key, [])
+    scheduleLyricRetry(title, artist, dur)
     return
   }
 
-  // 网易云没词（外文歌/没收录）：退而等 LRCLIB
-  if (lrclibMisses >= LRCLIB_MAX_MISSES) {
-    applyLyrics(key, netease)
-    return
+  if (!shown) applyLyrics(key, initial.lines)
+
+  // 只有低置信度结果：LRCLIB 后台补位，拿到更匹配的再原地升级
+  if (initial.score < 130 && lrclibMisses < LRCLIB_MAX_MISSES) {
+    void fetchLyricsLrclib(title, artist, dur)
+      .then((lrclib) => {
+        if (lrclib && lrclib.lines.length >= 5) {
+          lrclibMisses = 0
+          if (seq !== lyricSeq) return
+          if (
+            lrclib.score > initial.score ||
+            (lrclib.score === initial.score && lrclib.lines.length > initial.lines.length + 4)
+          ) {
+            applyLyrics(key, lrclib.lines)
+          }
+        } else {
+          lrclibMisses++
+        }
+      })
+      .catch(() => {
+        lrclibMisses++
+      })
   }
-  const lrclib = await fetchLyricsLrclib(title, artist).catch(() => [] as LyricLine[])
-  if (lrclib.length) lrclibMisses = 0
-  else lrclibMisses++
-  if (seq !== lyricSeq) return
-  applyLyrics(key, lrclib.length > netease.length ? lrclib : netease)
 }
 
 export function getIslandLyrics(): IslandLyrics {
@@ -1767,6 +2022,8 @@ export function initIsland(): void {
   ipcMain.handle(IPC.islandGetLyrics, () => getIslandLyrics())
   // 渲染端打开歌词开关：重置换曲标记，下一个媒体帧（≤1s）自动按当前歌曲重新取词
   ipcMain.on(IPC.islandLyricsRefresh, () => {
+    clearLyricRetry()
+    lyricRetryCount = 0
     lastLyricSong = ''
   })
   ipcMain.on(IPC.islandMediaAction, (_e, action: string) => {

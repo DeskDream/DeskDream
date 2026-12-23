@@ -15,6 +15,7 @@ import type {
   UiSaveResult
 } from '../shared/plugin-ui'
 import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
+import type { PetActionMeta, PetCommand } from '../shared/petActions'
 
 export type { DeclarativeSkin, DeclarativeUi, SkinDraft, SkinSaveResult, SkinTokens, UiDraft, UiSaveResult }
 
@@ -228,6 +229,15 @@ const api = {
   petHide: (): void => {
     ipcRenderer.send(IPC.petHide)
   },
+  /** 控制中心试播桌宠动作（转发给桌宠窗口） */
+  petCommand: (cmd: PetCommand): void => {
+    ipcRenderer.send(IPC.petCommand, cmd)
+  },
+  onPetCommand: (cb: (cmd: PetCommand) => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, cmd: PetCommand): void => cb(cmd)
+    ipcRenderer.on(IPC.petCommand, listener)
+    return () => ipcRenderer.removeListener(IPC.petCommand, listener)
+  },
   petInfo: (): Promise<{
     workArea: { x: number; y: number; width: number; height: number }
     width: number
@@ -271,6 +281,7 @@ const api = {
       motions: string[]
       thumb: string | null
       builtin: boolean
+      actions: PetActionMeta
     }[]
   > => ipcRenderer.invoke(IPC.petModels),
   /** 导入本地模型文件夹（Live2D / MMD，复制进用户目录并生成缩略图） */
@@ -286,6 +297,7 @@ const api = {
       motions: string[]
       thumb: string | null
       builtin: boolean
+      actions: PetActionMeta
     }
   }> => ipcRenderer.invoke(IPC.petImportModel),
   /** 给指定 MMD 模型追加 VMD 动作（.vmd 或只含动作的 zip / rar） */
@@ -308,6 +320,7 @@ const api = {
       motions: string[]
       thumb: string | null
       builtin: boolean
+      actions: PetActionMeta
     }
   }> => ipcRenderer.invoke(IPC.petImportArchive),
   /** 删除用户导入的桌宠模型（内置 / 默认模型不可删） */

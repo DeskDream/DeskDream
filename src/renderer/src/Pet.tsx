@@ -4,12 +4,22 @@ import { saveConfig } from './configStore'
 import { accelKeys } from '../../shared/hotkeys'
 import type { PetMode } from '../../shared/types'
 import ThreeStage from './ThreeStage'
-import type { PetBodyPart as BodyPart, PetExprKind as ExprKind } from './petStageTypes'
+import type {
+  PetBodyPart as BodyPart,
+  PetExprKind as ExprKind,
+  PetStageController
+} from './petStageTypes'
 import { ensureLive2DCore } from './live2dCore'
 import { useT } from './i18n'
 import type { MsgKey } from '../../shared/locales'
 import { decideBehavior, SittingClock, type PetActivity } from './petBehavior'
 import { useAudioBeat } from './useAudioBeat'
+import {
+  emptyPetActionMeta,
+  type PetActionMeta,
+  type PetActionSlot,
+  type PetCommand
+} from '../../shared/petActions'
 
 type Mode = 'idle' | 'drag' | 'fall' | 'sleep'
 
@@ -22,6 +32,8 @@ interface PetModel {
   motions?: string[]
   /** 预渲染缩略图（悬浮球形态展示用，可能没有） */
   thumb?: string | null
+  /** 动作目录 / 表情分组 / 语义槽位 */
+  actions: PetActionMeta
 }
 
 /** 台词全部走词条：桌宠窗口与其它窗口共用同一份翻译，切语言即时生效 */
@@ -86,7 +98,7 @@ interface L2DModel {
       /** 语音保护补丁标记（防重复包装） */
       voiceKeepPatched?: boolean
       /** 动作组定义表，key 是组名（Idle / TapHead / TapBody…各模型自带） */
-      definitions: Record<string, unknown> | undefined
+      definitions: Record<string, unknown[] | undefined> | undefined
       /** 表情管理器（不是所有模型都有） */
       expressionManager: {
         startRandomMotion(): unknown
@@ -120,17 +132,15 @@ interface PetModelConfig {
   DefaultParams?: Record<string, number>
   /** 整体姿态微调角度（度）：用于把画死的前倾站姿在视觉上掰正 */
   PoseTilt?: number
-  /** 表情分组：Expressions 数组下标（按情境分池；emotion 为全部情绪兜底） */
-  ExpressionGroups?: Partial<Record<ExprKind, number[]>>
 }
 
 function Live2dStage(props: {
   url: string
-  motionRef: React.MutableRefObject<(() => void) | null>
-  /** 点击探测：把屏幕坐标换算成模型部位，并触发该部位自带的动作组 */
+  ctlRef?: React.MutableRefObject<PetStageController | null>
+  /** 点击探测：把屏幕坐标换算成模型部位（动作由控制器按语义播放） */
   probeRef?: React.MutableRefObject<((clientX: number, clientY: number) => BodyPart) | null>
-  /** 随机切一个模型自带表情（kind 选情绪或手势；没有表情配置的模型为 no-op） */
-  exprRef?: React.MutableRefObject<((kind?: ExprKind) => void) | null>
+  /** 动作/表情元数据：语义槽位与表情分组 */
+  meta: PetActionMeta
   /** 是否启用全屏视线跟随（缩略图窗口关闭，保证截图稳定） */
   gaze?: boolean
   /** 被其他窗口完全遮挡：暂停渲染循环，露出后恢复 */
@@ -138,7 +148,7 @@ function Live2dStage(props: {
   /** 模型加载完成回调（缩略图窗口用它等待首帧截图） */
   onLoaded?: () => void
 }): React.JSX.Element {
-  const { url, motionRef, probeRef, exprRef, gaze = true, paused = false, onLoaded } = props
+  const { url, ctlRef, probeRef, meta, gaze = true, paused = false, onLoaded } = props
   const t = useT()
   const holderRef = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState(false)
@@ -158,6 +168,7 @@ function Live2dStage(props: {
     let readyTimer = 0
     let app: { destroy(removeView?: boolean): void } | null = null
     let model: L2DModel | null = null
+    let exprResetTimer = 0
     /** 加载完成后挂上的事件解绑器，统一在 effect 清理阶段执行 */
     const cleanups: (() => void)[] = []
     // 切换模型时清掉上一次的失败态：某个模型加载失败不应粘住后续切换
@@ -226,10 +237,6 @@ function Live2dStage(props: {
         model = m
         fit()
         stage.stage.addChild(m as unknown as import('pixi.js').DisplayObject)
-        motionRef.current = () => {
-          void m.internalModel.motionManager.startRandomMotion().catch(() => {})
-        }
-
         /* 固定造型：DefaultParams 每帧覆写（绕开 motion/表情管线直接写参数），
          * 不做任何换装/轮换 —— 桌宠形象一次定死，只保留眨眼视线等基础动效 */
         const cfg = await fetch(url)
@@ -256,34 +263,7 @@ function Live2dStage(props: {
           }
         })
 
-        // 表情系统：模型带 Expressions 时随机切情绪/手势表情，约 3 秒后自动复位
         const exprMgr = m.internalModel.motionManager.expressionManager
-        if (exprRef) {
-          exprRef.current = (kind = 'emotion'): void => {
-            if (!exprMgr) return
-            const total = exprMgr.definitions?.length ?? 0
-            const groups = cfg?.ExpressionGroups
-            const pool = groups?.[kind] ?? groups?.emotion
-            const list = pool?.length
-              ? pool.filter((i) => i >= 0 && i < total)
-              : Array.from({ length: total }, (_, i) => i)
-            if (!list.length) return
-            try {
-              const idx = list[Math.floor(Math.random() * list.length)]
-              exprMgr.setExpression(idx)
-              window.setTimeout(() => {
-                if (disposed) return
-                try {
-                  exprMgr.resetExpression()
-                } catch {
-                  /* 模型销毁瞬间忽略 */
-                }
-              }, 3200)
-            } catch {
-              /* 忽略 */
-            }
-          }
-        }
         /* 缩略图窗口要等模型真正画出非透明像素再通知宿主截图：
          * 8192 大贴图首次上传可能耗时数秒，固定延时截出来是空白背景 */
         if (onLoaded) {
@@ -326,18 +306,6 @@ function Live2dStage(props: {
           return 'body'
         }
 
-        /** 部位 → 模型自带的动作组：优先匹配含部位名的组，其次任意 Tap 组 */
-        const pickTapGroup = (part: Exclude<BodyPart, 'other'>): string | undefined => {
-          const defs = m.internalModel.motionManager.definitions
-          if (!defs) return undefined
-          const groups = Object.keys(defs)
-          const lower = part.toLowerCase()
-          return (
-            groups.find((g) => g.toLowerCase().includes(lower)) ??
-            groups.find((g) => g.toLowerCase().includes('tap'))
-          )
-        }
-
         // 语音保护：pixi-live2d-display 在 startMotion 开头无条件 dispose 上一条动作
         // 语音（SoundManager.dispose(currentAudio)）。动作普遍比语音短，动作播完回落
         // Idle（Idle 无 Sound）时，语音会被立即掐断（如"吓我一跳"只读到 1.2s）。
@@ -359,6 +327,76 @@ function Live2dStage(props: {
             })
           }
         }
+
+        /* ---------- 语义动作控制器：按名字播动作组 / 按情境选表情 ---------- */
+        const motionDefs = (): Record<string, unknown[] | undefined> | undefined => mm?.definitions
+        const validMotionIds = (ids: string[]): string[] => {
+          const defs = motionDefs()
+          return ids.filter((id) => Array.isArray(defs?.[id]) && (defs?.[id]?.length ?? 0) > 0)
+        }
+        const startGroup = (group: string, force: boolean): boolean => {
+          const defs = motionDefs()?.[group]
+          if (!Array.isArray(defs) || !defs.length) return false
+          const index = Math.floor(Math.random() * defs.length)
+          // MotionPriority: NORMAL=2, FORCE=3；必须传 group，否则库内直接返回 false
+          void mm.startMotion(group, index, force ? 3 : 2).catch(() => {})
+          return true
+        }
+        const setExpressionIds = (ids: string[]): boolean => {
+          if (!exprMgr) return false
+          const total = exprMgr.definitions?.length ?? 0
+          const pool = ids.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < total)
+          if (!pool.length) return false
+          try {
+            exprMgr.setExpression(pool[Math.floor(Math.random() * pool.length)])
+            window.clearTimeout(exprResetTimer)
+            exprResetTimer = window.setTimeout(() => {
+              if (disposed) return
+              try {
+                exprMgr.resetExpression()
+              } catch {
+                /* 模型销毁瞬间忽略 */
+              }
+            }, 3200)
+            return true
+          } catch {
+            return false
+          }
+        }
+        const express = (kind: ExprKind = 'emotion'): void => {
+          if (!exprMgr) return
+          const total = exprMgr.definitions?.length ?? 0
+          const groups = meta.exprGroups
+          const pool = groups[kind]?.length ? groups[kind] : groups.emotion
+          if (pool?.length && setExpressionIds(pool)) return
+          if (total > 0) setExpressionIds(Array.from({ length: total }, (_, i) => String(i)))
+        }
+        const playAction = (actionId: string): void => {
+          startGroup(actionId, true)
+        }
+        const react = (slot: PetActionSlot, fallbackExpr?: ExprKind): void => {
+          const binding = meta.slots?.[slot]
+          const exprApplied = binding?.expressions?.length ? setExpressionIds(binding.expressions) : false
+          if (!exprApplied && fallbackExpr) express(fallbackExpr)
+          let motions = validMotionIds(binding?.motions ?? [])
+          // 未配置部位动作的模型：沿用旧的「部位名 / Tap 组」兜底
+          if (!motions.length && slot.startsWith('tap.')) {
+            const part = slot.slice(4).toLowerCase()
+            const groups = Object.keys(motionDefs() ?? {})
+            const legacy =
+              groups.find((g) => g.toLowerCase().includes(part)) ??
+              groups.find((g) => g.toLowerCase().includes('tap'))
+            if (legacy) motions = [legacy]
+          }
+          // 未配置随机动作时，从动作目录里任选一个
+          if (!motions.length && slot === 'wiggle') {
+            motions = validMotionIds(meta.catalog.map((a) => a.id))
+          }
+          if (!motions.length) return
+          const group = motions[Math.floor(Math.random() * motions.length)]
+          startGroup(group, slot === 'wiggle' || slot.startsWith('tap.') || slot === 'drag')
+        }
+        if (ctlRef) ctlRef.current = { react, playAction, express }
 
         if (probeRef) {
           probeRef.current = (clientX: number, clientY: number): BodyPart => {
@@ -387,8 +425,6 @@ function Live2dStage(props: {
                 else part = 'head'
               }
             }
-            if (part === 'other') return part
-            void model.internalModel.motionManager.startRandomMotion(pickTapGroup(part)).catch(() => {})
             return part
           }
         }
@@ -420,9 +456,9 @@ function Live2dStage(props: {
     return () => {
       disposed = true
       window.clearTimeout(readyTimer)
-      motionRef.current = null
+      window.clearTimeout(exprResetTimer)
+      if (ctlRef) ctlRef.current = null
       if (probeRef) probeRef.current = null
-      if (exprRef) exprRef.current = null
       window.removeEventListener('resize', onResize)
       for (const fn of cleanups) fn()
       tickerRef.current = null
@@ -450,9 +486,8 @@ interface ImagePetManifest {
 function ImagePetStage(props: {
   /** pet.json 清单的协议 URL */
   url: string
-  motionRef: React.MutableRefObject<(() => void) | null>
+  ctlRef?: React.MutableRefObject<PetStageController | null>
   probeRef?: React.MutableRefObject<((clientX: number, clientY: number) => BodyPart) | null>
-  exprRef?: React.MutableRefObject<((kind?: ExprKind) => void) | null>
   /** 是否启用全屏视线跟随（缩略图窗口关闭） */
   gaze?: boolean
   /** 睡觉时常闭眼、停呼吸动画 */
@@ -460,7 +495,7 @@ function ImagePetStage(props: {
   /** 帧首次上屏回调（缩略图窗口用它等待截图） */
   onLoaded?: () => void
 }): React.JSX.Element {
-  const { url, motionRef, probeRef, exprRef, gaze = true, sleeping = false, onLoaded } = props
+  const { url, ctlRef, probeRef, gaze = true, sleeping = false, onLoaded } = props
   const t = useT()
   const holderRef = useRef<HTMLDivElement>(null)
   const gazeRef = useRef<HTMLDivElement>(null)
@@ -508,22 +543,38 @@ function ImagePetStage(props: {
   useEffect(() => {
     if (!frames) return
     onLoaded?.()
-    if (exprRef) {
-      exprRef.current = (): void => {
-        const pool = ['happy', 'surprised', 'shy'].filter((k) => frames[k])
-        if (!pool.length || exprLockRef.current) return
-        exprLockRef.current = true
-        showFrame(pool[Math.floor(Math.random() * pool.length)])
-        window.setTimeout(() => {
-          if (!sleeping) showFrame('open')
-          exprLockRef.current = false
-        }, 1400)
-      }
+    const bounceOnce = (): void => {
+      setBounce(true)
+      window.setTimeout(() => setBounce(false), 520)
     }
-    if (motionRef) {
-      motionRef.current = (): void => {
-        setBounce(true)
-        window.setTimeout(() => setBounce(false), 520)
+    const showExprFrame = (kind?: ExprKind): void => {
+      const pool = ['happy', 'surprised', 'shy'].filter((k) => frames[k])
+      if (!pool.length || exprLockRef.current) return
+      const prefer: Partial<Record<ExprKind, string>> = {
+        happy: 'happy',
+        shy: 'shy',
+        sweat: 'surprised',
+        surprised: 'surprised',
+        dizzy: 'surprised',
+        gloomy: 'surprised'
+      }
+      const wanted = kind ? prefer[kind] : undefined
+      const pick = wanted && frames[wanted] ? wanted : pool[Math.floor(Math.random() * pool.length)]
+      exprLockRef.current = true
+      showFrame(pick)
+      window.setTimeout(() => {
+        if (!sleeping) showFrame('open')
+        exprLockRef.current = false
+      }, 1400)
+    }
+    if (ctlRef) {
+      ctlRef.current = {
+        react: (_slot, fallbackExpr) => {
+          bounceOnce()
+          showExprFrame(fallbackExpr)
+        },
+        playAction: () => bounceOnce(),
+        express: (kind) => showExprFrame(kind)
       }
     }
     if (probeRef) {
@@ -536,6 +587,10 @@ function ImagePetStage(props: {
         if (ry < 0.55) return 'mouth'
         return 'body'
       }
+    }
+    return () => {
+      if (ctlRef) ctlRef.current = null
+      if (probeRef) probeRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frames, sleeping])
@@ -609,7 +664,7 @@ function ImagePetStage(props: {
 function PetThumb(): React.JSX.Element {
   const thumbId = new URLSearchParams(window.location.search).get('thumb') ?? ''
   const [model, setModel] = useState<PetModel | null>(null)
-  const nullRef = useRef<(() => void) | null>(null)
+  const nullRef = useRef<PetStageController | null>(null)
   /** 主进程监听这条日志后再截图（内容上屏后 400ms） */
   const ready = (): void => console.log('[pet-thumb] ready')
 
@@ -622,13 +677,22 @@ function PetThumb(): React.JSX.Element {
 
   return (
     <div className="pet-thumb-root">
-      {model?.kind === 'image' && <ImagePetStage url={model.url} motionRef={nullRef} gaze={false} onLoaded={ready} />}
-      {model?.kind === 'live2d' && <Live2dStage url={model.url} motionRef={nullRef} gaze={false} onLoaded={ready} />}
+      {model?.kind === 'image' && <ImagePetStage url={model.url} ctlRef={nullRef} gaze={false} onLoaded={ready} />}
+      {model?.kind === 'live2d' && (
+        <Live2dStage
+          url={model.url}
+          ctlRef={nullRef}
+          meta={model.actions ?? emptyPetActionMeta()}
+          gaze={false}
+          onLoaded={ready}
+        />
+      )}
       {model?.kind === 'mmd' && (
         <ThreeStage
           url={model.url}
           motions={model.motions}
-          motionRef={nullRef}
+          ctlRef={nullRef}
+          meta={model.actions ?? emptyPetActionMeta()}
           gaze={false}
           yaw={loadPetYaw(model.id)}
           onLoaded={ready}
@@ -674,9 +738,8 @@ function PetMain(): React.JSX.Element {
   })
   const ignoreRef = useRef(true)
   const bubbleTimer = useRef(0)
-  const motionRef = useRef<(() => void) | null>(null)
+  const ctlRef = useRef<PetStageController | null>(null)
   const probeRef = useRef<((clientX: number, clientY: number) => BodyPart) | null>(null)
-  const exprRef = useRef<((kind?: ExprKind) => void) | null>(null)
 
   const setForm = (m: PetMode): void => {
     formRef.current = m
@@ -927,11 +990,14 @@ function PetMain(): React.JSX.Element {
       }
       setMode('idle')
       if (!e) return
-      // 原地点击：命中部位 → 模型自带部位动作 + 部位台词；没摸到具体部位 → 随机动作
+      // 原地点击：命中部位 → 语义部位动作 + 情境表情；没摸到具体部位 → 随机互动
       const part = probeRef.current?.(e.clientX, e.clientY) ?? 'other'
-      if (part === 'other') motionRef.current?.()
-      // 情境表情：头=开心、嘴=馋、身体=手势，没戳中=随机情绪
-      exprRef.current?.(part === 'body' ? 'gesture' : part === 'mouth' ? 'greedy' : part === 'head' ? 'happy' : 'emotion')
+      if (part === 'other') {
+        ctlRef.current?.react('wiggle', 'emotion')
+      } else {
+        const exprKind: ExprKind = part === 'body' ? 'gesture' : part === 'mouth' ? 'greedy' : 'happy'
+        ctlRef.current?.react(`tap.${part}` as PetActionSlot, exprKind)
+      }
       say(part === 'other' ? randLine(bubblesRef.current) : t(randKey(PART_LINE_KEYS[part])))
       setSquash(true)
       window.setTimeout(() => setSquash(false), 320)
@@ -963,7 +1029,7 @@ function PetMain(): React.JSX.Element {
       const dy = e.screenY - d.startY
       if (!d.said && Math.abs(dx) + Math.abs(dy) > 14) {
         d.said = true
-        exprRef.current?.('sweat')
+        ctlRef.current?.react('drag', 'sweat')
         say(t(randKey(DRAG_KEYS)))
       }
       d.moved = Math.max(d.moved, Math.abs(dx) + Math.abs(dy))
@@ -998,7 +1064,7 @@ function PetMain(): React.JSX.Element {
         moveWin(p.x, floorY())
         setMode('idle')
         setSquash(true)
-        exprRef.current?.('dizzy')
+        ctlRef.current?.express('dizzy')
         say(t(randKey(FALL_KEYS)))
         window.setTimeout(() => setSquash(false), 320)
         return
@@ -1019,9 +1085,8 @@ function PetMain(): React.JSX.Element {
       const now = Date.now()
       pokeTimes.current = [...pokeTimes.current.filter((t) => now - t < 3000), now]
       if (pokeTimes.current.length === 4 && modeRef.current === 'idle') {
-        exprRef.current?.('gloomy')
+        ctlRef.current?.react('wiggle', 'gloomy')
         say(t(randKey(POKE_KEYS)))
-        motionRef.current?.()
       }
     }
     window.addEventListener('mousedown', onDown, true)
@@ -1216,6 +1281,8 @@ function PetMain(): React.JSX.Element {
   const roamStepRef = useRef(roamStep)
   roamStepRef.current = roamStep
   const startedTickRef = useRef(false)
+  /** 上一次决策结果：用于只在进入专注等状态时切一次表情 */
+  const prevActivityRef = useRef<PetActivity>('idle')
   /** 自上次决策以来出现过的新节拍数（真节拍，不再是能量阈值） */
   const seenBeatRef = useRef(0)
 
@@ -1240,11 +1307,14 @@ function PetMain(): React.JSX.Element {
         lastTalkAt: lastTalkRef.current
       })
       setActivity(d.activity)
+      const prevActivity = prevActivityRef.current
+      prevActivityRef.current = d.activity
 
       // 状态 → 窗口姿态：打盹映射到 sleep，其余恢复 idle
       if (d.activity === 'doze') {
         if (modeRef.current === 'idle') {
           setMode('sleep')
+          ctlRef.current?.react('sleep', 'sleepy')
           if (d.line) {
             lastTalkRef.current = Date.now()
             sayRef.current(tRef.current(d.line))
@@ -1260,20 +1330,25 @@ function PetMain(): React.JSX.Element {
       }
       if (d.activity === 'greet') {
         greetedRef.current = true
-        exprRef.current?.('happy')
-        motionRef.current?.()
+        ctlRef.current?.react('greet', 'happy')
       }
       if (d.activity === 'stretch') {
-        exprRef.current?.('happy')
-        motionRef.current?.()
+        ctlRef.current?.react('stretch', 'happy')
+      }
+      if (d.activity === 'groove') {
+        ctlRef.current?.react('groove', 'happy')
+      }
+      if (d.activity === 'focus' && prevActivity !== 'focus') {
+        ctlRef.current?.express('focused')
       }
       // 闲逛：只在自由活动开着、且用户没在拖动时执行
       if (d.activity === 'roam' && lifeOn && modeRef.current === 'idle') {
+        ctlRef.current?.react('roam', 'happy')
         roamStepRef.current(d.roamDir)
       }
       // 空闲随机换个表情，保持「活着」的感觉
-      if (Math.random() < 0.12) {
-        exprRef.current?.(IDLE_EXPR_KINDS[Math.floor(Math.random() * IDLE_EXPR_KINDS.length)])
+      if (d.activity === 'idle' && Math.random() < 0.12) {
+        ctlRef.current?.express(IDLE_EXPR_KINDS[Math.floor(Math.random() * IDLE_EXPR_KINDS.length)])
       }
     }
     // 立即决策仅限首次进入桌面形态；此后语言切换等导致的重跑只重置定时器，
@@ -1296,8 +1371,7 @@ function PetMain(): React.JSX.Element {
       if (mood === 'push') {
         // 推送优先：睡着也把你叫醒
         if (modeRef.current === 'sleep') setMode('idle')
-        exprRef.current?.('happy')
-        motionRef.current?.()
+        ctlRef.current?.react('wiggle', 'happy')
         say(t(randKey(PUSH_KEYS)))
         setSquash(true)
         window.setTimeout(() => setSquash(false), 320)
@@ -1307,13 +1381,26 @@ function PetMain(): React.JSX.Element {
       const now = Date.now()
       if (now - moodAtRef.current < 20000 || Math.random() > 0.5) return
       moodAtRef.current = now
-      exprRef.current?.('shy')
+      ctlRef.current?.express('shy')
       say(t(randKey(CLIP_KEYS)))
     })
     return () => off()
   }, [say, randLine])
 
-  /* ---------- 右键菜单：形态切换 / 动一下 / 隐藏（换模型去应用商店） ---------- */
+  /* ---------- 控制中心试播动作：按具体动作或语义槽位驱动当前桌宠 ---------- */
+  useEffect(() => {
+    return window.api.onPetCommand((cmd: PetCommand) => {
+      if (!cmd || typeof cmd !== 'object') return
+      interactRef.current = Date.now()
+      if (modeRef.current === 'sleep') setMode('idle')
+      if (cmd.type === 'action') ctlRef.current?.playAction(cmd.actionId)
+      else if (cmd.type === 'slot') ctlRef.current?.react(cmd.slot, cmd.expr)
+      setSquash(true)
+      window.setTimeout(() => setSquash(false), 320)
+    })
+  }, [])
+
+  /* ---------- 右键菜单：信息卡 / 形态分段 / 双列动作 / 隐藏 ---------- */
   const pickForm = (m: PetMode): void => {
     window.api.setPetMode(m)
   }
@@ -1322,32 +1409,70 @@ function PetMain(): React.JSX.Element {
     e.preventDefault()
     interactRef.current = Date.now()
     if (modeRef.current === 'sleep') setMode('idle')
+    const catalog = model?.actions?.catalog ?? []
     const items: MenuItem[] = [
-      { header: true, label: t('pet.menu.status', { min: longSitting }) },
-      { header: true, label: t('pet.menu.form') },
-      { label: t('pet.form.desktop'), checked: form === 'desktop', onClick: () => pickForm('desktop') },
-      { label: t('pet.form.follow'), checked: form === 'follow', onClick: () => pickForm('follow') },
-      { label: t('pet.form.ball'), checked: form === 'ball', onClick: () => pickForm('ball') },
-      { label: t('pet.form.edge'), checked: form === 'edge', onClick: () => pickForm('edge') }
+      {
+        profile: {
+          title: model?.name ?? t('pet.menu.pet'),
+          meta: t('pet.menu.status', { min: longSitting })
+        }
+      },
+      {
+        segment: {
+          title: t('pet.menu.form'),
+          options: [
+            {
+              label: t('pet.form.desktop'),
+              icon: 'monitor',
+              checked: form === 'desktop',
+              onClick: () => pickForm('desktop')
+            },
+            {
+              label: t('pet.form.follow'),
+              icon: 'paw',
+              checked: form === 'follow',
+              onClick: () => pickForm('follow')
+            },
+            {
+              label: t('pet.form.ball'),
+              icon: 'cat',
+              checked: form === 'ball',
+              onClick: () => pickForm('ball')
+            },
+            {
+              label: t('pet.form.edge'),
+              icon: 'pin',
+              checked: form === 'edge',
+              onClick: () => pickForm('edge')
+            }
+          ]
+        }
+      }
     ]
     // 跟随态整窗穿透，右键点不到；这里给出明确出口，避免「跟上了却不知道在哪取消」
     if (form === 'follow') {
-      items.splice(1, 0,
-        { label: t('pet.menu.cancelFollow'), icon: 'close', onClick: () => pickForm('desktop') },
-        { separator: true, label: '' }
+      items.push({ label: t('pet.menu.cancelFollow'), icon: 'close', onClick: () => pickForm('desktop') })
+    }
+    if (catalog.length) {
+      items.push(
+        { separator: true, label: '' },
+        {
+          label: t('pet.menu.actions'),
+          icon: 'play',
+          columns: 2,
+          children: catalog.map((a) => ({
+            label: a.label,
+            onClick: () => {
+              interactRef.current = Date.now()
+              if (modeRef.current === 'sleep') setMode('idle')
+              ctlRef.current?.playAction(a.id)
+              setSquash(true)
+              window.setTimeout(() => setSquash(false), 320)
+            }
+          }))
+        }
       )
     }
-    items.push(
-      { separator: true, label: '' },
-      {
-        label: t('pet.menu.wiggle'),
-        onClick: () => {
-          motionRef.current?.()
-          exprRef.current?.('gesture')
-          say(randLine(bubbles))
-        }
-      }
-    )
     // MMD 模型朝向：自动判断不对时手动转，每次 90°，按模型记忆
     if (model && model.kind === 'mmd') {
       const current = ((modelYaw % 360) + 360) % 360
@@ -1355,6 +1480,7 @@ function PetMain(): React.JSX.Element {
         { separator: true, label: '' },
         {
           label: t('pet.menu.turn', { deg: current }),
+          icon: 'refresh',
           onClick: () => {
             const next = (current + 90) % 360
             localStorage.setItem(yawKey(model.id), String(next))
@@ -1396,14 +1522,13 @@ function PetMain(): React.JSX.Element {
           }
           // 边缘挂件不能拖动，点击给个反馈动作（立绘形态的点击在拖拽逻辑里处理）
           if (formRef.current !== 'edge') return
-          motionRef.current?.()
-          exprRef.current?.('happy')
+          ctlRef.current?.react('wiggle', 'happy')
           say(randLine(bubbles))
         }}
         onDoubleClick={() => {
           interactRef.current = Date.now()
           if (formRef.current !== 'desktop') return
-          exprRef.current?.('shy')
+          ctlRef.current?.react('wiggle', 'shy')
           say(t(randKey(DBL_KEYS)))
         }}
         title={
@@ -1420,26 +1545,25 @@ function PetMain(): React.JSX.Element {
           model.kind === 'image' ? (
             <ImagePetStage
               url={model.url}
-              motionRef={motionRef}
+              ctlRef={ctlRef}
               probeRef={probeRef}
-              exprRef={exprRef}
               sleeping={mode === 'sleep'}
             />
           ) : model.kind === 'live2d' ? (
             <Live2dStage
               url={model.url}
-              motionRef={motionRef}
+              ctlRef={ctlRef}
               probeRef={probeRef}
-              exprRef={exprRef}
+              meta={model.actions ?? emptyPetActionMeta()}
               paused={paused}
             />
           ) : (
             <ThreeStage
               url={model.url}
               motions={model.motions}
-              motionRef={motionRef}
+              ctlRef={ctlRef}
+              meta={model.actions ?? emptyPetActionMeta()}
               probeRef={probeRef}
-              exprRef={exprRef}
               sleeping={mode === 'sleep'}
               yaw={modelYaw}
               paused={paused}

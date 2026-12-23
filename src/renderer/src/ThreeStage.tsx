@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { PetBodyPart, PetExprKind } from './petStageTypes'
+import type { PetActionMeta, PetActionSlot } from '../../shared/petActions'
+import type { PetBodyPart, PetExprKind, PetStageController } from './petStageTypes'
 
 /**
  * 3D 桌宠舞台：MMD（PMX/PMD + VMD）。
@@ -13,9 +14,9 @@ interface ThreeStageProps {
   url: string
   /** VMD 动作 URL 列表（仅 mmd） */
   motions?: string[]
-  motionRef: React.MutableRefObject<(() => void) | null>
+  ctlRef?: React.MutableRefObject<PetStageController | null>
+  meta: PetActionMeta
   probeRef?: React.MutableRefObject<((clientX: number, clientY: number) => PetBodyPart) | null>
-  exprRef?: React.MutableRefObject<((kind?: PetExprKind) => void) | null>
   /** 是否启用全屏视线跟随（缩略图窗口关闭，保证截图稳定） */
   gaze?: boolean
   /** 睡觉：动作放慢、摆动减弱 */
@@ -29,7 +30,7 @@ interface ThreeStageProps {
 }
 
 export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
-  const { url, motions, motionRef, probeRef, exprRef, gaze = true, sleeping = false, yaw = 0, paused = false, onLoaded } = props
+  const { url, motions, ctlRef, meta, probeRef, gaze = true, sleeping = false, yaw = 0, paused = false, onLoaded } = props
   const holderRef = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState(false)
   /** 逐帧读的可变状态（避免 sleep/gaze 变化重建整个 3D 场景） */
@@ -245,16 +246,21 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
           }) as never)
         }
 
-        /** 点一下：随机动作（只有一个动作时重播）；没动作则做一次摆身 */
-        motionRef.current = (): void => {
+        /** 播放指定下标动作；MMD 没有表情表，情绪/槽位用动作或摆身代替 */
+        const playIndex = (index: number): boolean => {
           gestureAt = performance.now()
-          if (!mixer || !idle) return
-          if (pending) return
-          if (actions.length < 2) {
-            idle.reset().play()
-            return
+          if (!mixer || !idle) return false
+          const next = actions[index]
+          if (!Number.isInteger(index) || !next) return false
+          if (pending) {
+            pending.fadeOut(0.12)
+            pending = null
+            pendingPrev = null
           }
-          const next = actions[1 + Math.floor(Math.random() * (actions.length - 1))]
+          if (actions.length < 2 || next === idle) {
+            idle.reset().fadeIn(0.2).play()
+            return true
+          }
           pendingPrev = idle
           pending = next
           next.reset()
@@ -263,13 +269,39 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
           next.setEffectiveWeight(1)
           next.fadeIn(0.2).play()
           idle.fadeOut(0.2)
+          return true
         }
-
-        if (exprRef) {
-          exprRef.current = (k?: PetExprKind): void => {
-            // 3D 模型没有表情表：情绪用动作/摆身代替
-            if (k === 'happy' || k === 'gesture' || k === 'greedy') motionRef.current?.()
-            else gestureAt = performance.now()
+        const validIds = (ids: string[] | undefined): number[] =>
+          (ids ?? []).map((id) => Number(id)).filter((n) => Number.isInteger(n) && n >= 0 && n < actions.length)
+        const catalogIds = validIds(meta.catalog.map((a) => a.id))
+        const pickRandom = (ids: number[]): number => ids[Math.floor(Math.random() * ids.length)]
+        const react = (slot: PetActionSlot, _fallbackExpr?: PetExprKind): void => {
+          gestureAt = performance.now()
+          const bound = validIds(meta.slots[slot]?.motions)
+          if (bound.length) {
+            playIndex(pickRandom(bound))
+            return
+          }
+          if (slot === 'sleep' || slot === 'idle') return
+          const pool = catalogIds.length ? catalogIds : actions.length > 1 ? actions.slice(1).map((_, i) => i + 1) : []
+          if (!pool.length) return
+          playIndex(pickRandom(pool))
+        }
+        const express = (kind: PetExprKind = 'emotion'): void => {
+          if (kind === 'sleepy' || kind === 'focused' || kind === 'gloomy' || kind === 'sweat') {
+            gestureAt = performance.now()
+            return
+          }
+          react('wiggle')
+        }
+        if (ctlRef) {
+          ctlRef.current = {
+            react,
+            playAction: (actionId: string): void => {
+              const index = Number(actionId)
+              if (!playIndex(index)) gestureAt = performance.now()
+            },
+            express
           }
         }
 
@@ -421,9 +453,8 @@ export default function ThreeStage(props: ThreeStageProps): React.JSX.Element {
       tickFnRef.current = null
       resizeObs?.disconnect()
       removeCursor?.()
-      motionRef.current = null
+      if (ctlRef) ctlRef.current = null
       if (probeRef) probeRef.current = null
-      if (exprRef) exprRef.current = null
       mixer?.stopAllAction()
       try {
         if (root) disposeObject(root)

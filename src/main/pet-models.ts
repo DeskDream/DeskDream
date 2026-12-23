@@ -4,6 +4,12 @@ import { readdir, readFile, stat, mkdir, copyFile, rm } from 'fs/promises'
 import { existsSync, rmSync } from 'fs'
 import { t } from './i18n'
 import { resolvePluginFile, listPlugins, isEnabled } from './plugins'
+import {
+  emptyPetActionMeta,
+  resolveLive2DActions,
+  resolveMmdActions,
+  type PetActionMeta
+} from '../shared/petActions'
 
 /** 桌宠模型类型：live2d=pixi 渲染；image=分帧图片；mmd=PMX/PMD(+VMD) */
 export type PetModelKind = 'live2d' | 'image' | 'mmd'
@@ -24,6 +30,53 @@ export interface PetModelInfo {
   thumb: string | null
   /** 是否随应用内置（内置模型不可删除） */
   builtin: boolean
+  /** 动作目录 / 表情分组 / 语义槽位（解析自模型元数据与可选 pet.actions.json） */
+  actions?: PetActionMeta
+}
+
+async function readJsonSafe(file: string): Promise<unknown | null> {
+  try {
+    return JSON.parse(await readFile(file, 'utf-8')) as unknown
+  } catch {
+    return null
+  }
+}
+
+/** 读取 Live2D 表情文件实际修改的参数 Id，用于识别只动道具的「伪表情」 */
+async function readExprParams(modelDirPath: string, expFiles: string[]): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {}
+  await Promise.all(
+    expFiles.map(async (rel) => {
+      if (!rel) return
+      const file = join(modelDirPath, rel)
+      if (!file.startsWith(modelDirPath + sep)) return
+      const json = (await readJsonSafe(file)) as { Parameters?: { Id?: string }[] } | null
+      const ids = Array.isArray(json?.Parameters)
+        ? json.Parameters.map((p) => (typeof p?.Id === 'string' ? p.Id : '')).filter(Boolean)
+        : []
+      out[rel.split(/[\\/]/).pop() ?? rel] = ids
+    })
+  )
+  return out
+}
+
+/** 解析 Live2D 模型的动作/表情元数据（model3 + vtube + 可选 pet.actions.json） */
+async function loadLive2DActions(modelDirPath: string, entry: string, files: string[]): Promise<PetActionMeta> {
+  try {
+    const model3 = await readJsonSafe(join(modelDirPath, entry))
+    if (!model3) return emptyPetActionMeta()
+    const lower = files.map((f) => f.toLowerCase())
+    const vtubeFile = files[lower.findIndex((f) => f.endsWith('.vtube.json'))]
+    const manifestFile = files[lower.indexOf('pet.actions.json')]
+    const vtube = vtubeFile ? await readJsonSafe(join(modelDirPath, vtubeFile)) : null
+    const manifest = manifestFile ? await readJsonSafe(join(modelDirPath, manifestFile)) : null
+    const refs = (model3 as { FileReferences?: { Expressions?: { File?: string }[] } }).FileReferences
+    const expFiles = (refs?.Expressions ?? []).map((e) => (typeof e?.File === 'string' ? e.File : '')).filter(Boolean)
+    const expParams = await readExprParams(modelDirPath, expFiles)
+    return resolveLive2DActions({ model3, vtube, expParams, manifest })
+  } catch {
+    return emptyPetActionMeta()
+  }
 }
 
 const MIME: Record<string, string> = {
@@ -112,21 +165,26 @@ async function scanRoot(root: string, builtin: boolean): Promise<PetModelInfo[]>
           kind: 'live2d',
           entry: l2dEntry,
           thumb: existsSync(join(thumbDir(), `${d}.png`)) ? petThumbUrl(d) : null,
-          builtin
+          builtin,
+          actions: await loadLive2DActions(join(root, d), l2dEntry, files)
         })
         continue
       }
       // MMD：目录内有 .pmx / .pmd，附属动作 .vmd 一并收集
       const mmdIdx = lower.findIndex((f) => f.endsWith('.pmx') || f.endsWith('.pmd'))
       if (mmdIdx >= 0) {
+        const motions = await findVmdFiles(join(root, d))
+        const manifestFile = files[lower.indexOf('pet.actions.json')]
+        const manifest = manifestFile ? await readJsonSafe(join(root, d, manifestFile)) : null
         out.push({
           id: d,
           name: cleanDirName(d),
           kind: 'mmd',
           entry: files[mmdIdx],
-          motions: await findVmdFiles(join(root, d)),
+          motions,
           thumb: existsSync(join(thumbDir(), `${d}.png`)) ? petThumbUrl(d) : null,
-          builtin
+          builtin,
+          actions: resolveMmdActions({ motionPaths: motions, manifest })
         })
         continue
       }
@@ -147,7 +205,8 @@ async function scanRoot(root: string, builtin: boolean): Promise<PetModelInfo[]>
         kind: 'image',
         entry: petJson,
         thumb: existsSync(join(thumbDir(), `${d}.png`)) ? petThumbUrl(d) : null,
-        builtin
+        builtin,
+        actions: emptyPetActionMeta()
       })
     } catch {
       // 忽略不可读目录

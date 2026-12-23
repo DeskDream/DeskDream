@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { BuildInfo, FenceConfig, PetMode, WidgetConfig } from '../../shared/types'
 import type { UpdateState } from '../../shared/ipc'
+import type { PetActionMeta, PetActionSlot, PetExprKind } from '../../shared/petActions'
 import {
   IconBell,
   IconCat,
@@ -187,7 +188,15 @@ interface PetModelEntry {
   url: string
   motions: string[]
   thumb: string | null
+  actions?: PetActionMeta
 }
+
+const PET_QUICK_ACTIONS: { slot: PetActionSlot; expr: PetExprKind; key: MsgKey }[] = [
+  { slot: 'greet', expr: 'happy', key: 'pet.actions.greet' },
+  { slot: 'stretch', expr: 'happy', key: 'pet.actions.stretch' },
+  { slot: 'groove', expr: 'happy', key: 'pet.actions.groove' },
+  { slot: 'sleep', expr: 'sleepy', key: 'pet.actions.sleep' }
+]
 
 function Toggle(props: { on: boolean; onChange: () => void; disabled?: boolean }): React.JSX.Element {
   return (
@@ -1355,6 +1364,7 @@ export default function Settings(): React.JSX.Element {
                     <button
                       key={m.id}
                       className={`cc-pet-card${modelId === m.id ? ' active' : ''}`}
+                      title={m.name}
                       onClick={() => pickModel(m.id)}
                     >
                       <span className="cc-pet-thumb">
@@ -1371,6 +1381,57 @@ export default function Settings(): React.JSX.Element {
                 <div className="settings-tip">
                   {t('pet.character.tip', { name: petName || t('pet.character.none') })}
                 </div>
+              </Section>
+              <Section title={t('pet.settings.actions')}>
+                {(() => {
+                  const active = models.find((m) => m.id === modelId) ?? models[0] ?? null
+                  const catalog = active?.actions?.catalog ?? []
+                  const exprCount = active?.actions?.expressions?.length ?? 0
+                  return (
+                    <>
+                      <div className="pet-actions-head">
+                        <span className="pet-actions-current">
+                          {t('pet.actions.current', { name: active?.name ?? t('pet.character.none') })}
+                        </span>
+                        <span className="pet-actions-count">
+                          {t('pet.actions.count', { motions: catalog.length, expressions: exprCount })}
+                        </span>
+                      </div>
+                      {catalog.length > 0 || exprCount > 0 ? (
+                        <>
+                          <div className="pet-actions-quick">
+                            {PET_QUICK_ACTIONS.map((q) => (
+                              <button
+                                key={q.slot}
+                                className="settings-btn"
+                                onClick={() => window.api.petCommand({ type: 'slot', slot: q.slot, expr: q.expr })}
+                              >
+                                {t(q.key)}
+                              </button>
+                            ))}
+                          </div>
+                          {catalog.length > 0 && (
+                            <div className="pet-actions-chips">
+                              {catalog.map((a) => (
+                                <button
+                                  key={a.id}
+                                  className="pet-action-chip"
+                                  title={a.id}
+                                  onClick={() => window.api.petCommand({ type: 'action', actionId: a.id })}
+                                >
+                                  {a.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <div className="settings-tip">{t('pet.actions.tip')}</div>
+                        </>
+                      ) : (
+                        <div className="settings-empty">{t('pet.actions.empty')}</div>
+                      )}
+                    </>
+                  )
+                })()}
               </Section>
               <Section title={t('pet.settings.behavior')}>
                 <Row name={t('pet.life.name')} desc={t('pet.life.desc')}>

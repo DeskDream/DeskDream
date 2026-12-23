@@ -187,7 +187,7 @@ html.settings-page #root {
 
 .settings-ov-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   padding-top: 8px;
 }
@@ -196,6 +196,7 @@ html.settings-page #root {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   padding: 16px;
   border-radius: 14px;
   background: rgb(var(--glass) / 0.04);
@@ -563,6 +564,7 @@ html.settings-page #root {
   color: rgb(var(--fg) / 0.32);
   font-size: 11px;
   padding: 4px 0 8px;
+  overflow-wrap: anywhere;
 }
 
 .settings-tip.ok {
@@ -820,7 +822,7 @@ html.settings-page #root {
 
 .cc-pet-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   padding: 14px 0 4px;
 }
@@ -830,6 +832,7 @@ html.settings-page #root {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   padding: 12px 8px;
   border: 1px solid rgb(var(--glass) / 0.08);
   border-radius: 14px;
@@ -876,12 +879,87 @@ html.settings-page #root {
 }
 
 .cc-pet-name {
+  display: block;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   font-size: 11px;
   color: rgb(var(--fg) / 0.8);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 桌宠动作与表情试演 */
+.pet-actions-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0 4px;
+}
+
+.pet-actions-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: rgb(var(--fg) / 0.78);
+}
+
+.pet-actions-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: rgb(var(--fg) / 0.48);
+  font-variant-numeric: tabular-nums;
+}
+
+.pet-actions-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 2px;
+}
+
+.pet-actions-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 168px;
+  margin-top: 10px;
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid rgb(var(--glass) / 0.07);
+  border-radius: 12px;
+  background: rgb(var(--glass) / 0.03);
+  scrollbar-width: thin;
+}
+
+.pet-action-chip {
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid rgb(var(--glass) / 0.1);
+  border-radius: 999px;
+  background: rgb(var(--glass) / 0.04);
+  color: rgb(var(--fg) / 0.78);
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.pet-action-chip:hover {
+  background: rgb(var(--accent-rgb) / 0.16);
+  border-color: rgb(var(--accent-rgb) / 0.45);
+  color: var(--accent-light);
+}
+
+.pet-action-chip:active {
+  background: rgb(var(--accent-rgb) / 0.24);
 }
 
 /* 桌宠形态选择 */

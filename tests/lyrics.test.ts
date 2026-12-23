@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { curLyricLine, parseLrc } from '../src/shared/lrc'
+import {
+  baseTitle,
+  decodeHtmlEntities,
+  normDuration,
+  normSong,
+  scoreLyricCandidate
+} from '../src/shared/lyric-match'
 
 describe('parseLrc', () => {
   it('解析基础 LRC 并按时间排序', () => {
@@ -71,5 +78,74 @@ describe('curLyricLine', () => {
 
   it('空歌词返回 null', () => {
     expect(curLyricLine([], 10)).toBeNull()
+  })
+})
+
+describe('lyric-match', () => {
+  it('歌名归一化与主歌名提取', () => {
+    expect(normSong('我走后 (重生之没有说唱版)')).toBe('我走后')
+    expect(normSong(' Love  Story ')).toBe('lovestory')
+    expect(baseTitle('我走后 - 重生之没有说唱版')).toBe('我走后')
+    expect(baseTitle('海阔天空（Live）')).toBe('海阔天空')
+    expect(baseTitle('晴天')).toBe('晴天')
+  })
+
+  it('版本后缀歌名能匹配各平台不同命名', () => {
+    const title = '我走后 - 重生之没有说唱版'
+    const artist = '小咪'
+    const qq = scoreLyricCandidate(
+      { name: '我走后 (重生之没有说唱版)', artists: '小咪', duration: 263 },
+      title,
+      artist,
+      264
+    )
+    const base = scoreLyricCandidate(
+      { name: '我走后', artists: '小咪', duration: 248 },
+      title,
+      artist,
+      264
+    )
+    const other = scoreLyricCandidate(
+      { name: '我走后 (深情版)', artists: 'en (王翊恩)', duration: 253 },
+      title,
+      artist,
+      264
+    )
+    expect(qq).toBeGreaterThan(base)
+    expect(base).toBeGreaterThan(other)
+  })
+
+  it('歌手与时长参与打分，明显不符的候选降权', () => {
+    const exact = scoreLyricCandidate(
+      { name: '晴天', artists: '周杰伦', duration: 269 },
+      '晴天',
+      '周杰伦',
+      270
+    )
+    const wrongArtist = scoreLyricCandidate(
+      { name: '晴天', artists: '翻唱歌手', duration: 269 },
+      '晴天',
+      '周杰伦',
+      270
+    )
+    const wrongDuration = scoreLyricCandidate(
+      { name: '晴天', artists: '周杰伦', duration: 269 },
+      '晴天',
+      '周杰伦',
+      400
+    )
+    expect(exact).toBeGreaterThan(wrongArtist)
+    expect(exact).toBeGreaterThan(wrongDuration)
+  })
+
+  it('毫秒与秒两种时长统一', () => {
+    expect(normDuration(264)).toBe(264)
+    expect(normDuration(264000)).toBe(264)
+    expect(normDuration(0)).toBe(0)
+    expect(normDuration(undefined)).toBe(0)
+  })
+
+  it('解码 QQ 歌词里的 HTML 实体', () => {
+    expect(decodeHtmlEntities('A &amp; B &#x4F60; &#22909; &quot;x&quot;')).toBe('A & B 你 好 "x"')
   })
 })

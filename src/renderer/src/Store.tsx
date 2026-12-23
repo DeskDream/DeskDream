@@ -776,6 +776,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   <button
                     key={m.id}
                     className={`store-pet${l2dCurrent === m.id ? ' on' : ''}`}
+                    title={m.name}
                     onClick={() => chooseL2d(m.id)}
                   >
                     <span className="store-pet-art">

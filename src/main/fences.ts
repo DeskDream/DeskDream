@@ -58,11 +58,9 @@ async function load(): Promise<void> {
   if (loaded) return
   const r = await loadJson<FenceConfig[]>(configPath())
   if (Array.isArray(r.value)) configs = r.value
-  // 只有第一次运行（无配置文件）才给桌面分区；用户删光后重启不应复活；
+  // 首次运行不预置分区，桌面保持干净；需要时用户可右键桌面「新建分区」或从控制中心添加。
   // 文件损坏时已由 json-store 改名留档，这里保留空配置，不会覆盖用户数据
-  if (r.missing) {
-    configs = [{ id: newId(), folder: app.getPath('desktop'), style: 'glass' }]
-  }
+  if (r.missing) configs = []
   // 旧配置里贴着屏幕边缘的分区整体内缩，和小部件保持同一套安全边距。
   // 屏外/副屏分区不在这里收：多显示器恢复由 widgets.initMultiMonitor 统一处理
   //（此时 fenceMover 已注册，副屏插回后分区能回到原位，而不是被提前收进主屏）

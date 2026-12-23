@@ -13,6 +13,7 @@ import { IPC } from '../shared/ipc'
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'path'
 import { loadRenderer } from './load'
+import { repairTransparentSurface, scheduleTransparentRepair } from './transparent-surface'
 
 let menuWin: BrowserWindow | null = null
 let openerId: number | null = null
@@ -66,6 +67,9 @@ function ensureMenuWindow(): BrowserWindow {
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
+    // 透明窗关闭 DWM 阴影与非客户区边框，避免边缘亮线/白边
+    hasShadow: false,
+    thickFrame: false,
     autoHideMenuBar: true,
     skipTaskbar: true,
     resizable: false,
@@ -75,7 +79,9 @@ function ensureMenuWindow(): BrowserWindow {
     fullscreenable: false,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      // 透明叠层：不允许渲染进程被节流，否则表面可能残留白底
+      backgroundThrottling: false
     }
   })
   // screen-saver 级：压过置顶分区/启动台，菜单永远完整可见
@@ -169,12 +175,21 @@ export function initCtxMenuIpc(): void {
     if (!menuWin.isVisible()) {
       // 与桌宠/Dock 同为 screen-saver 层，显示前重申一次置顶，确保压在同层窗口之上
       menuWin.setAlwaysOnTop(true, 'screen-saver')
+      // 隐藏态 setBounds 后 Windows 合成层可能把整窗合成成不透明白底：
+      // 显示时重新声明透明底，并在首帧后抖动尺寸强制重建透明表面
+      menuWin.setBackgroundColor('#00000000')
       menuWin.show()
       menuWin.focus()
+      repairTransparentSurface(menuWin)
+      scheduleTransparentRepair(menuWin, [120, 420])
       const w = menuWin
       setTimeout(() => {
         if (!w.isDestroyed()) log('after-show', { visible: w.isVisible(), focused: w.isFocused() })
       }, 150)
+    } else {
+      // 可见态展开/收起也会改高度，同样补一次表面修复
+      repairTransparentSurface(menuWin)
+      scheduleTransparentRepair(menuWin, [120, 360])
     }
   })
 

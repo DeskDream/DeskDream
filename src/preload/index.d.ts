@@ -23,6 +23,7 @@ import type {
 } from '../shared/plugin-ui'
 import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
 import type { BackupResult, RestoreResult } from '../shared/ipc'
+import type { PetActionMeta, PetCommand } from '../shared/petActions'
 
 declare global {
   interface Window {
@@ -109,6 +110,8 @@ declare global {
       setPetIgnoreMouse: (ignore: boolean) => void
       petMove: (x: number, y: number) => void
       petHide: () => void
+      petCommand: (cmd: PetCommand) => void
+      onPetCommand: (cb: (cmd: PetCommand) => void) => () => void
       petInfo: () => Promise<{
         workArea: { x: number; y: number; width: number; height: number }
         width: number
@@ -127,6 +130,7 @@ declare global {
           motions: string[]
           thumb: string | null
           builtin: boolean
+          actions: PetActionMeta
         }[]
       >
       importPetModel: () => Promise<{
@@ -141,6 +145,7 @@ declare global {
           motions: string[]
           thumb: string | null
           builtin: boolean
+          actions: PetActionMeta
         }
       }>
       importPetMotion: (id: string) => Promise<{
@@ -161,6 +166,7 @@ declare global {
           motions: string[]
           thumb: string | null
           builtin: boolean
+          actions: PetActionMeta
         }
       }>
       deletePetModel: (id: string) => Promise<{ ok: boolean; error?: string }>

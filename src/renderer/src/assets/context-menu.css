@@ -131,6 +131,46 @@
   color: var(--accent);
 }
 
+/* 可展开子菜单：原地展开，箭头指向变化 */
+.ctx-arrow {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid rgb(var(--fg) / 0.42);
+  border-bottom: 1.5px solid rgb(var(--fg) / 0.42);
+  transform: rotate(-45deg);
+  transition: transform 0.12s ease;
+}
+
+.ctx-group.open {
+  color: rgb(var(--fg));
+}
+
+.ctx-group.open .ctx-arrow {
+  transform: rotate(45deg);
+}
+
+.ctx-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 1px 0 4px 14px;
+  padding-left: 5px;
+  border-left: 1px solid rgb(var(--glass) / 0.12);
+}
+
+.ctx-sub .ctx-item {
+  min-height: 31px;
+  padding-left: 8px;
+  font-size: 12px;
+  color: rgb(var(--fg) / 0.76);
+}
+
+.ctx-sub .ctx-item:hover {
+  color: rgb(var(--fg));
+}
+
 /* 布局预览：cols × rows 的等比例格子 */
 .ctx-grid {
   display: inline-grid;
@@ -271,4 +311,151 @@
 
 .ctx-item.danger:active {
   background: rgb(var(--danger-deep-rgb) / 0.28);
+}
+
+/* ===== 桌宠等富信息菜单：信息卡 / 分段形态 / 快捷宫格 / 双列动作 ===== */
+
+.ctx-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 228px;
+  padding: 5px 7px 9px;
+}
+
+.ctx-avatar {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--accent-bright);
+  background: radial-gradient(circle at 30% 25%, rgb(var(--accent-rgb) / 0.34), rgb(var(--glass) / 0.06));
+  border: 1px solid rgb(var(--accent-rgb) / 0.28);
+}
+
+.ctx-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ctx-profile-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(var(--fg) / 0.94);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ctx-profile-meta {
+  color: rgb(var(--fg) / 0.42);
+  font-size: 10.5px;
+}
+
+.ctx-block {
+  display: flex;
+  flex-direction: column;
+}
+
+.ctx-block .ctx-header {
+  padding: 6px 8px 5px;
+}
+
+.ctx-seg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 0 2px 3px;
+}
+
+.ctx-seg-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: rgb(var(--glass) / 0.045);
+  color: rgb(var(--fg) / 0.64);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.ctx-seg-btn:hover {
+  background: rgb(var(--accent-rgb) / 0.13);
+  color: rgb(var(--fg) / 0.95);
+}
+
+.ctx-seg-btn .ctx-ico {
+  width: auto;
+  height: 15px;
+  color: inherit;
+}
+
+.ctx-seg-btn.on {
+  background: rgb(var(--accent-rgb) / 0.2);
+  border-color: rgb(var(--accent-rgb) / 0.4);
+  color: var(--accent-bright);
+  box-shadow: inset 0 1px 0 rgb(var(--glass) / 0.08);
+}
+
+.ctx-seg-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 双列动作网格：长列表限高滚动，短列表完整铺开 */
+.ctx-sub.cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  max-height: 300px;
+  margin: 2px 0 3px;
+  padding: 0 1px 0 4px;
+  border-left: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--glass) / 0.16) transparent;
+}
+
+.ctx-sub.cols::-webkit-scrollbar {
+  width: 4px;
+}
+
+.ctx-sub.cols::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: rgb(var(--glass) / 0.16);
+}
+
+.ctx-sub.cols .ctx-item {
+  justify-content: center;
+  min-height: 29px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: rgb(var(--glass) / 0.035);
+  color: rgb(var(--fg) / 0.76);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+.ctx-sub.cols .ctx-item:hover {
+  background: rgb(var(--accent-rgb) / 0.16);
+  color: rgb(var(--fg));
 }
