@@ -18,11 +18,20 @@ import koffi from 'koffi'
 import { t } from './i18n'
 import type { MsgKey } from '../shared/locales'
 
-/** 右键菜单图标：优先应用自带 icon.ico（开发模式下 process.execPath 是 electron.exe，
- * 图标是 Electron 默认 logo，不是 DeskDream 的）；打包后 exe 自带正确图标作兜底 */
+/** 右键菜单图标：开发模式用项目自带 icon.ico（process.execPath 是 electron.exe，
+ * 图标不是 DeskDream 的）；打包后 app.getAppPath() 在 app.asar 内，资源管理器
+ * 读不到 asar 里的文件，改用 exe 内嵌图标 */
 function menuIconPath(): string {
-  const ico = join(app.getAppPath(), 'build', 'icon.ico')
-  return existsSync(ico) ? ico : process.execPath
+  if (!app.isPackaged) {
+    const ico = join(app.getAppPath(), 'build', 'icon.ico')
+    if (existsSync(ico)) return ico
+  }
+  return process.execPath
+}
+
+/** 注册表 Icon 值：路径含空格时必须加引号，exe 图标需带索引 0 */
+function menuIconValue(path: string): string {
+  return /\.ico$/i.test(path) ? `"${path}"` : `"${path}",0`
 }
 
 // `*` 键匹配所有文件，Directory 键匹配文件夹；旧版单一「添加到分区」键也要清理
@@ -116,8 +125,8 @@ async function writeEntry(path: string, menu: string, flag: string, withTarget =
     if (!setValue(hkey, null as unknown as string, menu)) {
       throw new Error(`RegSetValueExW(default) failed: ${path}`)
     }
-    // Icon 用应用 logo（icon.ico 优先，打包 exe 兜底）
-    if (!setValue(hkey, 'Icon', menuIconPath())) {
+    // Icon 用应用 logo（开发态 icon.ico，打包后 exe 内嵌图标）
+    if (!setValue(hkey, 'Icon', menuIconValue(menuIconPath()))) {
       throw new Error(`RegSetValueExW(Icon) failed: ${path}`)
     }
     // 存入注册表的命令行（RegSetValueExW 写的是原样字符串，不能带 .reg 文件的转义）
