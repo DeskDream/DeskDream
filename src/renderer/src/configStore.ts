@@ -26,7 +26,6 @@ const CONFIG_KEYS = [
   'dd-theme-alpha',
   'dd-weather-loc',
   'dd-weather-data',
-  'dd-island-sysnotify',
   'dd-island-follow',
   'dd-island-lyrics'
 ] as const

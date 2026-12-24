@@ -1,7 +1,15 @@
 {
   "schema": 1,
-  "version": "2.2.5",
+  "version": "2.2.6",
   "changelog": [
+    {
+      "version": "2.2.6",
+      "zh-CN": "本次更新：① 灵动岛通知功能下线——移除通知推送卡片、通知中心小部件、本地推送接口与系统通知上岛，界面更清爽；② 插件商店改版——「插件商店」与「我的插件」拆分为独立页签并支持分类筛选，「我的插件」新增一键更新（已签名且权限未变的插件静默升级，权限有变化仍逐个确认），更新后桌面卡片自动重载；③ 插件 SDK 新增 storage.onChange，详情面板与桌面卡片之间的数据实时同步；④ Dock / 启动台运行指示优化——UWP 应用按 AUMID 精准匹配，并自动学习启动器对应的真实进程，WPS、QQ 启动器、汽水音乐等不再出现已在运行却点不亮的问题；⑤ 灵动岛歌词自动过滤开头「歌名 - 歌手」元数据行。",
+      "zh-TW": "本次更新：① 靈動島通知功能下線——移除通知推送卡片、通知中心小工具、本機推送介面與系統通知上島，介面更清爽；② 外掛商店改版——「外掛商店」與「我的外掛」拆分為獨立頁籤並支援分類篩選，「我的外掛」新增一鍵更新（已簽章且權限未變的外掛靜默升級，權限有變化仍逐一確認），更新後桌面卡片自動重新載入；③ 外掛 SDK 新增 storage.onChange，詳情面板與桌面卡片之間的資料即時同步；④ Dock / 啟動台執行指示最佳化——UWP 應用程式依 AUMID 精準比對，並自動學習啟動器對應的實際程序，WPS、QQ 啟動器、汽水音樂等不再出現已在執行卻無法點亮的問題；⑤ 靈動島歌詞自動過濾開頭「歌名 - 歌手」中繼資料行。",
+      "en-US": "This update: (1) Island notifications retired - removed the notification push cards, the Notification Center widget, the local push API and system notification mirroring for a cleaner experience; (2) Redesigned plugin store - \"Plugin Store\" and \"My Plugins\" are now separate tabs with category filters, and My Plugins adds Update All (signed plugins with unchanged permissions update silently; changed permissions still ask one by one), with desktop cards reloading automatically after an update; (3) Plugin SDK adds storage.onChange so detail panels and desktop cards stay in sync in real time; (4) Better running indicators in the Dock and Launcher - UWP apps match precisely by AUMID, and launcher stubs learn their real process so WPS, QQ Launcher, Soda Music and more no longer fail to light up while running; (5) Island lyrics now skip the leading \"Title - Artist\" metadata line.",
+      "ja-JP": "今回の更新：① ダイナミックアイランドの通知機能を廃止——通知プッシュカード、通知センターウィジェット、ローカルプッシュ API、システム通知のミラーリングを削除し、よりすっきりしました；② プラグインストアを刷新——「プラグインストア」と「マイプラグイン」を別タブに分けカテゴリ絞り込みに対応し、「マイプラグイン」に一括更新を追加（署名済みで権限に変更のないプラグインはサイレント更新、権限が変わる場合は従来どおり個別に確認）。更新後はデスクトップのカードが自動で再読み込みされます；③ プラグイン SDK に storage.onChange を追加し、詳細パネルとデスクトップカードのデータをリアルタイム同期；④ Dock / ランチャーの実行中表示を改善——UWP アプリは AUMID で正確に照合し、ランチャーのスタブから実際のプロセスを学習するため、WPS、QQ ランチャー、Soda Music などが実行中なのに点灯しない問題を解消；⑤ ダイナミックアイランドの歌詞で先頭の「曲名 - アーティスト」メタデータ行を自動的に除外。",
+      "ko-KR": "이번 업데이트: ① 다이내믹 아일랜드 알림 기능 종료 — 알림 푸시 카드, 알림 센터 위젯, 로컬 푸시 API, 시스템 알림 미러링을 제거해 화면이 더 깔끔해졌습니다; ② 플러그인 스토어 개편 — 「플러그인 스토어」와 「내 플러그인」을 별도 탭으로 분리하고 카테고리 필터를 추가했으며, 「내 플러그인」에 일괄 업데이트를 추가했습니다(서명이 확인되고 권한이 변하지 않은 플러그인은 조용히 업데이트되고, 권한이 바뀐 경우 기존처럼 하나씩 확인). 업데이트 후 데스크톱 카드는 자동으로 다시 로드됩니다; ③ 플러그인 SDK에 storage.onChange를 추가해 상세 패널과 데스크톱 카드의 데이터를 실시간 동기화; ④ Dock / 런처 실행 표시 개선 — UWP 앱은 AUMID로 정확히 매칭하고, 런처 스텁에서 실제 프로세스를 학습해 WPS, QQ 런처, Soda Music 등이 실행 중인데도 표시되지 않던 문제를 해결했습니다; ⑤ 다이내믹 아일랜드 가사에서 시작 부분의 「곡명 - 아티스트」 메타데이터 줄을 자동으로 걸러냅니다."
+    },
     {
       "version": "2.2.5",
       "zh-CN": "本次更新：修复资源管理器右键菜单「新建分区」「添加小部件」「固定到 Dock」「添加到启动台」在新电脑安装后没有图标（空白）的问题。",

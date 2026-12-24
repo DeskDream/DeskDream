@@ -10,7 +10,6 @@ import { IconCheck, IconClose, IconMapPin, IconPlus } from '../Icons'
 import { useLocale, useT, type MsgKey } from '../i18n'
 import type {
   CountdownEvent,
-  NotifItem,
   TodoItem,
   WidgetData,
   WidgetReminder,
@@ -689,90 +688,6 @@ function ClipboardPanel(): React.JSX.Element {
   )
 }
 
-function NoticePanel(): React.JSX.Element {
-  const t = useT()
-  const locale = useLocale()
-  const [items, setItems] = useState<NotifItem[]>([])
-  const [copied, setCopied] = useState(0)
-  const [confirming, setConfirming] = useState(false)
-  const timer = useRef(0)
-
-  useEffect(() => {
-    void window.api
-      .notificationHistory()
-      .then(setItems)
-      .catch(() => {})
-    const off = window.api.onNotificationHistory((list) => setItems(list))
-    return () => off()
-  }, [])
-
-  const copy = (it: NotifItem): void => {
-    window.api.clipboardWrite(it.body || it.title)
-    setCopied(it.id)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setCopied(0), 1200)
-  }
-
-  return (
-    <div>
-      {items.length === 0 ? (
-        <div className="wset-empty">{t('widget.notif.emptySub')}</div>
-      ) : (
-        <div className="wset-list">
-          {items.map((it) => (
-            <div
-              key={it.id}
-              className="wset-li wset-li--click"
-              onClick={() => copy(it)}
-              title={t('widget.notif.copy')}
-            >
-              <span className="wset-li-main">
-                <span className="wset-li-title">{it.title}</span>
-                <span className="wset-li-sub">
-                  {new Date(it.ts).toLocaleString(locale, { hour12: false })}
-                  {it.body ? ` · ${it.body}` : ''}
-                </span>
-              </span>
-              <span className={`wset-tip${copied === it.id ? ' show' : ''}`}>
-                {t('common.copied')}
-              </span>
-              <button
-                className="wset-del"
-                title={t('widget.notif.delete')}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void window.api.notificationDelete(it.id)
-                }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {items.length > 0 && (
-        <div className="wset-sub-row">
-          <span>{t('wset.recordsNotif', { count: items.length })}</span>
-          <button
-            className="wset-mini-btn danger"
-            onClick={() => {
-              if (!confirming) {
-                setConfirming(true)
-                window.setTimeout(() => setConfirming(false), 3000)
-                return
-              }
-              setConfirming(false)
-              void window.api.notificationClearHistory()
-            }}
-          >
-            {confirming ? t('wset.confirmClear') : t('common.clear')}
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ===== 内容区：智能搜索 =====
 
 function SearchEditor({ id, width }: { id: string; width: number }): React.JSX.Element {
@@ -949,6 +864,5 @@ export const WIDGET_EDITORS = {
   countdown: CountdownEditor,
   search: SearchEditor,
   monitor: MonitorEditor,
-  clipboard: ClipboardPanel,
-  notifications: NoticePanel
+  clipboard: ClipboardPanel
 }

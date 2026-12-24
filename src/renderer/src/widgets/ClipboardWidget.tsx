@@ -35,7 +35,7 @@ export function ClipboardWidget(): React.JSX.Element {
         <div
           className={`mini mini--clip${latest ? '' : ' mini--empty'}`}
           onClick={latest ? () => copy(latest) : undefined}
-          title={latest ? t('widget.notif.copyLatest') : undefined}
+          title={latest ? t('widget.clip.copyLatest') : undefined}
         >
           <div className="mini-row">
             <span className="mini-eyebrow">{t('widget.clip.short')}</span>

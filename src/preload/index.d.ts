@@ -4,7 +4,6 @@ import type {
   BuildInfo,
   FenceConfig,
   FenceFile,
-  NotifItem,
   PetMode,
   WidgetBoardState,
   WidgetConfig,
@@ -21,7 +20,11 @@ import type {
   UiDraft,
   UiSaveResult
 } from '../shared/plugin-ui'
-import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
+import type {
+  PluginCatalogResult,
+  PluginStoreInstallResult,
+  PluginStoreUpdateAllResult
+} from '../shared/plugin-store'
 import type { BackupResult, RestoreResult } from '../shared/ipc'
 import type { PetActionMeta, PetCommand } from '../shared/petActions'
 
@@ -227,6 +230,7 @@ declare global {
       >
       pluginStoreCatalog: (force?: boolean) => Promise<PluginCatalogResult>
       pluginStoreInstall: (id: string) => Promise<PluginStoreInstallResult>
+      pluginStoreUpdateAll: () => Promise<PluginStoreUpdateAllResult>
       pluginImport: () => Promise<{
         ok: boolean
         canceled?: boolean
@@ -235,7 +239,8 @@ declare global {
       }>
       pluginRemove: (id: string) => Promise<boolean>
       pluginSetEnabled: (id: string, on: boolean) => Promise<boolean>
-      onPluginsChanged: (cb: () => void) => () => void
+      onPluginsChanged: (cb: (ids: string[]) => void) => () => void
+      onPluginStorageChanged: (cb: (pluginId: string, key: string, value: unknown) => void) => () => void
       onPluginFrameGone: (cb: () => void) => () => void
       onPluginFrameMemKill: (cb: (pluginId: string) => void) => () => void
       onPluginHotkey: (cb: (ev: { pluginId: string; action: string; token: string }) => void) => () => void
@@ -272,7 +277,7 @@ declare global {
       onHubNavigate: (cb: (tab: string) => void) => () => void
       onPetCursor: (cb: (x: number, y: number) => void) => () => void
       onPetModeChanged: (cb: (mode: PetMode) => void) => () => void
-      onPetMood: (cb: (mood: 'push' | 'clipboard') => void) => () => void
+      onPetMood: (cb: (mood: 'clipboard') => void) => () => void
       onPetPaused: (cb: (paused: boolean) => void) => () => void
       pickAppEntries: () => Promise<{ name: string; target: string; icon: string }[] | null>
       pickIconFile: () => Promise<{ name: string; dataUrl: string } | null>
@@ -283,15 +288,16 @@ declare global {
         paths: string[]
       ) => Promise<{ name: string; target: string; icon: string }[]>
       activateApp: (target: string) => Promise<void>
-      wakeAppSource: (source: string) => Promise<boolean>
       showInFolder: (target: string) => Promise<void>
-      listRunning: () => Promise<{ exes: string[]; titles: string[] }>
+      listRunning: (targets?: string[]) => Promise<{ exes: string[]; titles: string[]; uwpRunning: string[]; mapRunning: string[] }>
       onLauncherExternalAdd: (
         cb: (items: { name: string; target: string; icon: string }[]) => void
       ) => () => void
       onDockExternalAdd: (
         cb: (items: { name: string; target: string; icon: string }[]) => void
       ) => () => void
+      takePendingLauncherAdds: () => Promise<{ name: string; target: string; icon: string }[]>
+      takePendingDockAdds: () => Promise<{ name: string; target: string; icon: string }[]>
       listFenceFiles: (folder: string) => Promise<FenceFile[]>
       openFile: (path: string) => Promise<void>
       getFenceConfig: (id: string) => Promise<FenceConfig | null>
@@ -363,20 +369,6 @@ declare global {
       onIslandIgnoreSync: (cb: (ignore: boolean) => void) => () => void
       islandGetVisible: () => Promise<boolean>
       islandSetVisible: (show: boolean) => Promise<boolean>
-      onIslandPush: (cb: (item: {
-        id: number
-        title: string
-        body: string
-        ts: number
-        seconds: number
-        source?: string
-        progress?: number
-        openUri?: string
-        actions?: { label: string; id: string }[]
-      }) => void) => () => void
-      onIslandPushRemove: (cb: (id: number) => void) => () => void
-      islandPushAction: (id: number, action: string) => void
-      islandPushDismiss: (id: number) => void
       onIslandOsd: (cb: (osd: {
         kind: 'volume' | 'caps'
         level?: number
@@ -432,10 +424,6 @@ declare global {
       clipboardClearHistory: () => Promise<void>
       clipboardWrite: (text: string) => void
       onClipboardHistory: (cb: (items: { text: string; ts: number }[]) => void) => () => void
-      notificationHistory: () => Promise<NotifItem[]>
-      notificationClearHistory: () => Promise<void>
-      notificationDelete: (id: number) => Promise<void>
-      onNotificationHistory: (cb: (items: NotifItem[]) => void) => () => void
       hotkeyGet: () => Promise<HotkeyState[]>
       hotkeySet: (id: HotkeyId, accel: string) => Promise<HotkeySetResult>
       hotkeyReset: (id: HotkeyId) => Promise<HotkeySetResult>

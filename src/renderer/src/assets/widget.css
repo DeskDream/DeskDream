@@ -1491,76 +1491,7 @@
   padding: 0 12px;
 }
 
-/* ===== 通知中心（灵动岛推送留档） ===== */
-.notif-item {
-  align-items: flex-start;
-}
 
-.notif-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.notif-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.notif-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.notif-time {
-  flex-shrink: 0;
-  font-size: 10px;
-  opacity: 0.5;
-}
-
-.notif-body {
-  font-size: 11px;
-  line-height: 1.4;
-  opacity: 0.7;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-all;
-}
-
-.notif-del {
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease, background 0.12s ease;
-}
-
-.notif-item:hover .notif-del {
-  opacity: 0.45;
-}
-
-.notif-del:hover {
-  opacity: 0.9;
-  background: rgba(127, 127, 127, 0.18);
-}
 
 
 
@@ -2060,10 +1991,9 @@
   opacity: 0.5;
 }
 
-/* ---------- 剪贴板 / 通知 mini ---------- */
+/* ---------- 剪贴板 mini ---------- */
 
-.mini--clip,
-.mini--notif {
+.mini--clip {
   cursor: pointer;
 }
 
@@ -2902,8 +2832,7 @@
 /* ---------- v5.1 迷你卡纵向节奏：主数字居中、辅助信息压底 ---------- */
 .mini--cal .mini-hero,
 .mini--wx .mini-hero,
-.mini--clip .mini-hero,
-.mini--notif .mini-hero {
+.mini--clip .mini-hero {
   margin-top: auto;
 }
 .mini--cal .mini-cap.dim,
@@ -2938,7 +2867,7 @@
   padding: 0 4px;
 }
 
-/* ---------- v5.3 剪贴板/通知 mini：内容优先，不再用无信息量的大计数 ---------- */
+/* ---------- v5.3 剪贴板 mini：内容优先，不再用无信息量的大计数 ---------- */
 .mini-clip-preview {
   margin-top: auto;
   font-size: 12px;
@@ -2957,8 +2886,7 @@
   opacity: 0.55;
   -webkit-line-clamp: 2;
 }
-.mini--clip .mini-cap.dim,
-.mini--notif .mini-cap.dim {
+.mini--clip .mini-cap.dim {
   margin-bottom: auto;
   font-size: 9.5px;
   letter-spacing: 0.02em;
@@ -3742,62 +3670,30 @@
   border-color: rgba(14, 116, 144, 0.22);
 }
 
-/* —— 通知中心 · 雾紫 + 靛 —— */
-.widget--notifications {
-  --w-ink: #34305c;
-  --w-ink-2: rgba(52, 48, 92, 0.62);
-  --w-ink-3: rgba(52, 48, 92, 0.42);
-  --w-fill: rgba(79, 70, 229, 0.07);
-  --w-fill-2: rgba(79, 70, 229, 0.13);
-  --w-line: rgba(79, 70, 229, 0.14);
-  --w-accent: #6366f1;
-  --w-accent-ink: #4f46e5;
-  --w-accent-fill: rgba(99, 102, 241, 0.16);
-  background:
-    radial-gradient(120% 70% at 0% 0%, rgba(99, 102, 241, 0.13), transparent 58%),
-    linear-gradient(168deg, #faf9ff, #e9e6f8);
-  border-color: rgba(79, 70, 229, 0.14);
-  color-scheme: light;
-}
-
-.widget--notifications .clip-item {
-  background: var(--w-fill);
-}
-.widget--notifications .clip-item:hover {
-  background: var(--w-fill-2);
-}
-.widget--notifications .notif-body {
-  opacity: 0.62;
-}
-
 /* 浅纸卡上的移除确认：跟着纸卡走，别盖一层黑 */
 .widget--calendar .widget-confirm,
 .widget--todo .widget-confirm,
 .widget--memo .widget-confirm,
-.widget--clipboard .widget-confirm,
-.widget--notifications .widget-confirm {
+.widget--clipboard .widget-confirm {
   background: rgba(255, 255, 255, 0.78);
   backdrop-filter: blur(10px) saturate(1.1);
 }
 .widget--calendar .widget-confirm-msg,
 .widget--todo .widget-confirm-msg,
 .widget--memo .widget-confirm-msg,
-.widget--clipboard .widget-confirm-msg,
-.widget--notifications .widget-confirm-msg {
+.widget--clipboard .widget-confirm-msg {
   color: var(--w-ink);
 }
 .widget--calendar .widget-confirm-sub,
 .widget--todo .widget-confirm-sub,
 .widget--memo .widget-confirm-sub,
-.widget--clipboard .widget-confirm-sub,
-.widget--notifications .widget-confirm-sub {
+.widget--clipboard .widget-confirm-sub {
   color: var(--w-ink-2);
 }
 .widget--calendar .widget-confirm-cancel,
 .widget--todo .widget-confirm-cancel,
 .widget--memo .widget-confirm-cancel,
-.widget--clipboard .widget-confirm-cancel,
-.widget--notifications .widget-confirm-cancel {
+.widget--clipboard .widget-confirm-cancel {
   border-color: rgba(0, 0, 0, 0.12);
   background: rgba(0, 0, 0, 0.05);
   color: var(--w-ink);
@@ -3805,8 +3701,7 @@
 .widget--calendar .widget-confirm-cancel:hover,
 .widget--todo .widget-confirm-cancel:hover,
 .widget--memo .widget-confirm-cancel:hover,
-.widget--clipboard .widget-confirm-cancel:hover,
-.widget--notifications .widget-confirm-cancel:hover {
+.widget--clipboard .widget-confirm-cancel:hover {
   background: rgba(0, 0, 0, 0.1);
 }
 
@@ -3905,31 +3800,26 @@
 .widget--calendar .mini-eyebrow,
 .widget--todo .mini-eyebrow,
 .widget--memo .mini-eyebrow,
-.widget--clipboard .mini-eyebrow,
-.widget--notifications .mini-eyebrow {
+.widget--clipboard .mini-eyebrow {
   opacity: 0.78;
 }
 .widget--calendar .mini-cap,
 .widget--todo .mini-cap,
 .widget--memo .mini-cap,
-.widget--clipboard .mini-cap,
-.widget--notifications .mini-cap {
+.widget--clipboard .mini-cap {
   opacity: 0.7;
 }
 .widget--calendar .mini-cap.dim,
 .widget--todo .mini-cap.dim,
 .widget--memo .mini-cap.dim,
-.widget--clipboard .mini-cap.dim,
-.widget--notifications .mini-cap.dim {
+.widget--clipboard .mini-cap.dim {
   opacity: 0.52;
 }
 
-.widget--clipboard .clip-title,
-.widget--notifications .clip-title {
+.widget--clipboard .clip-title {
   opacity: 0.82;
 }
-.widget--clipboard .clip-note,
-.widget--notifications .clip-note {
+.widget--clipboard .clip-note {
   opacity: 0.5;
 }
 .widget--clipboard .clip-time {
@@ -3947,18 +3837,6 @@
 .widget--todo .empty-ico {
   opacity: 0.42;
 }
-.widget--notifications .notif-body {
-  opacity: 0.72;
-}
-.widget--notifications .notif-time {
-  opacity: 0.6;
-}
-.widget--notifications .mini-clip-preview.sub {
-  opacity: 0.68;
-}
 .widget--clipboard .mini-clip-preview.sub {
   opacity: 0.68;
-}
-.widget--notifications .notif-del {
-  color: var(--w-ink-3);
 }

@@ -20,8 +20,7 @@ export const BACKUP_FILES = [
   'wallpaper.json',
   'display-layouts.json',
   'pet.json',
-  'plugins-state.json',
-  'notifications.json'
+  'plugins-state.json'
 ] as const
 
 export const BACKUP_DIRS = [

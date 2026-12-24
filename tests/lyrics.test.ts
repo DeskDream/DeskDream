@@ -57,6 +57,28 @@ describe('parseLrc', () => {
     expect(lines.length).toBe(1)
     expect(lines[0].text).toBe('有内容')
   })
+
+  it('过滤「歌名 - 歌手」元数据引导行（网易云开场，含反向与带括号变体）', () => {
+    const raw = [
+      '[00:00.00]吻得太逼真 - 张敬轩 (Hins Cheung)',
+      '[00:27.70]无论怎么讲我都觉得虚伪'
+    ].join('\n')
+    const lines = parseLrc(raw, { title: '吻得太逼真', artist: '殇' })
+    expect(lines.map((l) => l.text)).toEqual(['无论怎么讲我都觉得虚伪'])
+    const rev = parseLrc('[00:00.00]张敬轩 - 吻得太逼真\n[00:05.00]正文', {
+      title: '吻得太逼真',
+      artist: '张敬轩'
+    })
+    expect(rev.map((l) => l.text)).toEqual(['正文'])
+    // 不传 meta 时保持原样（兼容旧调用方）
+    expect(parseLrc(raw).length).toBe(2)
+  })
+
+  it('开头就点题的真歌词不被元数据过滤误杀', () => {
+    const raw = '[00:02.00]雨 - 落在窗前\n[00:06.00]吻得太逼真\n[00:10.00]吻得太逼真 - 是我不该'
+    const lines = parseLrc(raw, { title: '吻得太逼真', artist: '张敬轩' })
+    expect(lines.map((l) => l.text)).toEqual(['雨 - 落在窗前', '吻得太逼真', '吻得太逼真 - 是我不该'])
+  })
 })
 
 describe('curLyricLine', () => {

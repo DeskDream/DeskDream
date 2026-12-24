@@ -127,16 +127,6 @@ export interface WidgetData {
   weather?: WidgetWeatherLoc
 }
 
-/** 通知中心条目：灵动岛推送统一留档，通知中心小部件展示 */
-export interface NotifItem {
-  id: number
-  title: string
-  body: string
-  ts: number
-  /** 来源应用 AUMID（系统 toast 才有）：点击通知唤醒对应软件用 */
-  source?: string
-}
-
 /** 待办条目：date 可选（YYYY-MM-DD，倒数日场景） */
 export interface TodoItem {
   id: number

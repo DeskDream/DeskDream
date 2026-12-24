@@ -245,7 +245,6 @@ node scripts/lint-plugin.mjs path/to/plugin-dir --pack
       "changelog": "……",
       "official": true,
       "featured": true,
-      "updatedAt": "2026-12-21T00:00:00Z"
     }
   ]
 }

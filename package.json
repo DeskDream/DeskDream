@@ -1,6 +1,6 @@
 {
   "name": "desk-dream",
-  "version": "2.2.5",
+  "version": "2.2.6",
   "description": "Desk Dream - a beautiful Windows desktop launcher suite",
   "main": "./out/main/index.js",
   "author": "Tianyu199509",

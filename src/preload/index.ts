@@ -2,7 +2,7 @@ import { IPC } from '../shared/ipc'
 import type { UpdateState, BackupResult, RestoreResult } from '../shared/ipc'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AppInfo, BoardDragPreview, BuildInfo, FenceConfig, FenceFile, NotifItem, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
+import type { AppInfo, BoardDragPreview, BuildInfo, FenceConfig, FenceFile, PetImportProgress, PetMode, WidgetBoardState } from '../shared/types'
 import type { HotkeyId, HotkeySetResult, HotkeyState } from '../shared/hotkeys'
 import type {
   DeclarativeSkin,
@@ -14,7 +14,11 @@ import type {
   UiDraft,
   UiSaveResult
 } from '../shared/plugin-ui'
-import type { PluginCatalogResult, PluginStoreInstallResult } from '../shared/plugin-store'
+import type {
+  PluginCatalogResult,
+  PluginStoreInstallResult,
+  PluginStoreUpdateAllResult
+} from '../shared/plugin-store'
 import type { PetActionMeta, PetCommand } from '../shared/petActions'
 
 export type { DeclarativeSkin, DeclarativeUi, SkinDraft, SkinSaveResult, SkinTokens, UiDraft, UiSaveResult }
@@ -253,9 +257,9 @@ const api = {
     ipcRenderer.on(IPC.petCursor, listener)
     return () => ipcRenderer.removeListener(IPC.petCursor, listener)
   },
-  /** 灵动岛联动事件：推送上岛 / 复制内容（桌宠做对应反应） */
-  onPetMood: (cb: (mood: 'push' | 'clipboard') => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, mood: 'push' | 'clipboard'): void => cb(mood)
+  /** 灵动岛联动事件：复制内容（桌宠做对应反应） */
+  onPetMood: (cb: (mood: 'clipboard') => void): (() => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, mood: 'clipboard'): void => cb(mood)
     ipcRenderer.on(IPC.petMood, listener)
     return () => ipcRenderer.removeListener(IPC.petMood, listener)
   },
@@ -407,6 +411,9 @@ const api = {
   /** 在线安装 / 更新插件：下载 → SHA-256 → 签名 → 确认 → 落盘 */
   pluginStoreInstall: (id: string): Promise<PluginStoreInstallResult> =>
     ipcRenderer.invoke(IPC.pluginStoreInstall, id),
+  /** 一键更新全部可升级插件（已签名且权限未变的静默升级） */
+  pluginStoreUpdateAll: (): Promise<PluginStoreUpdateAllResult> =>
+    ipcRenderer.invoke(IPC.pluginStoreUpdateAll),
   /** 导入插件包（zip / rar，旧格式自动合成清单） */
   pluginImport: (): Promise<{ ok: boolean; canceled?: boolean; id?: string; error?: string }> =>
     ipcRenderer.invoke(IPC.pluginImport),
@@ -479,11 +486,17 @@ const api = {
     ipcRenderer.on(IPC.pluginSlotChanged, listener)
     return () => ipcRenderer.removeListener(IPC.pluginSlotChanged, listener)
   },
-  /** 插件增删或启停后的广播 */
-  onPluginsChanged: (cb: () => void): (() => void) => {
-    const listener = (): void => cb()
+  /** 插件增删或启停后的广播（ids = 变更的插件 id；空数组 = 未指明） */
+  onPluginsChanged: (cb: (ids: string[]) => void): (() => void) => {
+    const listener = (_e: unknown, ids: string[]): void => cb(Array.isArray(ids) ? ids : [])
     ipcRenderer.on(IPC.pluginChanged, listener)
     return () => ipcRenderer.removeListener(IPC.pluginChanged, listener)
+  },
+  /** 插件 storage 落盘后的广播（id, key, value）：同插件其他帧据此热更新，不用整卡重载 */
+  onPluginStorageChanged: (cb: (pluginId: string, key: string, value: unknown) => void): (() => void) => {
+    const listener = (_e: unknown, id: string, key: string, value: unknown): void => cb(id, key, value)
+    ipcRenderer.on(IPC.pluginStorageChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.pluginStorageChanged, listener)
   },
   /**
    * 有渲染进程崩了（插件 iframe 是独立进程，崩了桌面不受影响）。
@@ -550,11 +563,11 @@ const api = {
   addDroppedApps: (paths: string[]): Promise<{ name: string; target: string; icon: string }[]> =>
     ipcRenderer.invoke(IPC.appsAddDropped, paths),
   activateApp: (target: string): Promise<void> => ipcRenderer.invoke(IPC.appsFocus, target),
-  /** 通知来源 AUMID：聚焦/唤起对应应用（灵动岛通知点击） */
-  wakeAppSource: (source: string): Promise<boolean> => ipcRenderer.invoke(IPC.appsWake, source),
   showInFolder: (target: string): Promise<void> => ipcRenderer.invoke(IPC.appsShow, target),
-  listRunning: (): Promise<{ exes: string[]; titles: string[] }> =>
-    ipcRenderer.invoke(IPC.appsRunning),
+  listRunning: (
+    targets?: string[]
+  ): Promise<{ exes: string[]; titles: string[]; uwpRunning: string[]; mapRunning: string[] }> =>
+    ipcRenderer.invoke(IPC.appsRunning, Array.isArray(targets) ? targets : []),
   /** 系统右键「添加到启动台」：主进程转好的条目推送 */
   onLauncherExternalAdd: (
     cb: (items: { name: string; target: string; icon: string }[]) => void
@@ -577,6 +590,11 @@ const api = {
     ipcRenderer.on(IPC.dockExternalAdd, listener)
     return () => ipcRenderer.removeListener(IPC.dockExternalAdd, listener)
   },
+  /** 领走「开发态冷启动」期间排队的右键条目（仅正确数据源的窗口能取到） */
+  takePendingLauncherAdds: (): Promise<{ name: string; target: string; icon: string }[]> =>
+    ipcRenderer.invoke(IPC.launcherTakePendingAdds),
+  takePendingDockAdds: (): Promise<{ name: string; target: string; icon: string }[]> =>
+    ipcRenderer.invoke(IPC.dockTakePendingAdds),
   listFenceFiles: (folder: string): Promise<FenceFile[]> => ipcRenderer.invoke(IPC.fenceFiles, folder),
   openFile: (path: string): Promise<void> => ipcRenderer.invoke(IPC.fenceOpen, path),
   getFenceConfig: (id: string): Promise<FenceConfig | null> => ipcRenderer.invoke(IPC.fenceGet, id),
@@ -833,36 +851,6 @@ const api = {
   },
   islandGetVisible: (): Promise<boolean> => ipcRenderer.invoke(IPC.islandGetVisible),
   islandSetVisible: (show: boolean): Promise<boolean> => ipcRenderer.invoke(IPC.islandSetVisible, !!show),
-  /** 主进程推送卡片上岛（同一 id 到达时原地更新） */
-  onIslandPush: (cb: (item: {
-    id: number
-    title: string
-    body: string
-    ts: number
-    seconds: number
-    source?: string
-    progress?: number
-    openUri?: string
-    actions?: { label: string; id: string }[]
-  }) => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, item): void => cb(item)
-    ipcRenderer.on(IPC.islandPush, listener)
-    return () => ipcRenderer.removeListener(IPC.islandPush, listener)
-  },
-  /** 推送被主进程移除（审批回调后自毁 / DELETE 接口） */
-  onIslandPushRemove: (cb: (id: number) => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, id: number): void => cb(id)
-    ipcRenderer.on(IPC.islandPushRemove, listener)
-    return () => ipcRenderer.removeListener(IPC.islandPushRemove, listener)
-  },
-  /** 审批按钮：结果 POST 回推送方本地回调，随后推送自动移除 */
-  islandPushAction: (id: number, action: string): void => {
-    ipcRenderer.send(IPC.islandPushAction, id, action)
-  },
-  /** 手动关闭推送：同步清理主进程注册表 */
-  islandPushDismiss: (id: number): void => {
-    ipcRenderer.send(IPC.islandPushDismiss, id)
-  },
   /** 音量 / CapsLock 轻提示 */
   onIslandOsd: (cb: (osd: {
     kind: 'volume' | 'caps'
@@ -958,15 +946,6 @@ const api = {
     const listener = (_e: Electron.IpcRendererEvent, items): void => cb(items)
     ipcRenderer.on(IPC.clipboardHistory, listener)
     return () => ipcRenderer.removeListener(IPC.clipboardHistory, listener)
-  },
-  /** 通知中心（灵动岛推送留档，通知中心小部件用） */
-  notificationHistory: (): Promise<NotifItem[]> => ipcRenderer.invoke(IPC.notifGetHistory),
-  notificationClearHistory: (): Promise<void> => ipcRenderer.invoke(IPC.notifClearHistory),
-  notificationDelete: (id: number): Promise<void> => ipcRenderer.invoke(IPC.notifDeleteHistory, id),
-  onNotificationHistory: (cb: (items: NotifItem[]) => void): (() => void) => {
-    const listener = (_e: Electron.IpcRendererEvent, items: NotifItem[]): void => cb(items)
-    ipcRenderer.on(IPC.notifHistory, listener)
-    return () => ipcRenderer.removeListener(IPC.notifHistory, listener)
   },
   /** 全局热键：查询 / 修改 / 恢复默认（控制中心快捷键页） */
   hotkeyGet: (): Promise<HotkeyState[]> => ipcRenderer.invoke(IPC.hotkeyGet),

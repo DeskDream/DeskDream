@@ -5,7 +5,6 @@
  * 2. 顶层窗口标题集合 → 网页快捷方式的运行状态匹配（页面标题通常含站点名）。
  */
 import koffi from 'koffi'
-import { spawn } from 'child_process'
 import { activateTrayIcon } from './tray-activate'
 
 const user32 = koffi.load('user32.dll')
@@ -207,6 +206,27 @@ export function listRunningTitles(): string[] {
   return titlesCache ?? []
 }
 
+/** 可见顶层窗口的进程 exe 集合（小写）：启动追踪用来识别「真正长起来的主程序」 */
+export function scanWindowExes(): string[] {
+  const exes = new Set<string>()
+  const cb = koffi.register((hwnd: number, _lParam: number): number => {
+    try {
+      if (!IsWindowVisible(hwnd)) return 1
+      const exe = exeOfWindow(hwnd)
+      if (exe) exes.add(exe)
+    } catch {
+      /* 单个窗口失败不影响整体 */
+    }
+    return 1
+  }, koffi.pointer(DD_ENUMPROC))
+  try {
+    EnumWindows(cb, 0)
+  } finally {
+    koffi.unregister(cb)
+  }
+  return [...exes]
+}
+
 /** 读窗口标题（隐藏窗口也有效） */
 function titleOfWindow(hwnd: number): string {
   try {
@@ -369,8 +389,8 @@ function aumidTokens(aumid: string): string[] {
     .filter((t) => t.length >= AUMID_MIN_TOKEN && !AUMID_STOP.has(t))
 }
 
-/** 在运行中的进程里找与 AUMID 对应的 exe（com.qodercn.app → Qoder CN.exe） */
-function findExeForAumid(aumid: string): string | null {
+/** 在运行中的进程里找与 AUMID 对应的 exe（com.qodercn.app → Qoder CN.exe）。导出给 Dock 运行点复用 */
+export function findExeForAumid(aumid: string): string | null {
   const tokens = aumidTokens(aumid)
   if (tokens.length === 0) return null
   let best: { exe: string; score: number } | null = null
@@ -385,23 +405,4 @@ function findExeForAumid(aumid: string): string | null {
     }
   }
   return best?.exe ?? null
-}
-
-/**
- * 点击灵动岛通知时唤醒来源应用：应用在跑就聚焦已有窗口（含托盘隐藏），
- * 没跑则由 Shell 按 AUMID 激活（等价开始菜单里点该应用）。
- */
-export async function wakeByAumid(aumid: string): Promise<boolean> {
-  const exe = findExeForAumid(aumid)
-  if (exe && (await focusAppWindow(exe))) return true
-  try {
-    const child = spawn('explorer.exe', [`shell:AppsFolder\\${aumid}`], {
-      detached: true,
-      stdio: 'ignore'
-    })
-    child.unref()
-    return true
-  } catch {
-    return false
-  }
 }

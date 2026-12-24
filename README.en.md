@@ -44,10 +44,10 @@ A Windows desktop suite: launcher, dock, desktop fences, widgets, wallpapers, de
 | Launcher | `Alt + Space` fullscreen app panel — apps / web pages / folders, search, arrow-key navigation |
 | Dock | Bottom app bar: pinned list, running indicator dots, drag to reorder, long-press to remove |
 | Desktop fences | Fences-style desktop file zones layered above the wallpaper, below the icons; grid & lock supported |
-| Widgets | Calendar (lunar / statutory holidays & adjusted workdays / reminders), notes, weather (7-day + hourly + air quality), system monitor, countdown, spectrum, todos, clipboard, notification center, smart search (16 engines / prefix shortcuts / history / aggregated translation — set panel can change the default engine & toggles); **double-click a card (or its mini card) for details, right-click / hover the gear for settings**: almanac / 24-hour weather / full todo management |
+| Widgets | Calendar (lunar / statutory holidays & adjusted workdays / reminders), notes, weather (7-day + hourly + air quality), system monitor, countdown, spectrum, todos, clipboard, smart search (16 engines / prefix shortcuts / history / aggregated translation — set panel can change the default engine & toggles); **double-click a card (or its mini card) for details, right-click / hover the gear for settings**: almanac / 24-hour weather / full todo management |
 | Wallpaper | Static / video / dynamic, wallpaper-pack protocol (`wallpaper.json`), system wallpaper auto-restore |
 | Desktop pet | Live2D / image / MMD models; four forms: full-figure, mini follower, floating ball, edge pendant |
-| Dynamic island | Top capsule: clock, system monitor, media controls, notification push, volume OSD, auto-yields to fullscreen |
+| Dynamic island | Top capsule: clock, system monitor, media controls, volume OSD, auto-yields to fullscreen |
 | Control center | Master toggles, appearance themes, shortcut recording, system integration, app store (widgets / pets / wallpapers) |
 
 UI languages: **简体中文 · 繁體中文 · English · 日本語 · 한국어**

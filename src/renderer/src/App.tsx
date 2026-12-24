@@ -187,25 +187,38 @@ export default function App(): React.JSX.Element {
   }, [])
 
   // 系统右键「添加到启动台」：主进程转好的条目入库（按 target 去重）
+  const mergeExternalEntries = (items: { name: string; target: string; icon: string }[]): void => {
+    const list = Array.isArray(items) ? items : []
+    if (list.length === 0) return
+    const existing = loadLauncherApps()
+    const known = new Set(existing.map((a) => a.target.toLowerCase()))
+    const fresh: LauncherApp[] = []
+    for (const it of list) {
+      if (!it?.target || known.has(it.target.toLowerCase())) continue
+      known.add(it.target.toLowerCase())
+      fresh.push({ id: newAppId(), name: it.name, target: it.target, icon: it.icon })
+    }
+    if (fresh.length === 0) return
+    const next = [...existing, ...fresh]
+    saveLauncherApps(next)
+    setLauncherApps(next)
+    if (loadDockSync()) for (const f of fresh) autoPinIfSynced(f.id)
+  }
   useEffect(() => {
-    const off = window.api.onLauncherExternalAdd((items) => {
-      const list = Array.isArray(items) ? items : []
-      if (list.length === 0) return
-      const existing = loadLauncherApps()
-      const known = new Set(existing.map((a) => a.target.toLowerCase()))
-      const fresh: LauncherApp[] = []
-      for (const it of list) {
-        if (!it?.target || known.has(it.target.toLowerCase())) continue
-        known.add(it.target.toLowerCase())
-        fresh.push({ id: newAppId(), name: it.name, target: it.target, icon: it.icon })
-      }
-      if (fresh.length === 0) return
-      const next = [...existing, ...fresh]
-      saveLauncherApps(next)
-      setLauncherApps(next)
-      if (loadDockSync()) for (const f of fresh) autoPinIfSynced(f.id)
-    })
+    const off = window.api.onLauncherExternalAdd((items) => mergeExternalEntries(items))
     return off
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // 开发态冷启动期间排队的右键条目：dev 源的启动台启动时领走合并
+  // （接口带来源校验，file:// 源的窗口取不到，不会误吞）
+  useEffect(() => {
+    void window.api
+      .takePendingLauncherAdds()
+      .then((items) => {
+        if (items?.length) mergeExternalEntries(items)
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /** 全部瓦片：自定义应用 + 网页条目（排序规则见 orderEntries） */

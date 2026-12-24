@@ -94,6 +94,13 @@ async function persist(id: string, store: Record<string, unknown>): Promise<Brid
   }
 }
 
+/** 落盘成功后把变更推给所有窗口：同插件的其他帧（卡面 / 详情窗 / 岛面板）据此热更新 */
+function broadcastStorageChanged(id: string, key: string, value: unknown): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send(IPC.pluginStorageChanged, id, key, value === undefined ? null : value)
+  }
+}
+
 async function storageCall(id: string, method: BridgeMethod, params: unknown): Promise<BridgeResult> {
   const p = (params ?? {}) as Record<string, unknown>
   const store = await storeOf(id)
@@ -109,7 +116,9 @@ async function storageCall(id: string, method: BridgeMethod, params: unknown): P
   if (method === 'storage.remove') {
     if (!(key in store)) return { ok: true }
     delete store[key]
-    return persist(id, store)
+    const removed = await persist(id, store)
+    if (removed.ok) broadcastStorageChanged(id, key, null)
+    return removed
   }
 
   // storage.set
@@ -125,7 +134,9 @@ async function storageCall(id: string, method: BridgeMethod, params: unknown): P
     else store[key] = prev
     return fail('storage quota exceeded')
   }
-  return persist(id, store)
+  const saved = await persist(id, store)
+  if (saved.ok) broadcastStorageChanged(id, key, v.value)
+  return saved
 }
 
 // ===== notify / clipboard / net / log =====

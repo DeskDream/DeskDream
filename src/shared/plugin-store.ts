@@ -18,6 +18,10 @@ import { cmpVersion } from './plugin-sign'
 
 export const PLUGIN_CATALOG_URL = 'https://desk.zjp.cc/plugins.json'
 
+/** 商店分类（目录条目可选字段 category，未知/缺省归入「其他」） */
+export const PLUGIN_CATEGORIES = ['tools', 'efficiency', 'fun', 'life'] as const
+export type PluginCategory = (typeof PLUGIN_CATEGORIES)[number]
+
 /** 在线包下载上限：与本地导入的 200 MB 解压上限分开，压缩包先卡 50 MB */
 export const MAX_REMOTE_PACKAGE_BYTES = 50 * 1024 * 1024
 const MAX_URL = 600
@@ -46,6 +50,7 @@ export interface PluginCatalogEntry {
   permissions?: PluginPermission[]
   layouts?: WidgetLayout[]
   changelog?: string
+  category?: PluginCategory
   featured?: boolean
   official?: boolean
   updatedAt?: string
@@ -70,6 +75,13 @@ export interface PluginStoreInstallResult {
   canceled?: boolean
   id?: string
   error?: string
+}
+
+/** 一键更新（批量）结果：updated 为成功升级的条目，failed 为失败/被跳过的条目 */
+export interface PluginStoreUpdateAllResult {
+  ok: boolean
+  updated: { id: string; name: string; version: string }[]
+  failed: { id: string; error: string }[]
 }
 
 /** 只接受 https 链接（目录与下载地址的硬约束） */
@@ -157,6 +169,9 @@ function normalizeEntry(raw: unknown): PluginCatalogEntry | null {
       ? Math.round(rawSize)
       : undefined
   const updatedAt = clip(m.updatedAt, 40)
+  const category = PLUGIN_CATEGORIES.includes(m.category as PluginCategory)
+    ? (m.category as PluginCategory)
+    : undefined
 
   return {
     id,
@@ -175,6 +190,7 @@ function normalizeEntry(raw: unknown): PluginCatalogEntry | null {
     ...(permissions.length ? { permissions } : {}),
     ...(layouts.length ? { layouts } : {}),
     ...(changelog ? { changelog } : {}),
+    ...(category ? { category } : {}),
     ...(m.featured === true ? { featured: true } : {}),
     ...(m.official === true ? { official: true } : {}),
     ...(updatedAt ? { updatedAt } : {})

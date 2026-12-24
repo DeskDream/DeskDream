@@ -74,7 +74,7 @@ type PageId = 'overview' | 'desktop' | 'pet' | 'island' | 'shortcuts' | 'general
 type DeskTab = 'dock' | 'launcher' | 'widgets'
 
 /** 应用商店内的子标签 */
-type StoreTab = 'widgets' | 'pet' | 'wallpaper'
+type StoreTab = 'widgets' | 'pet' | 'wallpaper' | 'plugin-store' | 'plugin-installed'
 
 type IconFn = (p: { size?: number }) => React.JSX.Element
 
@@ -152,7 +152,6 @@ const NAV_GROUPS: { label?: MsgKey; ids: PageId[] }[] = [
 ]
 
 const MODEL_KEY = 'dd-pet-model'
-const SYS_NOTIFY_KEY = 'dd-island-sysnotify'
 
 /** 桌宠形态：与主进程 PetMode 一一对应 */
 const PET_FORMS: { id: PetMode; name: MsgKey; desc: MsgKey }[] = [
@@ -433,7 +432,15 @@ export default function Settings(): React.JSX.Element {
   const go = (id: PageId, tab?: DeskTab | StoreTab): void => {
     setPage(id)
     if (id === 'store') {
-      setStoreTab(tab === 'widgets' || tab === 'pet' || tab === 'wallpaper' ? tab : undefined)
+      setStoreTab(
+        tab === 'widgets' ||
+          tab === 'pet' ||
+          tab === 'wallpaper' ||
+          tab === 'plugin-store' ||
+          tab === 'plugin-installed'
+          ? tab
+          : undefined
+      )
     } else if (tab) {
       setDeskTab(tab as DeskTab)
     }
@@ -475,7 +482,6 @@ export default function Settings(): React.JSX.Element {
   const [dockCount, setDockCount] = useState(0)
   const [islandVisible, setIslandVisible] = useState(true)
   const [islandPinned, setIslandPinned] = useState(false)
-  const [sysNotify, setSysNotify] = useState<boolean>(() => localStorage.getItem(SYS_NOTIFY_KEY) !== '0')
   const [islandFollow, setIslandFollow] = useState<boolean>(() => localStorage.getItem('dd-island-follow') !== '0')
   const [islandLyrics, setIslandLyrics] = useState<boolean>(() => localStorage.getItem('dd-island-lyrics') !== '0')
   const [hotkeys, setHotkeys] = useState<HotkeyState[]>([])
@@ -813,12 +819,6 @@ export default function Settings(): React.JSX.Element {
     const next = !islandPinned
     setIslandPinned(next)
     void window.api.islandSetPinned(next).catch(() => {})
-  }
-
-  const toggleSysNotify = (): void => {
-    const next = !sysNotify
-    setSysNotify(next)
-    saveConfig(SYS_NOTIFY_KEY, next ? '1' : '0')
   }
 
   const toggleIslandFollow = (): void => {
@@ -1484,9 +1484,6 @@ export default function Settings(): React.JSX.Element {
                 <Row name={t('island.pin.name')} desc={t('island.pin.desc')}>
                   <Toggle on={islandPinned} onChange={toggleIslandPin} />
                 </Row>
-                <Row name={t('island.sysnotify.name')} desc={t('island.sysnotify.desc')}>
-                  <Toggle on={sysNotify} onChange={toggleSysNotify} />
-                </Row>
                 <Row name={t('island.follow.name')} desc={t('island.follow.desc')}>
                   <Toggle on={islandFollow} onChange={toggleIslandFollow} />
                 </Row>
@@ -1497,7 +1494,6 @@ export default function Settings(): React.JSX.Element {
               <Section title={t('section.capabilities')}>
                 <div className="settings-guide">
                   <div className="settings-guide-row">{t('island.cap.media')}</div>
-                  <div className="settings-guide-row">{t('island.cap.push')}</div>
                   <div className="settings-guide-row">{t('island.cap.osd')}</div>
                 </div>
               </Section>

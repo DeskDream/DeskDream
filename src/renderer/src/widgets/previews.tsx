@@ -92,22 +92,6 @@ function ClipboardPreview(): React.JSX.Element {
   )
 }
 
-function NotificationsPreview(): React.JSX.Element {
-  return (
-    <div className="pv-notif">
-      {[76, 58, 68].map((w, i) => (
-        <div className="pv-notif-row" key={i}>
-          <i className="pv-notif-dot" />
-          <span className="pv-notif-lines">
-            <i style={{ width: `${w}%` }} />
-            <i style={{ width: `${w - 24}%` }} />
-          </span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function SearchPreview(): React.JSX.Element {
   return (
     <div className="pv-search">
@@ -143,7 +127,6 @@ const PREVIEWS: Record<BuiltinWidgetType, () => React.JSX.Element> = {
   countdown: CountdownPreview,
   todo: TodoPreview,
   clipboard: ClipboardPreview,
-  notifications: NotificationsPreview,
   search: SearchPreview
 }
 

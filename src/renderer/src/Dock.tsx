@@ -40,6 +40,16 @@ export default function Dock(): React.JSX.Element {
   const skin = useSlotSkin('dock')
   const [scales, setScales] = useState<number[]>([])
   const [running, setRunning] = useState<Set<string>>(new Set())
+  // 运行中 exe 的文件名集合：快捷方式目标与实际进程路径常不同，按文件名兜底匹配
+  const runningBases = useMemo(
+    () => new Set([...running].map((p) => p.split(/[\\/]/).pop() ?? '')),
+    [running]
+  )
+  // uwp:<aumid> 条目的运行状态：主进程把 AUMID 模糊对应到运行中进程后回传
+  const [uwpRunning, setUwpRunning] = useState<Set<string>>(new Set())
+  // 启动学习映射命中的目标：存根启动器（ksolaunch 这类）真正常驻的是另一个 exe，
+  // 主进程在每次启动后学习「目标 → 实际进程」，轮询时直接回传哪些目标在跑
+  const [mapRunning, setMapRunning] = useState<Set<string>>(new Set())
   // 顶层窗口标题：网页条目的运行状态按标题关键词匹配
   const [titles, setTitles] = useState<string[]>([])
   // 同步模式：Dock 显示名/图标随启动台走；不同步：Dock 用自己的独立条目快照
@@ -131,13 +141,16 @@ export default function Dock(): React.JSX.Element {
     }
   }, [])
 
-  // 轮询运行中的应用（exe 路径集合 + 窗口标题集合）
+  // 轮询运行中的应用（exe 路径集合 + 窗口标题集合 + uwp/启动学习映射命中）
   useEffect(() => {
     let alive = true
     const tick = (): void => {
+      const targets = dockAppsRef.current
+        .filter((a) => !/^https?:/i.test(a.target))
+        .map((a) => a.target)
       window.api
-        .listRunning()
-        .then(({ exes, titles: ts }) => {
+        .listRunning(targets)
+        .then(({ exes, titles: ts, uwpRunning: uw, mapRunning: mr }) => {
           if (!alive) return
           // 内容不变就不 setState，避免每 3s 整条 Dock 重渲染
           setRunning((prev) =>
@@ -145,6 +158,12 @@ export default function Dock(): React.JSX.Element {
           )
           setTitles((prev) =>
             prev.length === ts.length && prev.every((v, i) => v === ts[i]) ? prev : ts
+          )
+          setUwpRunning((prev) =>
+            prev.size === uw.length && uw.every((e) => prev.has(e)) ? prev : new Set(uw)
+          )
+          setMapRunning((prev) =>
+            prev.size === mr.length && mr.every((e) => prev.has(e)) ? prev : new Set(mr)
           )
         })
         .catch(() => {})
@@ -418,6 +437,17 @@ export default function Dock(): React.JSX.Element {
     return off
   }, [])
 
+  // 开发态冷启动期间排队的右键条目：dev 源的 Dock 启动时领走合并
+  // （接口带来源校验，file:// 源的窗口取不到，不会误吞）
+  useEffect(() => {
+    void window.api
+      .takePendingDockAdds()
+      .then((items) => {
+        if (items?.length) acceptEntries(items)
+      })
+      .catch(() => {})
+  }, [])
+
   // 启动台功能开关：初始查询 + 控制中心切换时实时显隐按钮
   useEffect(() => {
     window.api.getLauncherEnabled().then(setLauncherOn).catch(() => {})
@@ -435,13 +465,18 @@ export default function Dock(): React.JSX.Element {
     }
   }
 
-  /** 运行中判断：应用按进程 exe（托盘/最小化也算）；网页按窗口标题包含站点名/域名 */
+  /** 运行中判断：应用按进程 exe（全路径或文件名，托盘/最小化也算）；uwp 按主进程 AUMID 模糊匹配；网页按窗口标题包含站点名/域名 */
   const isItemRunning = (target: string, name: string): boolean => {
     if (/^https?:/i.test(target)) {
       const k = webKeywordOf(name, target)
       return titles.some((t) => t.toLowerCase().includes(k))
     }
-    return running.has(target.toLowerCase())
+    const lower = target.toLowerCase()
+    if (lower.startsWith('uwp:')) return uwpRunning.has(lower.slice(4))
+    // 快捷方式解析出的目标路径可能与实际进程路径不同：与主进程 isExeRunning
+    // 同一规则，退化为「文件名相同」匹配；存根启动器再由启动学习映射兜底
+    const base = lower.split(/[\\/]/).pop() ?? ''
+    return running.has(lower) || (base.length > 0 && runningBases.has(base)) || mapRunning.has(lower)
   }
 
   const onDrop = (e: React.DragEvent): void => {

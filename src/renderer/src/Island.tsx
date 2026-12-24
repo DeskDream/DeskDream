@@ -1,6 +1,6 @@
 /**
  * 灵动岛渲染端：情境状态机 + 形变卡片
- * 收起态只呈现"此刻正在发生什么"（推送 / 倒计时 / 媒体 / 时间），
+ * 收起态只呈现"此刻正在发生什么"（倒计时 / 媒体 / 时间），
  * 悬停后胶囊向下形变成卡片，首屏放大当前情境，监控/天气降级为一行细条。
  * 窗口常驻鼠标穿透，主进程轮询光标坐标驱动命中判定与展开。
  */
@@ -12,7 +12,6 @@ import { saveConfig } from './configStore'
 import {
   IconArrowDown,
   IconArrowUp,
-  IconBell,
   IconClose,
   IconCloud,
   IconCloudSun,
@@ -40,27 +39,6 @@ interface Stats {
   memTotal: number
   rxBps: number
   txBps: number
-}
-
-interface PushAction {
-  label: string
-  id: string
-}
-
-interface PushItem {
-  id: number
-  title: string
-  body: string
-  ts: number
-  seconds: number
-  /** 来源应用 AUMID：点击通知唤醒对应软件 */
-  source?: string
-  /** 0-100 进度 */
-  progress?: number
-  /** 点击标题打开的链接 */
-  openUri?: string
-  /** 审批按钮 */
-  actions?: PushAction[]
 }
 
 interface MediaState {
@@ -111,7 +89,7 @@ interface WeatherData {
   fetchedAt: number
 }
 
-type Mode = 'push' | 'timer' | 'media' | 'idle'
+type Mode = 'timer' | 'media' | 'idle'
 
 function fmtBytes(n: number): string {
   if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)}G`
@@ -131,11 +109,6 @@ function pad(n: number): string {
 
 function fmtClock(sec: number): string {
   return `${pad(Math.floor(sec / 60))}:${pad(sec % 60)}`
-}
-
-function fmtTime(ts: number): string {
-  const d = new Date(ts)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 /** WMO 代码 → 线性天气图标（与图标库统一，不再用 emoji） */
@@ -241,8 +214,6 @@ export default function Island(): React.JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const [now, setNow] = useState(() => new Date())
   const [stats, setStats] = useState<Stats>({ cpu: 0, memUsed: 0, memTotal: 0, rxBps: 0, txBps: 0 })
-  const [pushes, setPushes] = useState<PushItem[]>([])
-  const [toast, setToast] = useState(false)
   const [timer, setTimer] = useState<{ end: number; total: number } | null>(null)
   const [timerLeft, setTimerLeft] = useState(0)
   const [media, setMedia] = useState<MediaState | null>(null)
@@ -262,13 +233,8 @@ export default function Island(): React.JSX.Element {
   const zoneRef = useRef(false)
   const timerActiveRef = useRef(false)
   const expandedRef = useRef(false)
-  const toastRef = useRef(false)
-  /** 推送收起计时器：同一 id 更新或新推送到达都要先撤旧的，避免旧计时提前收起 */
-  const toastTimerRef = useRef(0)
   /** 前台是桌面：保持胶囊常显，不做悬停才出现 */
   const desktopRef = useRef(false)
-  /** 推送列表镜像：事件回调里同步读写，避免闭包拿到过期数组 */
-  const pushesRef = useRef<PushItem[]>([])
   /** 媒体进度基准：每 2s 采样一次，渲染端按时间插值平滑走条 */
   const mediaRef = useRef({ pos: 0, dur: 0, at: 0, playing: false })
   const osdTimerRef = useRef(0)
@@ -296,32 +262,10 @@ export default function Island(): React.JSX.Element {
       setShown(s)
     }
   }
-  const setToastSafe = (t: boolean): void => {
-    if (toastRef.current !== t) {
-      toastRef.current = t
-      setToast(t)
-    }
-  }
-  /** 顶部常驻推送：带审批按钮或 seconds=0（历史条目 id<0 不算） */
-  const hasPinnedPush = (): boolean => {
-    const top = pushesRef.current[0]
-    return !!top && top.id > 0 && ((top.actions?.length ?? 0) > 0 || top.seconds <= 0)
-  }
-  /** 重设收起计时；seconds<=0 表示常驻，不排计时器 */
-  const scheduleToastEnd = (item: PushItem): void => {
-    window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = 0
-    if (item.seconds <= 0) return
-    toastTimerRef.current = window.setTimeout(() => {
-      toastTimerRef.current = 0
-      setToastSafe(false)
-      concealIfIdle()
-    }, Math.max(item.seconds, 8) * 1000)
-  }
-  /** 鼠标离开后收尾：推送 toast / 常驻审批期间保持实色；固定显示或桌面前台保持实色常显；倒计时进行中保留微标；未读只留顶部小圆点 */
+  /** 鼠标离开后收尾：固定显示或桌面前台保持实色常显；倒计时进行中保留微标 */
   const concealIfIdle = (): void => {
     if (zoneRef.current) return
-    if (pinnedRef.current || toastRef.current || desktopRef.current || hasPinnedPush()) {
+    if (pinnedRef.current || desktopRef.current) {
       setShownSafe(true)
       setFadedSafe(false)
       return
@@ -334,24 +278,6 @@ export default function Island(): React.JSX.Element {
     setShownSafe(false)
     setFadedSafe(true)
   }
-
-  /** 移除一条推送（本地列表 + 主进程注册表按需清理），最后一条时收起 */
-  const removePushById = (id: number): void => {
-    const next = pushesRef.current.filter((p) => p.id !== id)
-    pushesRef.current = next
-    setPushes(next)
-    if (!next.length) {
-      window.clearTimeout(toastTimerRef.current)
-      toastTimerRef.current = 0
-      setToastSafe(false)
-      window.setTimeout(concealIfIdle, 0)
-    }
-  }
-
-  // 推送数组镜像（事件回调里同步读取，避免闭包过期）
-  useEffect(() => {
-    pushesRef.current = pushes
-  }, [pushes])
 
   // 媒体进度：每 2s 采一次样本，500ms 插值让走条平滑
   useEffect(() => {
@@ -420,86 +346,6 @@ export default function Island(): React.JSX.Element {
       alive = false
       window.clearInterval(t)
     }
-  }, [])
-
-  // 推送卡片：新到达时唤出胶囊展示，顶部大卡片显示最新一条；
-  // 同一 id 的到达视为原地更新（进度刷新），不重复弹 toast；
-  // 通知不再按 seconds 自动消失，而是留在展开卡下方的列表里逐条累积
-  useEffect(() => {
-    const off = window.api.onIslandPush((item) => {
-      const cur = pushesRef.current
-      const idx = cur.findIndex((p) => p.id === item.id)
-      const sameContent = (p: PushItem): boolean =>
-        p.title === item.title &&
-        (p.body ?? '') === (item.body ?? '') &&
-        (p.source ?? '') === (item.source ?? '')
-      let next: PushItem[]
-      if (idx >= 0) {
-        next = cur.map((p) => (p.id === item.id ? item : p))
-      } else {
-        // 同内容只留一条：实时列表里的重复（有审批按钮的不合并，避免吞掉两个待处理），
-        // 以及留档里的同内容旧行（大卡 + 历史行不该重复）
-        const dupLive = item.actions?.length
-          ? undefined
-          : cur.find((p) => p.id > 0 && !p.actions?.length && sameContent(p))
-        const base = cur.filter((p) => p.id !== dupLive?.id && !(p.id < 0 && sameContent(p)))
-        next = [item, ...base].slice(0, 12)
-      }
-      pushesRef.current = next
-      setPushes(next)
-      if (idx >= 0) {
-        // 原地更新：顶部常驻审批卡保持唤出；其余在展示期内按新 seconds 续期
-        if (next[0]?.id !== item.id) return
-        if (item.id > 0 && ((item.actions?.length ?? 0) > 0 || item.seconds <= 0)) {
-          setToastSafe(true)
-          setShownSafe(true)
-          setFadedSafe(false)
-        } else if (toastRef.current) {
-          scheduleToastEnd(item)
-        }
-        return
-      }
-      setToastSafe(true)
-      setShownSafe(true)
-      setFadedSafe(false)
-      scheduleToastEnd(item)
-    })
-    const offRemove = window.api.onIslandPushRemove((id) => removePushById(id))
-    return () => {
-      off()
-      offRemove()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // 通知留档：与桌面「通知中心」共用主进程历史，渲染端重载后展开卡仍能列出
-  useEffect(() => {
-    void window.api
-      .notificationHistory()
-      .then((list) => {
-        if (!list.length || pushesRef.current.length) return
-        // 只带最近 12 条，且按内容去重：留档里常有大量重复的系统通知，
-        // 全量铺开会把展开卡塞满
-        const seen = new Set<string>()
-        const items: PushItem[] = []
-        for (const n of list) {
-          const k = `${n.source ?? ''}|${n.title}|${n.body ?? ''}`
-          if (seen.has(k)) continue
-          seen.add(k)
-          items.push({
-            id: -n.id, // 负数避免与推送自增 id 撞 key
-            title: n.title,
-            body: n.body,
-            ts: n.ts,
-            seconds: 0,
-            source: n.source
-          })
-          if (items.length >= 12) break
-        }
-        pushesRef.current = items
-        setPushes(items)
-      })
-      .catch(() => {})
   }, [])
 
   // 供光标轮询判断倒计时是否进行中
@@ -624,7 +470,7 @@ export default function Island(): React.JSX.Element {
 
   // 悬停唤出 + 穿透切换：由主进程光标轮询驱动（穿透模式下 mouseenter 不可靠）
   // 默认隐藏；光标进入顶部中央触发带 → 胶囊出现；命中 [data-iso] → 解除穿透并展开；
-  // 离开 400ms → 收起；固定显示/未读推送/倒计时则保留胶囊或微标
+  // 离开 400ms → 收起；固定显示/倒计时则保留胶囊或微标
   useEffect(() => {
     let outSince = 0
     let expandedOutSince = 0
@@ -634,7 +480,7 @@ export default function Island(): React.JSX.Element {
       zoneRef.current = zoneHit
       // 光标是否还在岛窗口内：主进程轮询会送出窗口外坐标（负值/超界）。
       // 卡片展开期间，窗口内的留白/间隙不算「离开」——否则单帧未命中就会
-      // 收起卡片 + 穿透窗口，之后的点击全部落到桌面（删通知/媒体按钮失效）
+      // 收起卡片 + 穿透窗口，之后的点击全部落到桌面（媒体按钮失效）
       const inWindow = pos.x >= 0 && pos.y >= 0 && pos.x < window.innerWidth && pos.y < window.innerHeight
       const el = inWindow ? (document.elementFromPoint(pos.x, pos.y) as HTMLElement | null) : null
       const isoHit = !!el?.closest('[data-iso]')
@@ -654,11 +500,10 @@ export default function Island(): React.JSX.Element {
         expandedOutSince = 0
         setExpandedSafe(true)
       } else {
-        // 展开卡收起防抖：光标在按钮/列表间移动或判定抖动时，单帧未命中就立即
+        // 展开卡收起防抖：光标在按钮间移动或判定抖动时，单帧未命中就立即
         // 塌缩的话，max-height 收起动画的裁剪线会扫过按钮——元素瞬间不可命中
-        // （elementFromPoint 落到根元素、React onClick 不触发），表现为
-        // 「清除/通知按钮看着在、点了没反应」。与 shown 的收起共用 400ms 宽限：
-        // 宽限期内回来不收，真离开才塌。
+        // （elementFromPoint 落到根元素、React onClick 不触发）。与 shown 的收起
+        // 共用 400ms 宽限：宽限期内回来不收，真离开才塌。
         if (expandedRef.current && !expandedOutSince) {
           expandedOutSince = Date.now()
         }
@@ -742,45 +587,6 @@ export default function Island(): React.JSX.Element {
     setTimerLeft(total)
   }
 
-  const dismissPush = (id: number): void => {
-    if (id > 0) {
-      // 主进程会连带删除这条推送对应的通知留档
-      window.api.islandPushDismiss(id)
-    } else if (id < 0) {
-      // 负数 id 是通知留档：只删本地列表的话，重载后会被历史重新拉回来
-      void window.api.notificationDelete(-id)
-    }
-    removePushById(id)
-  }
-
-  /** 一键清除：撤掉当前所有灵动岛推送，并清空共用通知留档（避免重载后又被拉回来） */
-  const clearAllPushes = (): void => {
-    for (const p of pushesRef.current) if (p.id > 0) window.api.islandPushDismiss(p.id)
-    pushesRef.current = []
-    setPushes([])
-    window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = 0
-    setToastSafe(false)
-    window.setTimeout(concealIfIdle, 0)
-    void window.api.notificationClearHistory()
-  }
-
-  /** 点击通知：优先打开链接，其次唤醒来源应用（系统 toast 才有 source）；成功即收起该条 */
-  const wakePush = (p: PushItem): void => {
-    if (p.openUri) {
-      window.api.openExternal(p.openUri)
-      dismissPush(p.id)
-      return
-    }
-    if (!p.source) return
-    void window.api
-      .wakeAppSource(p.source)
-      .then((ok) => {
-        if (ok) dismissPush(p.id)
-      })
-      .catch(() => {})
-  }
-
   const memPct = stats.memTotal > 0 ? Math.min(100, Math.round((stats.memUsed / stats.memTotal) * 100)) : 0
   const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`
   // 日期交给 Intl：中文「12月3日 周四」/ 英文「Thu, December 3」/ 日韩各自习惯，不用自己拼
@@ -792,14 +598,7 @@ export default function Island(): React.JSX.Element {
   const playing = media?.status === 'Playing' && !!media.title
   const timerOn = !!timer && timerLeft > 0
   const hasNet = stats.rxBps > 0 || stats.txBps > 0
-  /** 历史留档（id<0）只算列表内容，不当顶部常驻卡，也不计未读 */
-  const unreadCount = pushes.filter((p) => p.id > 0).length
-  const topPinned =
-    !!pushes[0] && pushes[0].id > 0 && ((pushes[0].actions?.length ?? 0) > 0 || pushes[0].seconds <= 0)
-  const mode: Mode =
-    (toast || topPinned) && pushes.length > 0 ? 'push' : timerOn ? 'timer' : playing ? 'media' : 'idle'
-  /** 最新一条可点击（有来源应用或链接）：胶囊、大卡片整块都可点 */
-  const topWakeable = !!pushes[0] && !!(pushes[0].source || pushes[0].openUri)
+  const mode: Mode = timerOn ? 'timer' : playing ? 'media' : 'idle'
   const ratio = timer && timer.total > 0 ? Math.max(0, Math.min(100, (timerLeft / timer.total) * 100)) : 0
   const mediaPct = media && media.dur > 0 ? Math.max(0, Math.min(100, (mediaPos / media.dur) * 100)) : 0
   /** 当前歌词行：开关开 + 有媒体 + 歌词确实属于当前这首歌（暂停时也显示） */
@@ -811,15 +610,8 @@ export default function Island(): React.JSX.Element {
     lyrics.key !== '' &&
     lyrics.key === `${media.title}|${media.artist}`
   const curLyric = lyricOk ? curLyricLine(lyrics.lines, mediaPos) : null
-  /** 胶囊底边的细进度线：媒体播放进度 / 推送进度 */
-  const shellPct =
-    mode === 'media'
-      ? mediaPct
-      : mode === 'push' && typeof pushes[0]?.progress === 'number'
-        ? pushes[0].progress
-        : 0
-  // 顶部大卡片已经展示最新一条时，列表从第二条开始，避免重复
-  const listPushes = mode === 'push' ? pushes.slice(1) : pushes
+  /** 胶囊底边的细进度线：媒体播放进度 */
+  const shellPct = mode === 'media' ? mediaPct : 0
 
   return (
     <div
@@ -848,21 +640,9 @@ export default function Island(): React.JSX.Element {
           )}
         </div>
       )}
-      {!shown && unreadCount > 0 && (
-        <span className="iso-unread" title={t('island.unread', { count: unreadCount })} />
-      )}
       <div className="iso-shell" data-iso ref={shellRef} style={skinStyle(islandSkin)}>
         {/* ===== 收起态：一个情境 ===== */}
-        <div
-          className={`iso-head${mode === 'push' && topWakeable ? ' iso-clickable' : ''}`}
-          onClick={mode === 'push' && topWakeable ? () => wakePush(pushes[0]) : undefined}
-        >
-          {mode === 'push' && pushes[0] && (
-            <>
-              <IconBell size={13} className="iso-head-ic" />
-              <span className="iso-head-title">{pushes[0].title}</span>
-            </>
-          )}
+        <div className="iso-head">
           {mode === 'timer' && (
             <>
               <IconHourglass size={13} className="iso-head-ic timer" />
@@ -889,62 +669,10 @@ export default function Island(): React.JSX.Element {
             </>
           )}
           {pinned && <IconLock size={11} className="iso-lock" />}
-          {mode !== 'push' && unreadCount > 0 && (
-            <span className="iso-dot" title={t('island.unread', { count: unreadCount })} />
-          )}
         </div>
 
         {/* ===== 展开态：当前情境大卡片 + 一行监控 ===== */}
         <div className="iso-body">
-          {mode === 'push' && pushes[0] && (
-            <div
-              className={`iso-hero${pushes[0].actions?.length ? ' has-actions' : ''}${topWakeable ? ' iso-clickable' : ''}`}
-              onClick={topWakeable ? () => wakePush(pushes[0]) : undefined}
-            >
-              <span className="iso-hero-art push">
-                <IconBell size={20} />
-              </span>
-              <div className="iso-hero-info">
-                <div className="iso-hero-title">{pushes[0].title}</div>
-                <div className="iso-hero-sub">{pushes[0].body || t('island.pushAt', { time: fmtTime(pushes[0].ts) })}</div>
-                {typeof pushes[0].progress === 'number' && (
-                  <div className="iso-progress">
-                    <div
-                      className="iso-progress-fill"
-                      style={{ width: `${pushes[0].progress}%` }}
-                    />
-                  </div>
-                )}
-                {pushes[0].actions?.length ? (
-                  <div className="iso-actions">
-                    {pushes[0].actions.map((a) => (
-                      <button
-                        key={a.id}
-                        className="iso-action"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          window.api.islandPushAction(pushes[0].id, a.id)
-                        }}
-                      >
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-              <button
-                className="iso-icon-btn"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  dismissPush(pushes[0].id)
-                }}
-                title={t('island.close')}
-              >
-                <IconClose size={13} />
-              </button>
-            </div>
-          )}
-
           {mode === 'timer' && (
             <div className="iso-hero">
               <span className="iso-ring" style={{ '--p': String(ratio) } as React.CSSProperties}>
@@ -960,7 +688,7 @@ export default function Island(): React.JSX.Element {
             </div>
           )}
 
-          {mode !== 'push' && mode !== 'timer' && media?.title && (
+          {mode !== 'timer' && media?.title && (
             <div
               className="iso-hero iso-hero-media"
               style={
@@ -1109,61 +837,6 @@ export default function Island(): React.JSX.Element {
             </div>
           )}
 
-          {pushes.length > 0 && (
-            <div className="iso-pushes">
-              <div className="iso-pushes-head">
-                <span className="iso-pushes-label">{t('island.notif')}</span>
-                <button
-                  className="iso-push-clear"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    clearAllPushes()
-                  }}
-                  title={t('island.notif.clearTitle')}
-                >
-                  {t('island.notif.clear')}
-                </button>
-              </div>
-              {listPushes.map((p) => (
-                <div
-                  className={`iso-push${p.source || p.openUri ? ' iso-clickable' : ''}`}
-                  key={p.id}
-                  title={p.body || p.title}
-                  onClick={() => wakePush(p)}
-                >
-                  <IconBell size={12} />
-                  <span className="iso-push-title">{p.title}</span>
-                  {p.actions?.length ? (
-                    <span className="iso-push-actions">
-                      {p.actions.map((a) => (
-                        <button
-                          key={a.id}
-                          className="iso-push-action"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            if (p.id > 0) window.api.islandPushAction(p.id, a.id)
-                          }}
-                        >
-                          {a.label}
-                        </button>
-                      ))}
-                    </span>
-                  ) : null}
-                  <span className="iso-push-time">{fmtTime(p.ts)}</span>
-                  <button
-                    className="iso-push-x"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      dismissPush(p.id)
-                    }}
-                    title={t('island.close')}
-                  >
-                    <IconClose size={11} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
           {shellPct > 0 && (
             <span className="iso-shell-line" aria-hidden>
               <span style={{ width: `${shellPct}%` }} />

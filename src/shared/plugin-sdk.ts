@@ -70,6 +70,11 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       } else if (m.event === 'dismiss') {
         // 光标离开卡片 / 窗口失焦：补发一次 blur，插件按「失焦收菜单」处理即可
         try { window.dispatchEvent(new Event('blur')) } catch (e) {}
+      } else if (m.event === 'storage' && typeof m.key === 'string') {
+        // 同插件其他帧（详情面板等）改了 storage：主进程落盘后点名广播到这里
+        for (var sti = 0; sti < stListeners.length; sti++) {
+          try { stListeners[sti](m.key, m.value) } catch (e) {}
+        }
       }
       return
     }
@@ -102,6 +107,8 @@ export const PLUGIN_SDK_SOURCE = `(function () {
   var uiOverride = { dbl: false, ctx: false }
   /** 全局快捷键回调：action → [fn] */
   var hkListeners = {}
+  /** storage 变更回调（同插件其他帧改了数据）：dd.storage.onChange 注册 */
+  var stListeners = []
 
   var api = {
     version: VERSION,
@@ -120,7 +127,19 @@ export const PLUGIN_SDK_SOURCE = `(function () {
       get: function (key) { return call('storage.get', { key: key }) },
       set: function (key, value) { return call('storage.set', { key: key, value: value }) },
       remove: function (key) { return call('storage.remove', { key: key }) },
-      keys: function () { return call('storage.keys') }
+      keys: function () { return call('storage.keys') },
+      /**
+       * 同插件其他帧（详情面板 / 另一张卡）改了 storage 时触发：(key, value)；
+       * remove 时 value 为 null。本帧自己 set 也会收到回声——用返回值比对可跳过。
+       */
+      onChange: function (fn) {
+        if (typeof fn !== 'function') return function () {}
+        stListeners.push(fn)
+        return function () {
+          var i = stListeners.indexOf(fn)
+          if (i >= 0) stListeners.splice(i, 1)
+        }
+      }
     },
     theme: {
       get: function () { return call('theme.get') }

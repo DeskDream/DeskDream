@@ -390,7 +390,6 @@ html.store-page #root {
 .art-countdown { background: linear-gradient(150deg, rgba(99, 102, 241, 0.5), rgba(15, 23, 42, 0.96)); }
 .art-todo { background: linear-gradient(150deg, rgba(16, 185, 129, 0.42), rgba(15, 23, 42, 0.96)); }
 .art-clipboard { background: linear-gradient(150deg, rgba(100, 116, 139, 0.5), rgba(15, 23, 42, 0.96)); }
-.art-notifications { background: linear-gradient(150deg, rgba(56, 189, 248, 0.35), rgba(15, 23, 42, 0.96)); }
 
 /* ---- 小部件预览绘制 ---- */
 
@@ -687,46 +686,6 @@ html.store-page #root {
 .pv-clip-card--front {
   top: 30px;
   background: rgb(var(--glass) / 0.19);
-}
-
-.pv-notif {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 7px;
-}
-
-.pv-notif-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 7px 8px;
-  border-radius: 7px;
-  background: rgb(var(--glass) / 0.13);
-}
-
-.pv-notif-dot {
-  flex-shrink: 0;
-  width: 6px;
-  height: 6px;
-  margin-top: 2px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.pv-notif-lines {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.pv-notif-lines i {
-  display: block;
-  height: 4px;
-  border-radius: 2px;
-  background: rgb(var(--glass) / 0.42);
 }
 
 /* ---- 通用面板 / 行 ---- */
@@ -1548,6 +1507,52 @@ html.store-page #root {
 .store-plugin-tag.code {
   background: rgb(var(--accent-rgb) / 0.16);
   color: var(--accent-bright);
+}
+
+/* 分类筛选：插件商店拆成独立页后，页头左侧的横向 chip 行 */
+.store-cat-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.store-cat-chip {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--glass) / 0.12);
+  border-radius: 999px;
+  background: rgb(var(--glass) / 0.05);
+  color: rgb(var(--fg) / 0.55);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.store-cat-chip:hover {
+  color: rgb(var(--fg) / 0.85);
+  border-color: rgb(var(--glass) / 0.22);
+}
+
+.store-cat-chip.on {
+  background: rgb(var(--accent-rgb) / 0.22);
+  border-color: rgb(var(--accent-rgb) / 0.35);
+  color: rgb(var(--fg) / 0.96);
+  font-weight: 600;
+}
+
+/* 一键更新按钮上的待更新数量徽标 */
+.store-plugins-actions .store-btn .store-btn-badge {
+  font-style: normal;
+  font-size: 10.5px;
+  min-width: 16px;
+  height: 16px;
+  line-height: 16px;
+  padding: 0 5px;
+  text-align: center;
+  border-radius: 999px;
+  background: rgb(var(--fg) / 0.18);
 }
 
 /* ===== 插件在线商店 ===== */

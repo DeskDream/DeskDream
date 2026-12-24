@@ -4,11 +4,11 @@ import { app, shell, BrowserWindow, dialog, globalShortcut, ipcMain, Notificatio
 import { extname, join } from 'path'
 import { existsSync } from 'fs'
 import { mkdir, readFile } from 'fs/promises'
-import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopEntries, listAllApps } from './apps'
+import { launchApp, listFenceFiles, resolveEntryPath, iconDataUrlFor, listDesktopEntries, listAllApps, learnLaunchExes, mappedRunning } from './apps'
 import { setDesktopIconsVisible, desktopIconsVisible } from './desktop-icons'
 import { setTaskbarVisible, taskbarVisible } from './taskbar'
 import { extractIconDataUrl } from './icons'
-import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, wakeByAumid } from './running'
+import { listRunningExes, listRunningTitles, focusAppWindow, isExeRunning, findExeForAumid } from './running'
 import { getConfig, pickFolder, removeFence, addFence, listConfigs, addItems, removeItem, renameFence, dragStart, dragMove, settleFence, focusForInput, blurInput, setGrid, setVisible, setLocked, ensureFences, resizeFence, setFencesSuppressed, showAllFences } from './fences'
 import { initCtxMenuIpc, isCtxMenuOpenFor, getCtxMenuBounds } from './ctx-menu'
 import { initWidgets, listWidgets, addWidget, removeWidget, widgetHasData, focusWidget, dragStart as widgetDragStart, dragMove as widgetDragMove, dragEnd as widgetDragEnd, saveMemoText, loadMemoText, loadWidgetData, saveWidgetData, setWidgetLocked, setWidgetLayout, renameWidget, exportMemo, importMemo, resizeWidget, settleWidget, BUILTIN_WIDGETS, setWidgetsSuppressed, showAllWidgets, getBoardStateFor, locateWidget, setWidgetHotzone } from './widgets'
@@ -79,10 +79,9 @@ import {
 } from './overlay-hover'
 import { loadRenderer } from './load'
 import { watchOcclusion, startOcclusionWatch } from './occlusion'
-import { loadJson, saveJson } from './json-store'
+import { loadJson, loadJsonSync, saveJson, saveJsonSync } from './json-store'
 import { configAll, configSet, flushConfig, initConfig, suspendConfigFlush } from './local-config'
 import { lastDir, openPathIn, rememberDir, savePathIn } from './dialog-dirs'
-import { suspendNotificationFlush } from './notification-history'
 import { applyBackup, createBackupZip, extractBackupZip } from './backup'
 import { initMainI18n, mainLocale, setMainLocale, t as mt } from './i18n'
 import { initUpdater } from './updater'
@@ -796,7 +795,6 @@ async function restoreBackup(e: Electron.IpcMainInvokeEvent): Promise<RestoreRes
     }
     // 退出前停掉内存态落盘，避免旧配置覆盖刚恢复的文件
     suspendConfigFlush()
-    suspendNotificationFlush()
     await applyBackup(archive.root, userData)
     setTimeout(() => {
       app.relaunch()
@@ -929,7 +927,7 @@ async function createPetWindow(): Promise<void> {
     if (petWindow && !petWindow.isDestroyed()) petWindow.webContents.send(IPC.petPaused, petOccluded)
   })
 
-  // 灵动岛联动：推送上岛 / 复制内容时让桌宠做个反应（桌宠隐藏时不打扰）
+  // 灵动岛联动：复制内容时让桌宠做个反应（桌宠隐藏时不打扰）
   onIslandMood((mood) => {
     if (petWindow && !petWindow.isDestroyed() && petWindow.isVisible()) {
       petWindow.webContents.send(IPC.petMood, mood)
@@ -1185,7 +1183,13 @@ function sendWhenReady(win: BrowserWindow, channel: string, data: unknown): void
 /** 把条目推给启动台窗口（渲染端并入 localStorage 并刷新列表） */
 function pushToLauncher(entries: ExternalEntry[]): void {
   if (entries.length === 0) return
-  // 懒创建模式下窗口可能尚不存在：确保建一个（不演示、保持隐藏），条目照常入列不丢
+  // 开发态冷启动（无 vite）时渲染端加载 out/ 构建文件，数据源是 file://；
+  // 与 npm dev 的 localhost 源各有一份 localStorage，直接写会把条目写进错误的源。
+  // 改写入待取队列文件，由 dev 源的启动台启动时经 IPC 领走合并。
+  if (coldDev()) {
+    queuePendingAdds('launcher', entries)
+    return
+  }
   const win = ensureLauncherWindow(false)
   sendWhenReady(win, IPC.launcherExternalAdd, entries)
 }
@@ -1193,9 +1197,62 @@ function pushToLauncher(entries: ExternalEntry[]): void {
 /** 把条目推给 Dock 窗口（渲染端并入条目并固定） */
 function pushToDock(entries: ExternalEntry[]): void {
   if (entries.length === 0) return
+  if (coldDev()) {
+    queuePendingAdds('dock', entries)
+    return
+  }
   const win = dockWindow
   if (win && !win.isDestroyed()) {
     sendWhenReady(win, IPC.dockExternalAdd, entries)
+  }
+}
+
+// ===== 冷启动右键条目的待取队列 =====
+// 只有「正确数据源」的窗口允许领走（dev = vite 的 localhost 源；打包版一律允许），
+// 否则冷启动自己的 file:// 源启动台会在开机时把队列吞进错误的数据源。
+
+const PENDING_LAUNCHER_FILE = 'pending-launcher-adds.json'
+const PENDING_DOCK_FILE = 'pending-dock-adds.json'
+
+function coldDev(): boolean {
+  return !app.isPackaged && !process.env.ELECTRON_RENDERER_URL
+}
+
+function pendingFile(kind: 'launcher' | 'dock'): string {
+  return join(app.getPath('userData'), kind === 'launcher' ? PENDING_LAUNCHER_FILE : PENDING_DOCK_FILE)
+}
+
+function queuePendingAdds(kind: 'launcher' | 'dock', entries: ExternalEntry[]): void {
+  try {
+    const file = pendingFile(kind)
+    const cur = loadJsonSync<ExternalEntry[]>(file).value ?? []
+    saveJsonSync(file, [...cur, ...entries])
+    console.log('[shell-integrate] cold start: queued', entries.length, kind, 'entries')
+  } catch (err) {
+    console.error('[shell-integrate] queue pending failed:', err)
+  }
+}
+
+function mayTakePending(e: Electron.IpcMainInvokeEvent): boolean {
+  if (app.isPackaged) return true
+  const url = process.env.ELECTRON_RENDERER_URL
+  if (!url) return false
+  try {
+    return new URL(e.sender.getURL()).origin === new URL(url).origin
+  } catch {
+    return false
+  }
+}
+
+function takePendingAdds(kind: 'launcher' | 'dock', e: Electron.IpcMainInvokeEvent): ExternalEntry[] {
+  if (!mayTakePending(e)) return []
+  try {
+    const file = pendingFile(kind)
+    const cur = loadJsonSync<ExternalEntry[]>(file).value ?? []
+    saveJsonSync(file, [])
+    return cur
+  } catch {
+    return []
   }
 }
 
@@ -1400,7 +1457,7 @@ app.whenReady().then(async () => {
   if (configAll()[TASKBAR_KEY] === '1') {
     if (setTaskbarVisible(false)) taskbarHiddenByUs = true
   }
-  // 初始化灵动岛（底部胶囊窗口 + 推送 API + 剪贴板监听）
+  // 初始化灵动岛（顶部胶囊窗口 + 小部件 API + 剪贴板监听）
   initIsland()
   markStartup('island ready')
   // 壁纸变化推给控制中心窗口刷新选中态
@@ -1997,30 +2054,41 @@ app.whenReady().then(async () => {
   // 之前只列桌面快捷方式是「缺少很多应用」的根因）
   ipcMain.handle(IPC.appsAll, () => listAllApps())
   ipcMain.handle(IPC.appsLaunch, async (_e, target: string) => {    if (typeof target !== 'string' || !target.trim()) return false
-    return launchApp(target.trim())
+    const t = target.trim()
+    const ok = await launchApp(t)
+    if (ok) learnLaunchExes(t)
+    return ok
   })
   // 拖拽文件到 Dock：解析 .lnk → 真实目标 + 提图标，返回可直接入库的条目
   ipcMain.handle(IPC.appsAddDropped, async (_e, paths: unknown) => {
     const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : []
     return pathsToEntries(list.map((p) => p.replace(/\/+/g, '\\')))
   })
-  // 运行状态：exes = 进程级枚举（托盘/最小化也算运行中），titles = 顶层窗口标题（网页条目匹配用）
-  ipcMain.handle(IPC.appsRunning, () => ({ exes: listRunningExes(), titles: listRunningTitles() }))
+  // 运行状态：exes = 进程级枚举（托盘/最小化也算运行中），titles = 顶层窗口标题（网页条目匹配用）；
+  // targets = Dock 上的非网页条目：uwp:<aumid> 走 AUMID 模糊匹配，其余查启动学习映射（存根启动器点亮）
+  ipcMain.handle(IPC.appsRunning, async (_e, targets: unknown) => {
+    const list = Array.isArray(targets) ? targets.filter((t): t is string => typeof t === 'string' && !!t) : []
+    const uwpIds = list.filter((u) => u.toLowerCase().startsWith('uwp:')).map((u) => u.slice(4))
+    const localTargets = list.filter((t) => !t.toLowerCase().startsWith('uwp:'))
+    const exes = listRunningExes()
+    const uwpRunning = exes.length > 0 ? uwpIds.filter((aumid) => !!findExeForAumid(aumid)) : []
+    const mapRunning = exes.length > 0 ? await mappedRunning(localTargets) : []
+    return { exes, titles: listRunningTitles(), uwpRunning, mapRunning }
+  })
   // 点击 Dock 上「运行中」的应用：聚焦已有窗口而不是再启动一个实例。
   // 聚焦失败但进程确实在跑时不再回落启动——二次启动单实例应用（如微信）
   // 会弹登录窗甚至把已有实例拖进异常状态
   ipcMain.handle(IPC.appsFocus, async (_e, target: string) => {
     if (typeof target !== 'string' || !target.trim()) return
     const ok = await focusAppWindow(target.trim().toLowerCase())
-    if (!ok && !isExeRunning(target.trim())) await launchApp(target.trim())
+    if (!ok && !isExeRunning(target.trim())) {
+      const t = target.trim()
+      const launched = await launchApp(t)
+      if (launched) learnLaunchExes(t)
+    }
   })
   ipcMain.handle(IPC.appsShow, (_e, target: string) => {
     if (typeof target === 'string' && target.trim()) shell.showItemInFolder(target.trim())
-  })
-  // 灵动岛通知点击：按来源 AUMID 聚焦已在跑的应用，未运行则交给 Shell 激活
-  ipcMain.handle(IPC.appsWake, async (_e, source: string) => {
-    if (typeof source !== 'string' || !source.trim()) return false
-    return wakeByAumid(source.trim())
   })
 
   ipcMain.handle(IPC.fenceFiles, (_e, folder: string) => {
@@ -2127,6 +2195,8 @@ app.whenReady().then(async () => {
   })
   // 系统监控数据源（CPU 差分 + 内存）
   ipcMain.handle(IPC.sysStats, () => systemStats())
+  ipcMain.handle(IPC.launcherTakePendingAdds, (e) => takePendingAdds('launcher', e))
+  ipcMain.handle(IPC.dockTakePendingAdds, (e) => takePendingAdds('dock', e))
   ipcMain.handle(IPC.widgetAdd, (_e, type: string, layout?: string) => {
     if (typeof type !== 'string') return undefined
     const l = isWidgetLayout(layout) ? layout : undefined

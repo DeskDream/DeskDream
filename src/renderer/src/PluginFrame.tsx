@@ -526,6 +526,32 @@ export default function PluginFrame({ pluginId, entry, permissions, dragId, layo
     setAttempt((n) => n + 1)
   }, [])
 
+  // 插件更新/重装后自动重载：主进程在包落盘后点名广播（ids 含本插件或未指明时）。
+  // 桌面上已挂载的旧版本卡片必须换成新版，这里复用 retry() 的换 site 别名强刷
+  useEffect(() => {
+    const off = window.api.onPluginsChanged((ids) => {
+      if (ids.length && !ids.includes(pluginId)) return
+      retry()
+    })
+    return off
+  }, [pluginId, retry])
+
+  // 同插件的其他帧（详情面板 / 岛面板）改了 storage：主进程落盘后点名广播，
+  // 这里转成插件事件让卡面热更新，不必整卡重载
+  useEffect(() => {
+    const off = window.api.onPluginStorageChanged((id, key, value) => {
+      if (id !== pluginId) return
+      const port = chanRef.current?.port
+      if (!port) return
+      try {
+        port.postMessage({ type: 'event', event: 'storage', key, value: value ?? null })
+      } catch {
+        /* 端口已关 */
+      }
+    })
+    return off
+  }, [pluginId])
+
   // ===== 内存超限 =====
   // 主进程按进程粒度监控（15s 周期），超限按插件 id 点名。这里节流：
   // 时间窗内最多自动重载 FRAME_MEM_RELOAD_MAX 次（换 site 别名 = 换新进程），

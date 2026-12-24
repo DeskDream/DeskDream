@@ -1,5 +1,4 @@
 import { IPC } from '../shared/ipc'
-import { cleanText } from '../shared/text'
 /**
  * 灵动岛 —— 主屏顶部居中的胶囊窗口（借鉴 Qisland 交互范式）
  *
@@ -10,12 +9,11 @@ import { cleanText } from '../shared/text'
  *
  * 能力：
  *  - 收起态：时间 + CPU/内存微缩信息
- *  - 展开态：时钟日期 / 系统监控条 / 快速倒计时 / 推送卡片
- *  - 本地推送 API：POST http://127.0.0.1:26514/push  { title, body?, seconds? }
- *    （一行 curl 就能把构建进度/脚本结果推上岛，面向爱折腾的用户；只服务本机脚本，
- *     带 Origin 的浏览器请求与非常规 Host 一律 403）
+ *  - 展开态：时钟日期 / 系统监控条 / 快速倒计时 / 媒体卡片
+ *  - 本地小部件 API：POST http://127.0.0.1:26514/widget  { type }
+ *    （一行 curl 就能增删桌面小部件；只服务本机脚本，带 Origin 的浏览器请求
+ *     与非常规 Host 一律 403）
  *  - 剪贴板监听：主进程轮询，变化时通知桌宠做反应（岛上不展示剪贴板）
- *  - 系统通知：轮询本机 Windows 通知库，其他应用的新 toast 打开即上岛（控制中心可关）
  */
 import { BrowserWindow, app, ipcMain, screen } from 'electron'
 import koffi from 'koffi'
@@ -32,8 +30,6 @@ import {
   onClipboardChange,
   stopClipboardHistory
 } from './clipboard-history'
-import { recordNotification, deleteNotificationById } from './notification-history'
-import { initSysNotifications, stopSysNotifications } from './win-notifications'
 import { overlayReportedRect } from './overlay-hover'
 import { readVolume } from './volume'
 
@@ -380,7 +376,7 @@ function applyIslandIgnore(ignore: boolean): void {
     islandIgnoreApplied = ignore
     // 广播真实状态：渲染端 ignoreRef 只在页面加载时对账过一次，hide/show 循环里
     // showIsland 会强制穿透，渲染端若不同步就会以为「已可交互」不再发解除请求，
-    // 岛从此永远点不动（推送删不掉、媒体按钮无效）
+    // 岛从此永远点不动（媒体按钮无效）
     broadcast(IPC.islandIgnoreSync, ignore)
   } catch (err) {
     console.error('[island] apply ignore failed:', err)
@@ -410,12 +406,12 @@ export function toggleIslandPinned(): boolean {
   return islandPinned()
 }
 
-// ===== 桌宠联动：推送上岛 / 剪贴板更新时通知桌宠做反应 =====
+// ===== 桌宠联动：剪贴板更新时通知桌宠做反应 =====
 
-export type IslandMood = 'push' | 'clipboard'
+export type IslandMood = 'clipboard'
 let moodListener: ((mood: IslandMood) => void) | null = null
 
-/** 主进程内订阅岛事件（推送上岛、剪贴板更新），用于驱动桌宠反应 */
+/** 主进程内订阅岛事件（剪贴板更新），用于驱动桌宠反应 */
 export function onIslandMood(fn: ((mood: IslandMood) => void) | null): void {
   moodListener = fn
 }
@@ -482,227 +478,24 @@ function pollFullscreen(): void {
   }
 }
 
-// ===== 本地推送 API（127.0.0.1 HTTP） =====
+// ===== 本地小部件 API（127.0.0.1 HTTP） =====
 
-const PUSH_PORT = 26514
-let pushServer: http.Server | null = null
+const LOCAL_API_PORT = 26514
+let widgetServer: http.Server | null = null
 
 /** Host 白名单：仅接受通过 127.0.0.1 / localhost 直连（防 DNS rebinding） */
-const PUSH_HOSTS = new Set([`127.0.0.1:${PUSH_PORT}`, `localhost:${PUSH_PORT}`])
-
-export interface IslandPushAction {
-  label: string
-  id: string
-}
-
-export interface IslandPush {
-  id: number
-  title: string
-  body: string
-  ts: number
-  /** 展示秒数，0=常驻需手动关 */
-  seconds: number
-  /** 来源应用 AUMID（系统 toast）：点击通知唤醒对应软件用 */
-  source?: string
-  /** 0-100 进度（构建/下载类推送） */
-  progress?: number
-  /** 点击标题打开的链接（仅 http/https） */
-  openUri?: string
-  /** 审批按钮：点选后回调本地服务并移除该条推送 */
-  actions?: IslandPushAction[]
-}
-
-/** 推送的本地回调与同 key 更新（不发给渲染端） */
-interface TrackedPush {
-  item: IslandPush
-  key?: string
-  callback?: string
-  /** 对应的通知留档 id：用户删掉推送时一并删留档，重载后不会被拉回来 */
-  historyId?: number
-}
-
-const pushRegistry = new Map<number, TrackedPush>()
-const pushKeyIndex = new Map<string, number>()
-/** 审批回调在途标记（`pushId:actionId`）：防止连点重复提交同一决定 */
-const pushActionPending = new Set<string>()
-
-let pushSeq = 0
+const LOCAL_API_HOSTS = new Set([`127.0.0.1:${LOCAL_API_PORT}`, `localhost:${LOCAL_API_PORT}`])
 
 function broadcast(channel: string, payload: unknown): void {
   if (!islandWindow || islandWindow.isDestroyed()) return
   islandWindow.webContents.send(channel, payload)
 }
 
-/** 只放行 http/https 链接，其它协议（file: / javascript: 等）一律丢弃 */
-function sanitizeHttpUri(v: unknown): string | undefined {
-  if (typeof v !== 'string') return undefined
-  try {
-    const u = new URL(v)
-    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** 审批回调只允许本机回环地址（智能体/脚本在本机监听） */
-function sanitizeCallback(v: unknown): string | undefined {
-  if (typeof v !== 'string') return undefined
-  try {
-    const u = new URL(v)
-    if (u.protocol !== 'http:') return undefined
-    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') return undefined
-    return u.toString()
-  } catch {
-    return undefined
-  }
-}
-
-function sanitizeActions(v: unknown): IslandPushAction[] | undefined {
-  if (!Array.isArray(v)) return undefined
-  const out: IslandPushAction[] = []
-  for (const raw of v.slice(0, 3)) {
-    const o = raw as { label?: unknown; id?: unknown }
-    const label = typeof o?.label === 'string' ? cleanText(o.label, 20) : ''
-    const id = typeof o?.id === 'string' ? o.id.slice(0, 40) : ''
-    if (label && id) out.push({ label, id })
-  }
-  return out.length ? out : undefined
-}
-
-
-
-export interface IslandPushExtras {
-  /** 客户端 id：重复推送同一 id 时原地更新（进度条/状态刷新） */
-  key?: string
-  progress?: number
-  openUri?: string
-  actions?: IslandPushAction[]
-  callback?: string
-}
-
-function removePush(id: number, purgeHistory = false): void {
-  const t = pushRegistry.get(id)
-  if (!t) return
-  pushRegistry.delete(id)
-  if (t.key && pushKeyIndex.get(t.key) === id) pushKeyIndex.delete(t.key)
-  // 用户主动删的推送连带删除留档；LRU 淘汰（purgeHistory=false）保留留档
-  if (purgeHistory && t.historyId !== undefined) deleteNotificationById(t.historyId)
-  broadcast(IPC.islandPushRemove, id)
-}
-
-/** seconds：0 = 常驻不自动收起；缺省/非法值按 8 秒 */
-function normalizeSeconds(v: unknown): number {
-  const n = typeof v === 'number' ? v : Number(v)
-  if (!Number.isFinite(n)) return 8
-  return Math.max(0, Math.min(300, Math.round(n)))
-}
-
-/** 供外部调用：推一条通知上岛（seconds 只控制收起态展示时长，通知留在展开卡列表里） */
-export function pushIslandNotification(
-  title: string,
-  body: string,
-  seconds: number,
-  source?: string,
-  extras?: IslandPushExtras
-): IslandPush {
-  const key = extras?.key?.slice(0, 80) || undefined
-  const fields: Partial<IslandPush> = {
-    title: cleanText(title, 80),
-    body: cleanText(body, 400),
-    ...(extras?.progress !== undefined ? { progress: extras.progress } : {}),
-    ...(extras?.openUri ? { openUri: extras.openUri } : {}),
-    ...(extras?.actions ? { actions: extras.actions } : {})
-  }
-  // 同 key 更新：id 不变，渲染端按 id 原地替换（进度推送不重复弹 toast）
-  if (key && pushKeyIndex.has(key)) {
-    const id = pushKeyIndex.get(key)!
-    const t = pushRegistry.get(id)
-    if (t) {
-      t.item = {
-        ...t.item,
-        ...fields,
-        ts: Date.now(),
-        seconds: normalizeSeconds(seconds),
-        ...(source ? { source: cleanText(source, 200) } : {})
-      }
-      if (extras?.callback) t.callback = extras.callback
-      // 更新过的条目移到 Map 末尾，淘汰时优先丢最久未更新的
-      pushRegistry.delete(id)
-      pushRegistry.set(id, t)
-      broadcast(IPC.islandPush, t.item)
-      return t.item
-    }
-  }
-  const item: IslandPush = {
-    id: ++pushSeq,
-    title: fields.title ?? '',
-    body: fields.body ?? '',
-    ts: Date.now(),
-    seconds: normalizeSeconds(seconds),
-    ...(source ? { source: cleanText(source, 200) } : {}),
-    ...(fields.progress !== undefined ? { progress: fields.progress } : {}),
-    ...(fields.openUri ? { openUri: fields.openUri } : {}),
-    ...(fields.actions ? { actions: fields.actions } : {})
-  }
-  const tracked: TrackedPush = {
-    item,
-    key,
-    ...(extras?.callback ? { callback: extras.callback } : {})
-  }
-  pushRegistry.set(item.id, tracked)
-  if (key) pushKeyIndex.set(key, item.id)
-  // 注册表兜底：长期挂着的条目最多保留 40 条
-  if (pushRegistry.size > 40) {
-    const oldest = pushRegistry.keys().next().value
-    if (oldest !== undefined) removePush(oldest)
-  }
-  tracked.historyId = recordNotification(item.title, item.body, item.source).id
-  broadcast(IPC.islandPush, item)
-  emitMood('push')
-  return item
-}
-
-/** 审批按钮点击：把结果 POST 回本地回调服务，返回是否送达（2xx） */
-function postCallback(url: string, payload: unknown): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      const u = new URL(url)
-      const body = JSON.stringify(payload)
-      const req = http.request(
-        {
-          hostname: u.hostname,
-          port: u.port || 80,
-          path: `${u.pathname}${u.search}`,
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(body)
-          },
-          timeout: 5000
-        },
-        (res) => {
-          res.resume()
-          const code = res.statusCode ?? 0
-          resolve(code >= 200 && code < 300)
-        }
-      )
-      req.on('timeout', () => {
-        req.destroy()
-        resolve(false)
-      })
-      req.on('error', () => resolve(false))
-      req.end(body)
-    } catch {
-      resolve(false)
-    }
-  })
-}
-
-function startPushServer(): void {
+function startWidgetServer(): void {
   const server = http.createServer((req, res) => {
     // 只服务本机脚本：浏览器发出的请求必带 Origin（含 file:// 的 null），一律拒绝，
-    // 任何网页都无法借用户浏览器跨域调用 /push 或 /widget；同时校验 Host 防 DNS rebinding。
-    if (req.headers.origin !== undefined || !PUSH_HOSTS.has(String(req.headers.host ?? ''))) {
+    // 任何网页都无法借用户浏览器跨域调用 /widget；同时校验 Host 防 DNS rebinding。
+    if (req.headers.origin !== undefined || !LOCAL_API_HOSTS.has(String(req.headers.host ?? ''))) {
       res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ ok: false, error: 'forbidden' }))
       return
@@ -718,7 +511,7 @@ function startPushServer(): void {
           ok: true,
           service: 'DeskDream Island',
           usage:
-            'POST /push {"id":"build-1","title":"...","body":"...","seconds":8,"progress":42,"open_uri":"https://...","actions":[{"label":"同意","id":"yes"}],"callback":"http://127.0.0.1:9000/cb"} | DELETE /push/{id} | POST /widget {"type":"calendar|memo|weather|monitor|countdown|todo|clipboard|notifications"}'
+            'POST /widget {"type":"calendar|memo|weather|monitor|countdown|todo|clipboard"} | {"type":"...","remove":true}'
         })
       )
       return
@@ -769,92 +562,28 @@ function startPushServer(): void {
       })
       return
     }
-    if (req.method === 'DELETE' && req.url?.startsWith('/push/')) {
-      let raw: string
-      try {
-        raw = decodeURIComponent(req.url.slice('/push/'.length))
-      } catch {
-        // 畸形百分号编码（如 /push/%ZZ）不能让异常冒到 HTTP 回调外崩掉主进程
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ ok: false, error: 'bad encoding' }))
-        return
-      }
-      const id = pushKeyIndex.get(raw) ?? Number(raw)
-      const ok = !!id && pushRegistry.has(id)
-      if (ok) removePush(id, true)
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ ok, removed: ok ? id : null }))
-      return
-    }
-    if (req.method !== 'POST' || !req.url?.startsWith('/push')) {
-      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ ok: false, error: 'not found' }))
-      return
-    }
-    let data = ''
-    req.on('data', (c) => {
-      data += c
-      if (data.length > 65536) req.destroy()
-    })
-    req.on('end', () => {
-      try {
-        const j = JSON.parse(data || '{}') as {
-          id?: unknown
-          title?: unknown
-          body?: unknown
-          seconds?: unknown
-          progress?: unknown
-          open_uri?: unknown
-          actions?: unknown
-          callback?: unknown
-        }
-        if (!j.title || typeof j.title !== 'string') {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ ok: false, error: 'title required' }))
-          return
-        }
-        const progress =
-          typeof j.progress === 'number' && Number.isFinite(j.progress)
-            ? Math.max(0, Math.min(100, Math.round(j.progress)))
-            : undefined
-        // 不能用 `|| 8`：0 表示常驻，不能被缺省值吞掉
-        const item = pushIslandNotification(j.title, String(j.body ?? ''), Number(j.seconds), undefined, {
-          key:
-            typeof j.id === 'string' || typeof j.id === 'number'
-              ? String(j.id).slice(0, 80)
-              : undefined,
-          progress,
-          openUri: sanitizeHttpUri(j.open_uri),
-          actions: sanitizeActions(j.actions),
-          callback: sanitizeCallback(j.callback)
-        })
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ ok: true, id: item.id }))
-      } catch (err) {
-        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ ok: false, error: String(err) }))
-      }
-    })
+    res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ ok: false, error: 'not found' }))
   })
   server.on('error', (err) => {
-    console.error('[island] push server error:', err.message)
+    console.error('[island] widget server error:', err.message)
   })
   try {
-    server.listen(PUSH_PORT, '127.0.0.1', () => {})
-    pushServer = server
+    server.listen(LOCAL_API_PORT, '127.0.0.1', () => {})
+    widgetServer = server
   } catch (err) {
-    console.error('[island] push server listen failed:', err)
+    console.error('[island] widget server listen failed:', err)
   }
 }
 
-export function stopPushServer(): void {
-  if (pushServer) {
+export function stopWidgetServer(): void {
+  if (widgetServer) {
     try {
-      pushServer.close()
+      widgetServer.close()
     } catch {
       /* 忽略 */
     }
-    pushServer = null
+    widgetServer = null
   }
 }
 
@@ -1384,7 +1113,7 @@ function runMediaAction(action: 'prev' | 'toggle' | 'next'): void {
 // 播放接口：统一从系统拿到"正在放什么、放到第几秒"，歌词按歌曲信息联网匹配。
 // LRC 解析在 shared/lrc.ts，候选归一化/打分在 shared/lyric-match.ts（测试共用）。
 export type { LyricLine as IslandLyricLine } from '../shared/lrc'
-import { parseLrc as parseLrcRaw } from '../shared/lrc'
+import { parseLrc as parseLrcRaw, type LrcMeta } from '../shared/lrc'
 import type { LyricLine } from '../shared/lrc'
 import { baseTitle, decodeHtmlEntities, normDuration, scoreLyricCandidate } from '../shared/lyric-match'
 
@@ -1417,8 +1146,8 @@ interface LyricHit {
   score: number
 }
 
-function parseLrc(raw: string): LyricLine[] {
-  return parseLrcRaw(raw)
+function parseLrc(raw: string, meta?: LrcMeta): LyricLine[] {
+  return parseLrcRaw(raw, meta)
 }
 
 function hostIs(url: string, suffix: string): boolean {
@@ -1517,7 +1246,7 @@ async function fetchLyricsNetease(title: string, artist: string, duration = 0): 
   for (const c of usable.slice(0, 3)) {
     const j = await fetchJson(`https://music.163.com/api/song/lyric?os=pc&id=${c.id}&lv=-1&kv=-1&tv=-1`)
     const raw = String((j?.lrc as { lyric?: string } | undefined)?.lyric ?? '')
-    const lines = parseLrc(raw)
+    const lines = parseLrc(raw, { title, artist })
     if (lines.length >= 5) return { lines, score: c.score }
   }
   return null
@@ -1561,7 +1290,7 @@ async function fetchLyricsQq(title: string, artist: string, duration = 0): Promi
       `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(c.mid)}&format=json&nobase64=1`
     )
     const raw = decodeHtmlEntities(String(j?.lyric ?? ''))
-    const lines = parseLrc(raw)
+    const lines = parseLrc(raw, { title, artist })
     if (lines.length >= 5) return { lines, score: c.score }
   }
   return null
@@ -1651,7 +1380,7 @@ async function fetchLyricsKugou(title: string, artist: string, duration = 0): Pr
       const raw = /\[\d+:\d+/.test(content)
         ? content
         : Buffer.from(content, 'base64').toString('utf8')
-      const lines = parseLrc(raw)
+      const lines = parseLrc(raw, { title, artist })
       if (lines.length >= 5) return { lines, score: Math.max(song.score, c.score) }
     }
   }
@@ -1716,7 +1445,7 @@ async function fetchLyricsLrclib(title: string, artist: string, duration = 0): P
   items.sort((a, b) => scoreLrclib(b, title, artist, duration) - scoreLrclib(a, title, artist, duration))
   for (const it of items.slice(0, 3)) {
     if (it.instrumental || !it.syncedLyrics) continue
-    const lines = parseLrc(it.syncedLyrics)
+    const lines = parseLrc(it.syncedLyrics, { title, artist })
     if (lines.length >= 5) return { lines, score: scoreLrclib(it, title, artist, duration) }
   }
   return null
@@ -1937,15 +1666,8 @@ export function initIsland(): void {
   // 悬停→解除穿透的延迟直接决定第一次点击会不会被吞：100ms 以内体感即时
   cursorTimer = setInterval(pollCursor, 80)
   osdTimer = setInterval(pollOsd, 400)
-  startPushServer()
+  startWidgetServer()
   void startMediaMonitor()
-  // 系统通知上岛：其他应用的新 toast（Qoder / QQ / 浏览器等）转成岛推送
-  initSysNotifications((app, title, body, source) => {
-    // 同一条系统通知会重复出现在通知库里（编辑器每个操作都发「查看项目文件」之类），
-    // 用内容指纹做 key：重复到达只更新原条目，不在岛上堆一片相同的消息
-    const key = `sys:${source}:${title}:${body}`.slice(0, 80)
-    pushIslandNotification(`${app} · ${title}`, body, 8, source, { key })
-  })
 
   // 渲染端根据光标命中切换穿透
   ipcMain.on(IPC.islandIgnoreMouse, (_e, ignore: boolean) => {
@@ -1954,34 +1676,6 @@ export function initIsland(): void {
   })
   // 渲染端重载后对账：拿主进程实际应用的穿透状态初始化本地镜像
   ipcMain.handle(IPC.islandGetIgnore, () => islandIgnoreApplied)
-  // 推送审批按钮：回调本地服务；送达才移除，失败保留卡片让用户重试
-  ipcMain.on(IPC.islandPushAction, (_e, id: number, actionId: string) => {
-    const t = pushRegistry.get(Number(id))
-    if (!t) return
-    const action = t.item.actions?.find((a) => a.id === String(actionId))
-    if (!action) return
-    if (!t.callback) {
-      removePush(t.item.id)
-      return
-    }
-    const flight = `${t.item.id}:${action.id}`
-    if (pushActionPending.has(flight)) return
-    pushActionPending.add(flight)
-    void postCallback(t.callback, {
-      id: t.key ?? String(t.item.id),
-      action: action.id,
-      title: t.item.title,
-      ts: Date.now()
-    })
-      .then((ok) => {
-        if (ok) removePush(t.item.id, true)
-      })
-      .finally(() => pushActionPending.delete(flight))
-  })
-  // 手动关闭：同步移除注册表（回调地址不再保留）
-  ipcMain.on(IPC.islandPushDismiss, (_e, id: number) => {
-    removePush(Number(id), true)
-  })
   // 渲染端存活心跳：超过 10s 收不到（窗口可见期间）即判定渲染进程假死，
   // 自动重载页面——正常重载窗口期约 1~2s，不会误判
   ipcMain.on(IPC.islandBeat, () => {
@@ -2037,8 +1731,7 @@ export function initIsland(): void {
     if (cursorTimer) clearInterval(cursorTimer)
     if (osdTimer) clearInterval(osdTimer)
     stopMediaMonitor()
-    stopSysNotifications()
     stopClipboardHistory()
-    stopPushServer()
+    stopWidgetServer()
   })
 }

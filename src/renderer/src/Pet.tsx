@@ -56,7 +56,6 @@ const DRAG_KEYS: MsgKey[] = ['pet.drag.1', 'pet.drag.2', 'pet.drag.3']
 const FALL_KEYS: MsgKey[] = ['pet.fall.1', 'pet.fall.2', 'pet.fall.3', 'pet.fall.4']
 const POKE_KEYS: MsgKey[] = ['pet.poke.1', 'pet.poke.2', 'pet.poke.3']
 const DBL_KEYS: MsgKey[] = ['pet.dbl.1', 'pet.dbl.2']
-const PUSH_KEYS: MsgKey[] = ['pet.push.1', 'pet.push.2', 'pet.push.3']
 const CLIP_KEYS: MsgKey[] = ['pet.clip.1', 'pet.clip.2', 'pet.clip.3']
 
 /** 从池子里随机取一个词条 key */
@@ -1361,22 +1360,13 @@ function PetMain(): React.JSX.Element {
     return () => window.clearInterval(id)
   }, [form, skinMode, awareOn, grooveOn, lifeOn])
 
-  /* ---------- 灵动岛联动：推送 / 复制 → 桌宠表情、动作和台词 ---------- */
+  /* ---------- 灵动岛联动：复制 → 桌宠表情和台词 ---------- */
   const moodAtRef = useRef(0)
   useEffect(() => {
-    const off = window.api.onPetMood((mood) => {
+    const off = window.api.onPetMood(() => {
       interactRef.current = Date.now()
       // 迷你跟随 / 悬浮球没有立绘气泡，保持安静
       if (formRef.current !== 'desktop' && formRef.current !== 'edge') return
-      if (mood === 'push') {
-        // 推送优先：睡着也把你叫醒
-        if (modeRef.current === 'sleep') setMode('idle')
-        ctlRef.current?.react('wiggle', 'happy')
-        say(t(randKey(PUSH_KEYS)))
-        setSquash(true)
-        window.setTimeout(() => setSquash(false), 320)
-        return
-      }
       // 剪贴板事件频繁：节流 + 概率搭腔，不当话痨
       const now = Date.now()
       if (now - moodAtRef.current < 20000 || Math.random() > 0.5) return

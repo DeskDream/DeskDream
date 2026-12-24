@@ -36,11 +36,6 @@ import {
 } from './desk-layer'
 import { attachClipboardWindow, detachClipboardWindow } from './clipboard-history'
 import {
-  attachNotificationWindow,
-  detachNotificationWindow,
-  initNotificationHistory
-} from './notification-history'
-import {
   clampPosition,
   clampToBoard,
   clampToDisplayAtPoint,
@@ -996,7 +991,6 @@ function createBoardWindow(displayKey: string): BrowserWindow {
   })
   win.on('closed', () => {
     detachClipboardWindow(win)
-    detachNotificationWindow(win)
     boards.delete(displayKey)
     unregisterDesktopWindow(boardHwnd)
     // 主动销毁（syncBoard/destroyBoards）会先清空 map，走不到这里；
@@ -1009,7 +1003,6 @@ function createBoardWindow(displayKey: string): BrowserWindow {
   })
 
   attachClipboardWindow(win)
-  attachNotificationWindow(win)
 
   let shown = false
   const showMounted = (): void => {
@@ -1201,7 +1194,6 @@ function createWindow(cfg: WidgetConfig): void {
 /** 启动：重建组件板 + 自定义窗口，并挂看门狗（Explorer 重启/被顶起自动恢复） */
 export async function initWidgets(): Promise<void> {
   await load()
-  initNotificationHistory()
   // 向位置安排模块提供所有可见小部件的 bounds（新建部件/分区找空白位用）
   registerOccupiedProvider(() => {
     const out: { x: number; y: number; width: number; height: number }[] = []

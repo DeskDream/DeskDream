@@ -479,7 +479,7 @@ t('widget.notif.count', { count: 3 })
 - 日期/星期/月名用 `Intl.DateTimeFormat(locale, …)`，不要手拼「X月Y日」；
 - 农历与节日数据（`lunar.ts`）只有简体中文，非中文界面不渲染农历行；繁体界面用 `lunar.ts` 的 `toHant()` 逐字转换（不做通用简繁转换，避免「干/里」这类多义字改错）；
 - 资源管理器右键菜单（`shell-integrate.ts`）的文字写在注册表里，切换语言时由主进程调 `refreshShellMenuLabels()` 整份重写（未开启集成时不写）；
-- 暂未纳入 i18n 的：`theme.ts` 里的 label/desc（已被 `THEME_TEXT` 取代的旧字段）、`win-notifications.ts` 的原生应用名映射。
+- 暂未纳入 i18n 的：`theme.ts` 里的 label/desc（已被 `THEME_TEXT` 取代的旧字段）。
 
 ## 8. 数据持久化
 
@@ -494,7 +494,6 @@ t('widget.notif.count', { count: 3 })
 | `widget-data/<id>.json` | 单个小部件数据（备忘、待办、天气城市…） |
 | `wallpaper.json` | 当前壁纸与暂停状态 |
 | `pet.json` | 桌宠位置 |
-| `notifications.json` | 通知中心留档（50 条） |
 | `icon-cache.json` | 应用图标缓存 |
 
 壁纸包放 `resources/wallpapers/<id>/wallpaper.json`（内置）或 `userData/wallpapers/<id>/`（用户安装，同 id 覆盖内置）；桌宠模型同理。

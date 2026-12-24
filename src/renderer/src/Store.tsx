@@ -3,21 +3,26 @@ import { saveConfig } from './configStore'
 import {
   IconCheck,
   IconClose,
-  IconGrid,
   IconImport,
   IconPuzzle,
   IconPaw,
   IconPalette,
   IconRefresh,
   IconSparkle,
-  IconPlus
+  IconPlus,
+  IconStore
 } from './Icons'
 import { useT, type MsgKey } from './i18n'
 import { WALL_KIND_LABEL, WIDGET_LABEL } from './widgetLabels'
 import { WIDGETS } from '../../shared/widgets'
 import { WidgetPreview } from './widgets/previews'
 import { PLUGIN_KIND_LABEL, PLUGIN_PERMISSION_LABEL } from '../../shared/plugins'
-import { pluginCatalogState, type PluginCatalogEntry } from '../../shared/plugin-store'
+import {
+  pluginCatalogState,
+  PLUGIN_CATEGORIES,
+  type PluginCatalogEntry,
+  type PluginCategory
+} from '../../shared/plugin-store'
 import { slotOfKind, SLOT_META, type SingletonSlot } from '../../shared/plugin-slots'
 import { pluginWidgetType } from '../../shared/plugin-id'
 import type { PetImportProgress, WidgetConfig } from '../../shared/types'
@@ -59,8 +64,6 @@ type PluginEntry = {
   code?: boolean
   entry?: string
 }
-
-type PluginView = 'store' | 'installed'
 
 function formatSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -114,10 +117,11 @@ const TAB_META: Record<string, { label: MsgKey; sub: MsgKey }> = {
   widgets: { label: 'store.tabWidgets', sub: 'store.subWidgets' },
   pet: { label: 'store.tabPet', sub: 'store.subPet' },
   wallpaper: { label: 'store.tabWallpaper', sub: 'store.subWallpaper' },
-  plugins: { label: 'plugin.title', sub: 'store.subPlugins' }
+  'plugin-store': { label: 'store.tabPluginStore', sub: 'store.subPluginStore' },
+  'plugin-installed': { label: 'store.tabPluginInstalled', sub: 'store.subPluginInstalled' }
 }
 
-type StoreTab = 'widgets' | 'pet' | 'wallpaper' | 'plugins'
+type StoreTab = 'widgets' | 'pet' | 'wallpaper' | 'plugin-store' | 'plugin-installed'
 
 /**
  * 壁纸格子的预览：默认只放一张静态缩略图，指针悬停时才真正跑动态内容。
@@ -188,8 +192,12 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const [slots, setSlots] = useState<Record<string, string>>({})
   /** 商店「新建」下拉是否展开 */
   const [newOpen, setNewOpen] = useState(false)
-  /** 插件页视图：在线商店 / 已安装管理 */
-  const [pluginView, setPluginView] = useState<PluginView>('store')
+  /** 商店分类筛选：'all' / 固定分类 / 'other'（目录里未标分类的条目） */
+  const [catFilter, setCatFilter] = useState<'all' | PluginCategory | 'other'>('all')
+  /** 我的插件分类筛选（分类取自在线目录条目，不在目录里的归「其他」） */
+  const [instCatFilter, setInstCatFilter] = useState<'all' | PluginCategory | 'other'>('all')
+  /** 一键更新进行中 */
+  const [batchUpdating, setBatchUpdating] = useState(false)
   const [catalog, setCatalog] = useState<PluginCatalogEntry[] | null>(null)
   const [catalogApp, setCatalogApp] = useState('')
   const [catalogErr, setCatalogErr] = useState('')
@@ -358,7 +366,7 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   }, [])
 
   useEffect(() => {
-    if (tab !== 'plugins' || catalogLoaded.current) return
+    if ((tab !== 'plugin-store' && tab !== 'plugin-installed') || catalogLoaded.current) return
     catalogLoaded.current = true
     refreshCatalog(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -389,6 +397,49 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
   const catalogById = useMemo(
     () => new Map((catalog ?? []).map((e) => [e.id, e] as const)),
     [catalog]
+  )
+  /** 分类 chip：只出目录里实际存在的分类（固定顺序），未标分类的归入「其他」 */
+  const catOf = (e: PluginCatalogEntry): PluginCategory | 'other' => e.category ?? 'other'
+  const presentCats = useMemo(() => new Set((catalog ?? []).map(catOf)), [catalog])
+  const catChips = useMemo(
+    () => [
+      'all' as const,
+      ...PLUGIN_CATEGORIES.filter((c) => presentCats.has(c)),
+      ...(presentCats.has('other') ? (['other'] as const) : [])
+    ],
+    [presentCats]
+  )
+  const catList = useMemo(
+    () => (catalog ?? []).filter((e) => catFilter === 'all' || catOf(e) === catFilter),
+    [catalog, catFilter]
+  )
+  /** 我的插件：分类与待更新数（分类取自在线目录条目，不在目录里的归「其他」） */
+  const instPresentCats = useMemo(
+    () => new Set(storePlugins.map((p) => catalogById.get(p.id)?.category ?? 'other')),
+    [storePlugins, catalogById]
+  )
+  const instChips = useMemo(
+    () => [
+      'all' as const,
+      ...PLUGIN_CATEGORIES.filter((c) => instPresentCats.has(c)),
+      ...(instPresentCats.has('other') ? (['other'] as const) : [])
+    ],
+    [instPresentCats]
+  )
+  const instList = useMemo(
+    () =>
+      storePlugins.filter(
+        (p) => instCatFilter === 'all' || (catalogById.get(p.id)?.category ?? 'other') === instCatFilter
+      ),
+    [storePlugins, instCatFilter, catalogById]
+  )
+  const updatesCount = useMemo(
+    () =>
+      storePlugins.filter((p) => {
+        const r = catalogById.get(p.id)
+        return r ? pluginCatalogState(p.version, r, catalogApp).updateAvailable : false
+      }).length,
+    [storePlugins, catalogById, catalogApp]
   )
   const addBuiltin = (type: string): void => {
     setBusy(true)
@@ -492,6 +543,34 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
       setErr(t('plugin.store.installFail'))
     } finally {
       setInstallingId(null)
+    }
+  }
+
+  /** 一键更新：主进程批量升级（已签名且权限未变的静默升级，权限有变化仍逐个确认） */
+  const updateAll = async (): Promise<void> => {
+    if (batchUpdating || busy || installingId) return
+    setBatchUpdating(true)
+    setErr('')
+    try {
+      const r = await window.api.pluginStoreUpdateAll()
+      refreshPlugins()
+      refreshSlots()
+      if (!r.ok) {
+        setErr(r.failed[0]?.error || t('plugin.store.network'))
+        return
+      }
+      flash(
+        r.updated.length
+          ? t('plugin.store.updatedAll', { n: r.updated.length })
+          : t('plugin.store.upToDateAll')
+      )
+      if (r.failed.length) {
+        setErr(r.failed.map((f) => `${f.id}: ${f.error}`).join(' · '))
+      }
+    } catch {
+      setErr(t('plugin.store.installFail'))
+    } finally {
+      setBatchUpdating(false)
     }
   }
 
@@ -706,10 +785,16 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
           <IconPalette size={15} /> {t('store.tabWallpaper')}
         </button>
         <button
-          className={`store-nav-item${tab === 'plugins' ? ' on' : ''}`}
-          onClick={() => setTab('plugins')}
+          className={`store-nav-item${tab === 'plugin-store' ? ' on' : ''}`}
+          onClick={() => setTab('plugin-store')}
         >
-          <IconGrid size={15} /> {t('plugin.title')}
+          <IconStore size={15} /> {t('store.tabPluginStore')}
+        </button>
+        <button
+          className={`store-nav-item${tab === 'plugin-installed' ? ' on' : ''}`}
+          onClick={() => setTab('plugin-installed')}
+        >
+          <IconPuzzle size={15} /> {t('store.tabPluginInstalled')}
         </button>
         <span className="store-embed-sub">{t(meta.sub)}</span>
       </nav>
@@ -1012,75 +1097,31 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
               )}
             </>
           )}
-          {tab === 'plugins' && (
+          {tab === 'plugin-store' && (
           <section className="store-plugins">
             <header className="store-plugins-head">
-              <div className="store-subtabs">
-                <button
-                  className={`store-subtab${pluginView === 'store' ? ' on' : ''}`}
-                  onClick={() => setPluginView('store')}
-                >
-                  {t('plugin.tab.store')}
-                </button>
-                <button
-                  className={`store-subtab${pluginView === 'installed' ? ' on' : ''}`}
-                  onClick={() => setPluginView('installed')}
-                >
-                  {t('plugin.tab.installed')}
-                  <i>{storePlugins.length}</i>
-                </button>
+              <div className="store-cat-row" role="tablist" aria-label={t('store.tabPluginStore')}>
+                {catChips.map((c) => (
+                  <button
+                    key={c}
+                    className={`store-cat-chip${catFilter === c ? ' on' : ''}`}
+                    onClick={() => setCatFilter(c)}
+                  >
+                    {t(('store.cat.' + c) as MsgKey)}
+                  </button>
+                ))}
               </div>
               <div className="store-plugins-actions">
-                {pluginView === 'store' ? (
-                  <button
-                    className="store-btn"
-                    disabled={catalogLoading || !!installingId}
-                    onClick={() => refreshCatalog(true)}
-                  >
-                    <IconRefresh size={14} /> {t('plugin.store.refresh')}
-                  </button>
-                ) : (
-                  <>
-                    {/* 新建菜单：四类包——界面类交 ui.json，皮肤类交 skin.json */}
-                    <div className="store-new-wrap">
-                      <button
-                        className="store-btn"
-                        disabled={busy}
-                        onClick={() => setNewOpen((v) => !v)}
-                      >
-                        <IconPlus size={14} /> {t('plugin.new')}
-                      </button>
-                      {newOpen && (
-                        <div className="store-new-menu">
-                          {NEW_KINDS.map((k) => (
-                            <button
-                              key={k.kind}
-                              disabled={busy}
-                              onClick={() => {
-                                setNewOpen(false)
-                                void newPlugin(k.kind)
-                              }}
-                            >
-                              {t(k.label)}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      className="store-btn"
-                      disabled={busy}
-                      onClick={() => void importPlugin()}
-                    >
-                      <IconImport size={14} /> {t('plugin.import')}
-                    </button>
-                  </>
-                )}
+                <button
+                  className="store-btn"
+                  disabled={catalogLoading || !!installingId}
+                  onClick={() => refreshCatalog(true)}
+                >
+                  <IconRefresh size={14} /> {t('plugin.store.refresh')}
+                </button>
               </div>
             </header>
-            {pluginView === 'store' && (
-              <>
-                {catalogErr && !catalog && (
+            {catalogErr && !catalog && (
                   <div className="store-empty store-store-state">
                     <span>{catalogErr}</span>
                     <button
@@ -1105,8 +1146,13 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                 {catalog && catalog.length > 0 && (
                   <>
                     {catalogErr && <div className="store-store-warn">{catalogErr}</div>}
+                    {catList.length === 0 && (
+                      <div className="store-empty store-store-state">
+                        <span>{t('plugin.store.empty')}</span>
+                      </div>
+                    )}
                     <div className="store-catalog-grid">
-                      {catalog.map((e) => {
+                      {catList.map((e) => {
                         const inst = installedById.get(e.id)
                         const state = pluginCatalogState(inst?.version, e, catalogApp)
                         const working = installingId === e.id
@@ -1195,16 +1241,76 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                     </div>
                   </>
                 )}
-              </>
-            )}
-            {pluginView === 'installed' && (storePlugins.length === 0 ? (
+          </section>
+          )}
+          {tab === 'plugin-installed' && (
+          <section className="store-plugins">
+            <header className="store-plugins-head">
+              <div className="store-cat-row" role="tablist" aria-label={t('store.tabPluginInstalled')}>
+                {instChips.map((c) => (
+                  <button
+                    key={c}
+                    className={`store-cat-chip${instCatFilter === c ? ' on' : ''}`}
+                    onClick={() => setInstCatFilter(c)}
+                  >
+                    {t(('store.cat.' + c) as MsgKey)}
+                  </button>
+                ))}
+              </div>
+              <div className="store-plugins-actions">
+                {updatesCount > 0 && (
+                  <button
+                    className="store-btn primary"
+                    disabled={batchUpdating || busy || !!installingId}
+                    onClick={() => void updateAll()}
+                  >
+                    <IconRefresh size={14} /> {t('plugin.store.updateAll')}
+                    <i className="store-btn-badge">{updatesCount}</i>
+                  </button>
+                )}
+                {/* 新建菜单：四类包——界面类交 ui.json，皮肤类交 skin.json */}
+                <div className="store-new-wrap">
+                  <button
+                    className="store-btn"
+                    disabled={busy}
+                    onClick={() => setNewOpen((v) => !v)}
+                  >
+                    <IconPlus size={14} /> {t('plugin.new')}
+                  </button>
+                  {newOpen && (
+                    <div className="store-new-menu">
+                      {NEW_KINDS.map((k) => (
+                        <button
+                          key={k.kind}
+                          disabled={busy}
+                          onClick={() => {
+                            setNewOpen(false)
+                            void newPlugin(k.kind)
+                          }}
+                        >
+                          {t(k.label)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <button
+                  className="store-btn"
+                  disabled={busy}
+                  onClick={() => void importPlugin()}
+                >
+                  <IconImport size={14} /> {t('plugin.import')}
+                </button>
+              </div>
+            </header>
+            {storePlugins.length === 0 ? (
               <div className="store-empty store-plugins-empty">
                 <IconPuzzle size={22} />
                 <span>{t('plugin.empty')}</span>
               </div>
             ) : (
               <div className="store-plugin-list">
-                {storePlugins.map((p) => {
+                {instList.map((p) => {
                   const slot = slotOfKind(p.kind)
                   const single = slot && slot !== 'widget' ? (slot as SingletonSlot) : null
                   const active = single ? slots[single] === p.id : false
@@ -1348,7 +1454,9 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   )
                 })}
               </div>
-            ))}
+            )}
+          </section>
+          )}
             {storeDetail &&
               (() => {
                 const e = catalogById.get(storeDetail.id) ?? storeDetail
@@ -1511,8 +1619,6 @@ export default function StoreView({ initialTab }: { initialTab?: StoreTab }): Re
                   </div>
                 )
               })()}
-          </section>
-          )}
         </div>
 
         {msg && <div className="store-toast">{msg}</div>}

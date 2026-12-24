@@ -23,7 +23,6 @@ export type BuiltinWidgetType =
   | 'countdown'
   | 'todo'
   | 'clipboard'
-  | 'notifications'
   | 'search'
 
 export interface WidgetDims {
@@ -128,15 +127,6 @@ export const WIDGETS: WidgetMeta[] = [
     desc: '最近 20 条，一键再复制',
     labelKey: 'widget.kind.clipboard',
     descKey: 'store.w.clipboard.desc',
-    tagKey: 'store.tag.tool',
-    defaultLayout: '1x1'
-  },
-  {
-    type: 'notifications',
-    name: '通知中心',
-    desc: '灵动岛推送留档，最近 50 条',
-    labelKey: 'widget.kind.notifications',
-    descKey: 'store.w.notifications.desc',
     tagKey: 'store.tag.tool',
     defaultLayout: '1x1'
   },

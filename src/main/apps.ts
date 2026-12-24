@@ -3,6 +3,7 @@ import { readdir, readFile } from 'fs/promises'
 import { join } from 'path'
 import { spawn } from 'child_process'
 import { extractIconDataUrl } from './icons'
+import { listRunningExes, scanWindowExes } from './running'
 import { loadJson, saveJson } from './json-store'
 import type { FenceFile } from '../shared/types'
 
@@ -385,6 +386,89 @@ export async function launchApp(target: string): Promise<boolean> {
     return false
   }
   return true
+}
+
+// ===== 启动追踪：记下「点这个目标真正长出来的程序」，Dock 运行点匹配用 =====
+//
+// 很多目标是启动器/存根（WPS 的 ksolaunch、Qoder CN Launcher、汽水音乐 launcher），
+// 真正常驻的进程是另一个 exe，按目标路径/文件名都匹配不上，运行点永远不亮。
+// 每次从这里启动成功后观察 ~14s：新出现且带可见窗口的进程按顺序记到该目标名下
+// （持久化），之后轮询只要映射里任何一个 exe 在跑就点亮。
+
+const EXE_MAP_MAX_TARGETS = 64
+const EXE_MAP_MAX_EXES = 8
+
+let exeMap: Record<string, string[]> | null = null
+
+function exeMapPath(): string {
+  return join(app.getPath('userData'), 'app-exe-map.json')
+}
+
+async function exeMapOf(): Promise<Record<string, string[]>> {
+  if (exeMap) return exeMap
+  const r = await loadJson<Record<string, string[]>>(exeMapPath())
+  const base = r.value && typeof r.value === 'object' && !Array.isArray(r.value) ? r.value : {}
+  const clean: Record<string, string[]> = {}
+  for (const [k, v] of Object.entries(base)) {
+    if (!k || typeof v !== 'object' || !Array.isArray(v)) continue
+    const exes = v.filter((x): x is string => typeof x === 'string' && !!x).slice(0, EXE_MAP_MAX_EXES)
+    if (exes.length > 0) clean[k.toLowerCase()] = exes
+  }
+  exeMap = clean
+  return clean
+}
+
+async function addExesForTarget(targetLower: string, exes: string[]): Promise<void> {
+  const map = await exeMapOf()
+  const prev = map[targetLower] ?? []
+  const merged = [...new Set([...exes, ...prev])].slice(0, EXE_MAP_MAX_EXES)
+  if (merged.every((x, i) => x === prev[i]) && merged.length === prev.length) return
+  if (!(targetLower in map) && Object.keys(map).length >= EXE_MAP_MAX_TARGETS) {
+    // 表满时淘汰最旧的一条，保证新启动器仍能被学会
+    const oldest = Object.keys(map)[0]
+    if (oldest) delete map[oldest]
+  }
+  map[targetLower] = merged
+  try {
+    await saveJson(exeMapPath(), map)
+  } catch {
+    /* 写盘失败不影响本次学习结果（内存里已生效） */
+  }
+}
+
+/** 点了 Dock / 启动台之后调用：后台观察新进程并把它记到该目标名下（不阻塞启动返回） */
+export function learnLaunchExes(target: string): void {
+  const key = target.trim().toLowerCase()
+  if (!key || key.startsWith('uwp:') || /^https?:/i.test(key)) return
+  void (async () => {
+    const pre = new Set(listRunningExes())
+    for (let i = 0; i < 7; i++) {
+      await new Promise((r) => setTimeout(r, 2000))
+      const fresh = listRunningExes().filter((p) => !pre.has(p))
+      if (fresh.length === 0) continue
+      // 带可见窗口的排前面：存根自己多半无窗/退出，主程序才会弹界面
+      const windowed = new Set(scanWindowExes())
+      const ordered = [...fresh].sort((a, b) => Number(windowed.has(b)) - Number(windowed.has(a)))
+      await addExesForTarget(key, ordered)
+      return
+    }
+  })().catch(() => {})
+}
+
+/** 目标映射表里有任何一个 exe 在跑 → 该目标算运行中（返回命中的目标列表） */
+export async function mappedRunning(targets: string[]): Promise<string[]> {
+  const exes = listRunningExes()
+  if (exes.length === 0) return []
+  const bases = new Set(exes.map((p) => p.split(/[\\/]/).pop() ?? ''))
+  const map = await exeMapOf()
+  const out: string[] = []
+  for (const t of targets) {
+    const key = t.toLowerCase()
+    const mapped = map[key]
+    if (!mapped) continue
+    if (mapped.some((p) => exes.includes(p) || bases.has(p.split(/[\\/]/).pop() ?? ''))) out.push(key)
+  }
+  return out
 }
 
 /** .lnk → 真实目标（解不出来就原样返回）；同时给出显示名（去掉 .lnk 后缀） */

@@ -43,8 +43,8 @@ describe('locales 词条表', () => {
   })
 
   it('translate 会替换占位符，缺失时回退到中文再回退到 key', () => {
-    expect(translate('en-US', 'widget.notif.count', { count: 3 })).toContain('3')
-    expect(translate('zh-CN', 'widget.notif.count', { count: 3 })).toContain('3')
+    expect(translate('en-US', 'common.items', { count: 3 })).toContain('3')
+    expect(translate('zh-CN', 'common.items', { count: 3 })).toContain('3')
     // 不存在的 key 原样返回，方便在界面上直接发现漏翻
     expect(translate('en-US', 'no.such.key')).toBe('no.such.key')
   })

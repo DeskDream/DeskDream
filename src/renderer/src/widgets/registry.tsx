@@ -13,7 +13,6 @@ import type { ComponentType } from 'react'
 import type { BuiltinWidgetType } from '../../../shared/widgets'
 import {
   IconActivity,
-  IconBell,
   IconCalendar,
   IconClipboard,
   IconHourglass,
@@ -29,7 +28,6 @@ import { MonitorWidget } from './MonitorWidget'
 import { CountdownWidget } from './CountdownWidget'
 import { TodoWidget } from './TodoWidget'
 import { ClipboardWidget } from './ClipboardWidget'
-import { NotificationsWidget } from './NotificationsWidget'
 import { SearchWidget } from './SearchWidget'
 import { CalendarDetail } from './detail/CalendarDetail'
 import { TodoDetail } from './detail/TodoDetail'
@@ -38,7 +36,6 @@ import { WeatherDetail } from './detail/WeatherDetail'
 import { MemoDetail } from './detail/MemoDetail'
 import { MonitorDetail } from './detail/MonitorDetail'
 import { ClipboardDetail } from './detail/ClipboardDetail'
-import { NotificationsDetail } from './detail/NotificationsDetail'
 import { WIDGET_EDITORS } from './editors'
 
 export type WidgetIcon = (p: { size?: number }) => React.JSX.Element
@@ -101,12 +98,6 @@ export const BUILTIN_SPECS: Record<BuiltinWidgetType, BuiltinWidgetSpec> = {
     Detail: ClipboardDetail,
     Editor: WIDGET_EDITORS.clipboard,
     Icon: IconClipboard
-  },
-  notifications: {
-    Card: NotificationsWidget,
-    Detail: NotificationsDetail,
-    Editor: WIDGET_EDITORS.notifications,
-    Icon: IconBell
   },
   search: {
     Card: SearchWidget,

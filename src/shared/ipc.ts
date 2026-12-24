@@ -21,7 +21,6 @@ export const IPC = {
   appsPick: 'apps:pick',
   appsRunning: 'apps:running',
   appsShow: 'apps:show',
-  appsWake: 'apps:wake',
   iconPick: 'icon:pick',
   // autostart
   autostartGet: 'autostart:get',
@@ -52,6 +51,8 @@ export const IPC = {
   dockEditorOpen: 'dock-editor:open',
   dockExpandDrag: 'dock:expand-drag',
   dockExternalAdd: 'dock:external-add',
+  /** Dock 领走「开发态冷启动」期间排队的右键条目 */
+  dockTakePendingAdds: 'dock:take-pending-adds',
   dockGetVisible: 'dock:get-visible',
   dockIgnoreMouse: 'dock:ignore-mouse',
   dockSetVisible: 'dock:set-visible',
@@ -115,15 +116,13 @@ export const IPC = {
   islandMedia: 'island:media',
   islandMediaAction: 'island:media-action',
   islandOsd: 'island:osd',
-  islandPush: 'island:push',
-  islandPushAction: 'island:push-action',
-  islandPushDismiss: 'island:push-dismiss',
-  islandPushRemove: 'island:push-remove',
   islandSetFollow: 'island:set-follow',
   islandSetPinned: 'island:set-pinned',
   islandSetVisible: 'island:set-visible',
   // launcher
   launcherExternalAdd: 'launcher:external-add',
+  /** 启动台领走「开发态冷启动」期间排队的右键条目（file:// 源写不进 dev 数据源） */
+  launcherTakePendingAdds: 'launcher:take-pending-adds',
   /** 启动台功能启停（总览开关）：关 = Dock 不显示按钮 + 热键失效 */
   launcherGetEnabled: 'launcher:get-enabled',
   launcherSetEnabled: 'launcher:set-enabled',
@@ -138,11 +137,6 @@ export const IPC = {
   memoImport: 'memo:import',
   // menu
   menuData: 'menu:data',
-  // notif
-  notifClearHistory: 'notif:clear-history',
-  notifDeleteHistory: 'notif:delete-history',
-  notifGetHistory: 'notif:get-history',
-  notifHistory: 'notif:history',
   // pet
   petCommand: 'pet:command',
   petCursor: 'pet:cursor',
@@ -192,6 +186,8 @@ export const IPC = {
   pluginStoreCatalog: 'plugin:store-catalog',
   /** 在线安装 / 更新插件（下载 → SHA-256 → 签名 → 确认 → 落盘） */
   pluginStoreInstall: 'plugin:store-install',
+  /** 一键更新全部可升级插件（已签名且权限未变的静默升级，权限有变化仍逐个确认） */
+  pluginStoreUpdateAll: 'plugin:store-update-all',
   /** 声明式界面：部件 / 岛面板的 ui.json */
   pluginUi: 'plugin:ui',
   /** 声明式皮肤：分区 / Dock / 岛的 skin.json */
@@ -226,6 +222,8 @@ export const IPC = {
   pluginHotkey: 'plugin:hotkey',
   /** 光标离开组件板内容区：各插件帧关闭自建菜单等临时浮层 */
   pluginDismiss: 'plugin:dismiss',
+  /** 插件 storage 落盘后的广播（id, key, value；remove 时 value 为 null）：同插件其他帧据此热更新 */
+  pluginStorageChanged: 'plugin:storage-changed',
   // sys
   sysStats: 'sys:stats',
   // uiwin

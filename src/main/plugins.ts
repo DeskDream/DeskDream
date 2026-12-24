@@ -48,7 +48,8 @@ import {
   type PluginCatalog,
   type PluginCatalogEntry,
   type PluginCatalogResult,
-  type PluginStoreInstallResult
+  type PluginStoreInstallResult,
+  type PluginStoreUpdateAllResult
 } from '../shared/plugin-store'
 import {
   evaluatePluginInstall,
@@ -595,6 +596,8 @@ interface ExtractedInstallOptions {
   fallbackId: string
   expectedId?: string
   expectedVersion?: string
+  /** 一键更新用：已验证签名且权限集合与已装版本一致时跳过确认弹窗 */
+  skipConfirmIfUnchanged?: boolean
 }
 
 /**
@@ -635,8 +638,20 @@ async function installExtractedPackage(
     return { ok: false, error: t('plugin.store.upToDate') }
   }
 
-  // 覆盖安装也要再确认一次：新版本可能多要了一项权限，用户授权的是「这一版」
+  // 覆盖安装也要再确认一次：新版本可能多要了一项权限，用户授权的是「这一版」。
+  // 一键更新的例外：已验证签名、权限集合与已装版本完全一致（没有新的授权事项）时静默升级
+  const permsUnchanged =
+    !!existing &&
+    JSON.stringify([...(existing.manifest.permissions ?? [])].sort()) ===
+      JSON.stringify([...(pkg.manifest.permissions ?? [])].sort())
+  const needConfirm = !(
+    opts.skipConfirmIfUnchanged === true &&
+    sig === 'verified' &&
+    permsUnchanged &&
+    !decision.downgradeFrom
+  )
   if (
+    needConfirm &&
     !(await confirmInstall(BrowserWindow.getFocusedWindow(), pkg.manifest, {
       sig,
       ...(decision.downgradeFrom ? { downgradeFrom: decision.downgradeFrom } : {})
@@ -652,7 +667,8 @@ async function installExtractedPackage(
   await cp(root, dest, { recursive: true })
   invalidatePluginCache()
   cache = null
-  broadcastChanged()
+  // 点名广播：桌面上已挂载的这个插件的卡片帧会收到并自动重载新版
+  broadcastChanged([pkg.manifest.id])
   return { ok: true, id: pkg.manifest.id }
 }
 
@@ -891,14 +907,15 @@ export function onPluginRemoved(cb: (id: string) => void): void {
   removeHooks.push(cb)
 }
 
-function broadcastChanged(): void {
-  broadcastPluginChanged()
+function broadcastChanged(ids?: string[]): void {
+  broadcastPluginChanged(ids)
 }
 
-/** 插件内容变了（导入/卸载/启停/改界面）：所有窗口都该重读自己关心的那部分 */
-export function broadcastPluginChanged(): void {
+/** 插件内容变了（导入/卸载/启停/改界面/更新）：所有窗口都该重读自己关心的那部分。
+ *  带 ids 时渲染端只重载受影响的插件帧；不带 = 未指明，全量刷新各自列表。 */
+export function broadcastPluginChanged(ids?: string[]): void {
   for (const w of BrowserWindow.getAllWindows()) {
-    if (!w.isDestroyed()) w.webContents.send(IPC.pluginChanged)
+    if (!w.isDestroyed()) w.webContents.send(IPC.pluginChanged, ids ?? [])
   }
 }
 
@@ -1091,11 +1108,69 @@ export async function installPluginFromStore(id: unknown): Promise<PluginStoreIn
   }
 }
 
+/**
+ * 一键更新：遍历在线目录，对所有已安装且有新版本的插件依次走安装管线。
+ * 已验证签名且权限未变的静默升级；权限有变化/降级等仍逐个弹确认。
+ */
+export async function installPluginStoreUpdates(): Promise<PluginStoreUpdateAllResult> {
+  const cat = await fetchCatalog(false)
+  if (!cat.ok || !cat.plugins) {
+    return { ok: false, updated: [], failed: cat.error ? [{ id: '', error: cat.error }] : [] }
+  }
+  const updated: PluginStoreUpdateAllResult['updated'] = []
+  const failed: PluginStoreUpdateAllResult['failed'] = []
+  for (const entry of cat.plugins) {
+    const existing = await getPlugin(entry.id)
+    if (!existing) continue
+    if (!pluginUpdateAvailable(existing.manifest.version, entry.version)) continue
+    if (!pluginCompatible(entry.minAppVersion, app.getVersion())) {
+      failed.push({ id: entry.id, error: t('plugin.store.needApp', { ver: entry.minAppVersion ?? '' }) })
+      continue
+    }
+    const dl = await downloadPackage(entry.url, MAX_REMOTE_PACKAGE_BYTES)
+    if (!dl.ok) {
+      failed.push({ id: entry.id, error: dl.error })
+      continue
+    }
+    const digest = createHash('sha256').update(dl.data).digest('hex')
+    if (digest !== entry.sha256) {
+      failed.push({ id: entry.id, error: t('plugin.store.shaMismatch') })
+      continue
+    }
+    const tmp = await mkdtemp(join(tmpdir(), 'desk-dream-store-'))
+    try {
+      const zipPath = join(tmp, 'plugin.zip')
+      await writeFile(zipPath, dl.data)
+      const { root } = await extractPackageRoot(zipPath, tmp)
+      if (!root) {
+        failed.push({ id: entry.id, error: t('err.pluginNoManifest') })
+        continue
+      }
+      const r = await installExtractedPackage(root, {
+        source: 'store',
+        fallbackId: entry.id,
+        expectedId: entry.id,
+        expectedVersion: entry.version,
+        skipConfirmIfUnchanged: true
+      })
+      if (r.ok) updated.push({ id: entry.id, name: entry.name, version: entry.version })
+      else if (r.canceled) failed.push({ id: entry.id, error: t('plugin.installCancel') })
+      else failed.push({ id: entry.id, error: r.error ?? t('plugin.store.installFail') })
+    } catch (err) {
+      failed.push({ id: entry.id, error: errorText(err).slice(0, 200) })
+    } finally {
+      await rm(tmp, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+  return { ok: true, updated, failed }
+}
+
 export function initPluginIpc(): void {
   ipcMain.handle(IPC.pluginList, () => publicPluginList())
   ipcMain.handle(IPC.pluginImport, () => importPluginArchive())
   ipcMain.handle(IPC.pluginStoreCatalog, (_e, force: unknown) => fetchCatalog(force === true))
   ipcMain.handle(IPC.pluginStoreInstall, (_e, id: unknown) => installPluginFromStore(id))
+  ipcMain.handle(IPC.pluginStoreUpdateAll, () => installPluginStoreUpdates())
   ipcMain.handle(IPC.pluginRemove, (_e, id: unknown) =>
     typeof id === 'string' ? removePlugin(id) : false
   )
